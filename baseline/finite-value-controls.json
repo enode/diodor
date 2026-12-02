@@ -1,0 +1,364 @@
+{
+  "scope": "Generated independent finite evaluator controls",
+  "tlc_release": "1.7.4",
+  "revision": "5a47802",
+  "jdk": "Temurin 25.0.5.1+2",
+  "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+  "launch": [
+    "nice",
+    "-n",
+    "15",
+    "taskset",
+    "-c",
+    "12",
+    "timeout",
+    "-k",
+    "3",
+    "35",
+    "<java>",
+    "-Dfile.encoding=UTF-8",
+    "-Xmx128m",
+    "-XX:+UseSerialGC",
+    "-cp",
+    "<jar>",
+    "tlc2.TLC",
+    "-workers",
+    "1",
+    "-seed",
+    "29437611",
+    "-fp",
+    "17",
+    "-metadir",
+    "<case-scratch>",
+    "-config",
+    "<config>",
+    "<root>"
+  ],
+  "sources": {
+    "EmptyRecord.cfg": {
+      "text": "INIT Init\nNEXT Next\n",
+      "sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f"
+    },
+    "EmptyRecord.tla": {
+      "text": "---- MODULE EmptyRecord ----\nVARIABLE x\nInit == x = []\nNext == UNCHANGED x\n====\n",
+      "sha256": "98c7337479c80f3024f89beb92825bbd4564728b6f1a0a1239abdbf33c9e88bd"
+    },
+    "EmptyVals.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- EmptyVals\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "571342d1c44a956c326ea6344550e6ce120d9d770ded58f944b9b995e113d19b"
+    },
+    "FiniteValues.tla": {
+      "text": "---- MODULE FiniteValues ----\nEXTENDS TLC, Integers\nCONSTANTS Probe, U, T1, T2, S1\nVARIABLE x\nEmptyFn == [i \\in {} |-> i]\nEmptyVals == <<<<>> = EmptyFn, EmptyFn = <<>>, DOMAIN EmptyFn = {}, {<<>>, EmptyFn} = {EmptyFn}>>\nModelAtoms == <<U = TRUE, U = 3, U = \"u\", T1 = T2, T1 = T1>>\nTypedCross == T1 = S1\nNested == <<{{}, {1, 2}} = {{2, 1}, {}}, {{2, 1}} \\subseteq {{}, {1, 2}}, {{1}} \\subseteq {{1, 2}}>>\nNegativeDiv == 7 \\div (-2)\nNegativeMod == 7 % (-2)\nSmallest == -2147483647 - 1\nMinBoundary == <<Smallest, Smallest \\div 1, Smallest % 3>>\nMinNegate == -Smallest\nBomb == 1 \\div 0 = 0\nLazy == <<IF TRUE THEN 11 ELSE 1 \\div 0, CASE FALSE -> 1 \\div 0 [] TRUE -> 12,\n          FALSE => Bomb, FALSE /\\ Bomb, TRUE \\/ Bomb>>\nNonEnumerated == \\E i \\in Int : i = 0\nInit == x = Print(\"ORACLE\", Probe)\nNext == UNCHANGED x\n====\n",
+      "sha256": "992de2ab72b47355b962d00237f24ec0734e5765f9abd2705254b76bc6106503"
+    },
+    "Lazy.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- Lazy\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "d1efd3a38bdefa9631fd94cb7760f86d999b18defa3738c7076858568bfbb8b4"
+    },
+    "MinBoundary.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- MinBoundary\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "54ce9ed4131e19fb041aec4221563fd08fa0aacff8cfdab9985ea49facd4f62a"
+    },
+    "MinNegate.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- MinNegate\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "16d3e06576a2085560f5d0a58eb77b5932373e6b0a2ca4b5358c212b32bba36d"
+    },
+    "ModelAtoms.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- ModelAtoms\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "730786a6310b9946bd12503b103aaa6f123deb03db8cf1ae5a52b8bb486c565a"
+    },
+    "NegativeDiv.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- NegativeDiv\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "fb59840a198794b7a6f3772220f35ebb66e1b0fd7c4810b39a0058084b6015cb"
+    },
+    "NegativeMod.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- NegativeMod\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "6e29c544d0a90d9c55e45f540315bcb75f71be2e68080d60f3003d39b5e007be"
+    },
+    "Nested.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- Nested\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "f10476f608636bbfe80306d9c65b368747c2e462a2fd1b8d799d2e144ad19487"
+    },
+    "NonEnumerated.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- NonEnumerated\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "071eb202fad8ac1efd8c01d61269eb84bad06c3081c42885b945d80a158d4168"
+    },
+    "RuntimeEnum.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  CaseName = \"enumerate\"\n  T1 = T_a\n  S1 = S_a\n",
+      "sha256": "82129de130163ef41c88f28befb77cab692e1f80239169b2d6a71b914d59e80d"
+    },
+    "RuntimeMod.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  CaseName = \"mod\"\n  T1 = T_a\n  S1 = S_a\n",
+      "sha256": "f57f7d441a06125d0f077986a90f6515e71bfc4c5b9b031c2a0693f0c1ed1f31"
+    },
+    "RuntimeTyped.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  CaseName = \"typed\"\n  T1 = T_a\n  S1 = S_a\n",
+      "sha256": "8525ab7965267d35639d7238cff3c5e947c9ea6be4e935d2fa90a3de96dab397"
+    },
+    "RuntimeValues.tla": {
+      "text": "---- MODULE RuntimeValues ----\nEXTENDS TLC, Integers\nCONSTANTS CaseName, T1, S1\nVARIABLE x\nInit == x = 0\nEval == CASE CaseName = \"enumerate\" -> (\\E n \\in Int : n = x)\n          [] CaseName = \"typed\" -> T1 = S1\n          [] CaseName = \"mod\" -> (x+7) % (-2)\nNext == x = 0 /\\ x' = Print(\"ORACLE\", Eval)\n====\n",
+      "sha256": "5a98a902ce095bc31a4d93509b4c3bbc442880b30d38c3e9feb756f600611521"
+    },
+    "TypedCross.cfg": {
+      "text": "INIT Init\nNEXT Next\nCONSTANTS\n  Probe <- TypedCross\n  U = u\n  T1 = T_a\n  T2 = T_b\n  S1 = S_a\n",
+      "sha256": "255b5aff74c5394c808aede32c3642912be44c0e476b299fe29013a211e24379"
+    },
+    "UnicodeValues.cfg": {
+      "text": "INIT Init\nNEXT Next\n",
+      "sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f"
+    },
+    "UnicodeValues.tla": {
+      "text": "---- MODULE UnicodeValues ----\nEXTENDS TLC\nVARIABLE x\nInit == x = Print(\"ORACLE\", CHOOSE s \\in {\"\ue000\", \"\ud83d\ude00\", \"a\"} : s /= \"a\")\nNext == UNCHANGED x\n====\n",
+      "sha256": "3897f9a9302b894526de37551791ce92fda5b23e99b1d77ce02826ef69cb6e92"
+    }
+  },
+  "cases": [
+    {
+      "config": "EmptyVals.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "normal",
+      "status": 0,
+      "stdout_value": "<<TRUE, TRUE, TRUE, TRUE>>",
+      "diagnostic_lines": [],
+      "wall_s": 2.76,
+      "peak_rss_kib": 92080,
+      "streams": {
+        "stdout": "d55b8440be0892445b3928469b135313b4867e232c89c1d129dc295717a934c3",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "861141a771ce946b2f69607e8ce3986045b808bc6e5cc78791f3fb438988ff32"
+      }
+    },
+    {
+      "config": "ModelAtoms.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "normal",
+      "status": 0,
+      "stdout_value": "<<FALSE, FALSE, FALSE, FALSE, TRUE>>",
+      "diagnostic_lines": [],
+      "wall_s": 2.5,
+      "peak_rss_kib": 93032,
+      "streams": {
+        "stdout": "c008483b1c317549d77147c68a331efb2284b98b2523c8da8f18b18e7123b9a8",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "dc420afb70089e501ff910102d948b657af43272a1f97770bf482fefa79d02d3"
+      }
+    },
+    {
+      "config": "Nested.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "normal",
+      "status": 0,
+      "stdout_value": "<<TRUE, TRUE, FALSE>>",
+      "diagnostic_lines": [],
+      "wall_s": 7.09,
+      "peak_rss_kib": 92544,
+      "streams": {
+        "stdout": "a5659d223a83b9083a6d3425cd87231e33ea4ff1c1023f2686b0bea936fd15e3",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "782bc5162e84a905aae256916d284f02fdb6bb97026806456230b2223891c07b"
+      }
+    },
+    {
+      "config": "NegativeDiv.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "normal",
+      "status": 0,
+      "stdout_value": "-4",
+      "diagnostic_lines": [],
+      "wall_s": 3.65,
+      "peak_rss_kib": 91872,
+      "streams": {
+        "stdout": "f9f1e594b3a1c2e9ecaf329f8922a3da4b6d3f4406397cca997faabf21674f93",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "cbf68c9db8982990c451e54b8a336ee7b4ed8f2d7be3c691a3e1c11ae17018f7"
+      }
+    },
+    {
+      "config": "MinBoundary.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "normal",
+      "status": 0,
+      "stdout_value": "<<-2147483648, -2147483648, 1>>",
+      "diagnostic_lines": [],
+      "wall_s": 3.51,
+      "peak_rss_kib": 92076,
+      "streams": {
+        "stdout": "a3c0d245c192fb9a2cf7f40594d99186bba8e46ba41322d34ad77dbeb8a5ae82",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "5ca37046554654b53a99b81194dcc33901eee8eb125a00e9766224a18d81b792"
+      }
+    },
+    {
+      "config": "Lazy.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "normal",
+      "status": 0,
+      "stdout_value": "<<11, 12, TRUE, FALSE, TRUE>>",
+      "diagnostic_lines": [],
+      "wall_s": 2.4,
+      "peak_rss_kib": 92612,
+      "streams": {
+        "stdout": "964f8804c0ed88ffcafb4c6650c36418b69ada16ff65e4d0d2840af6fcaa1e43",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "e6dd6abb39be79b60f37064000b0b8ddffac9184b19bfcd92d6749d7fb94a972"
+      }
+    },
+    {
+      "config": "UnicodeValues.cfg",
+      "root": "UnicodeValues.tla",
+      "classification": "parse-rejection",
+      "status": 150,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        "Lexical error at line 4, column 44.  Encountered: \"\\ue000\" (57344), after : \"\\\"\"",
+        "Error: Parsing or semantic analysis failed."
+      ],
+      "wall_s": 1.18,
+      "peak_rss_kib": 71680,
+      "streams": {
+        "stdout": "3d46165816457cc295f5851c40004ee7ee8d18119e7052a03e1c8ae09e6aa230",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "681dc7b6af5b62f9a4e07ba12c2030b6baa86b103ea104afcc0b1d123718e140"
+      }
+    },
+    {
+      "config": "EmptyRecord.cfg",
+      "root": "EmptyRecord.tla",
+      "classification": "parse-rejection",
+      "status": 150,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        "***Parse Error***",
+        "Error: Parsing or semantic analysis failed."
+      ],
+      "wall_s": 1.11,
+      "peak_rss_kib": 71924,
+      "streams": {
+        "stdout": "7720223f04939b964d8c80c54dcf359dadca571e84972ccb7c2fa3f3d48d21a6",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "803e92bc4bff8e0dceac0bd01db4f0e7846c2278f9fadea9854f43252e4b288d"
+      }
+    },
+    {
+      "config": "TypedCross.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "configuration-evaluation-error",
+      "status": 151,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        "Error: The configuration file substitutes constant Probe with non-constant TypedCross - specifically: Attempted to check equality of the differently-typed model values T_a and S_a"
+      ],
+      "wall_s": 1.85,
+      "peak_rss_kib": 78288,
+      "streams": {
+        "stdout": "551ecc65d975761ef65f9aaa36c2d62c8e8fc627e0d1f1b3a8f4113f9a95f0af",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "3cfd41b2100082d403c0789112bb8b36b2d9fb27fa2fbc59dc64b56b47a65486"
+      }
+    },
+    {
+      "config": "NegativeMod.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "configuration-evaluation-error",
+      "status": 151,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        "Error: The configuration file substitutes constant Probe with non-constant NegativeMod"
+      ],
+      "wall_s": 13.38,
+      "peak_rss_kib": 78792,
+      "streams": {
+        "stdout": "755afd171ad99295617820cc49eb3d1ab746dc9b643d3207e44ec06169ca0564",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "66e0548301f8dd49b61576ef298c9f43374f02f22436ba0ae3175577934369e8"
+      }
+    },
+    {
+      "config": "MinNegate.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "configuration-evaluation-error",
+      "status": 151,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        "Error: The configuration file substitutes constant Probe with non-constant MinNegate"
+      ],
+      "wall_s": 1.9,
+      "peak_rss_kib": 78628,
+      "streams": {
+        "stdout": "b8706662e20e75c31f25e6703b2e73a5e48d4e649bffc42da8bdd8dd00a7b0d8",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "faed32d2195c4713c8d009376df131e63b14402aae6f896e827c91eec5738c22"
+      }
+    },
+    {
+      "config": "NonEnumerated.cfg",
+      "root": "FiniteValues.tla",
+      "classification": "configuration-evaluation-error",
+      "status": 151,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        "Error: The configuration file substitutes constant Probe with non-constant NonEnumerated - specifically: TLC encountered a non-enumerable quantifier bound"
+      ],
+      "wall_s": 1.43,
+      "peak_rss_kib": 77176,
+      "streams": {
+        "stdout": "6f35241bd97bc2b28ef2e1dd317cb27c388f327d067abdb1585e4685d65ad34c",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "cc92e6f3a9e5be532e07c87305cac0e3679352b16fd590bb8d3da3d9f50b7b69"
+      }
+    },
+    {
+      "config": "RuntimeEnum.cfg",
+      "root": "RuntimeValues.tla",
+      "classification": "successor-evaluation-error",
+      "status": 75,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        ": TLC encountered a non-enumerable quantifier bound"
+      ],
+      "wall_s": 2.46,
+      "peak_rss_kib": 91128,
+      "streams": {
+        "stdout": "6380c4b91ccc3293c60e9c2f4c36c1352957a97bbcaf3c1e25d5cc3986a139fe",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "6fd315d9a262584ba5e4b9a0056d2aedb1a45b3df311a4ac409ab4288c2d56de"
+      }
+    },
+    {
+      "config": "RuntimeTyped.cfg",
+      "root": "RuntimeValues.tla",
+      "classification": "successor-evaluation-error",
+      "status": 75,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        ": Attempted to check equality of the differently-typed model values T_a and S_a"
+      ],
+      "wall_s": 2.38,
+      "peak_rss_kib": 90252,
+      "streams": {
+        "stdout": "5af64a172bd66f0026dcd5a3a865c7e6890c776145a3849a994f68b3708f4b08",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "a4fa1ebf728181b98816b736a0a859ef77c2b8c3cc5e5021c1108f0d4b6ae960"
+      }
+    },
+    {
+      "config": "RuntimeMod.cfg",
+      "root": "RuntimeValues.tla",
+      "classification": "successor-evaluation-error",
+      "status": 255,
+      "stdout_value": null,
+      "diagnostic_lines": [
+        "Error: The second argument of % should be a positive number, but instead it is:"
+      ],
+      "wall_s": 2.64,
+      "peak_rss_kib": 91888,
+      "streams": {
+        "stdout": "81466a03c366759301d50861231518bc2ec2925e1660bff6d377c3157e5a1d96",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "40bf840f184727b559298414e6370853ab3b8e77ec84d4753f9b2b8d783a3238"
+      }
+    }
+  ],
+  "elapsed_sum_s": 50.24
+}

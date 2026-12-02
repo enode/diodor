@@ -1,0 +1,184 @@
+{
+  "cpu_affinity": "8,10",
+  "fixture_sha256": "9af5dae789db7930f16ced1cb496674bee8cdf7f5013d1917a8779995cff3673",
+  "lock_sha256": "4f974bebc10aea2e95c8b0c131f0b48970f15c4146c9a05e346d5d3888721718",
+  "native": {
+    "captured_utc": "2026-11-22T11:05:51.039998+00:00",
+    "cpu": "8,10",
+    "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+    "jdk": "openjdk version \"25.0.5.1\" 2026-11-17 LTS\nOpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)\nOpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)\n",
+    "jvm_args": [
+      "-Xmx128m"
+    ],
+    "runs": [
+      {
+        "argv": [
+          "-workers",
+          "1",
+          "-seed",
+          "29437611",
+          "-fp",
+          "17",
+          "-metadir",
+          "states",
+          "-config",
+          "Mailboxes.cfg",
+          "Mailboxes.tla"
+        ],
+        "capacity": 1,
+        "config": "CONSTANTS Capacity = 1\nFailFirst = FALSE\nSPECIFICATION Spec\nINVARIANT CapacityRespected\nINVARIANT Prefix\nINVARIANT Terminal\nPROPERTY EventuallySettles\n",
+        "config_sha256": "d9058452db4d3faa3d11a9c89d410d2ace2114816827ff8bb982e9c3fb75fa7c",
+        "counters": [
+          13,
+          11,
+          0
+        ],
+        "depth": 10,
+        "exit": 0,
+        "fail_first": false,
+        "name": "capacity-1-pass",
+        "source_sha256": "9dbe4be5d56b85f3df9428915a7be566a3051ce84360c3266c468a101b967196",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "6d2cea8f98818953a2b318fdc54bd10753e67ac25c089e6153e9f8e58412f0d5",
+        "wall_s": 12.696506262000185
+      },
+      {
+        "argv": [
+          "-workers",
+          "1",
+          "-seed",
+          "29437611",
+          "-fp",
+          "17",
+          "-metadir",
+          "states",
+          "-config",
+          "Mailboxes.cfg",
+          "Mailboxes.tla"
+        ],
+        "capacity": 1,
+        "config": "CONSTANTS Capacity = 1\nFailFirst = TRUE\nSPECIFICATION Spec\nINVARIANT CapacityRespected\nINVARIANT Prefix\nINVARIANT Terminal\nPROPERTY EventuallySettles\n",
+        "config_sha256": "368538f89de64aa972382609035a50e955cf19a469676c5e453ab1354fbce7bc",
+        "counters": [
+          4,
+          3,
+          0
+        ],
+        "depth": 3,
+        "exit": 0,
+        "fail_first": true,
+        "name": "capacity-1-fail",
+        "source_sha256": "9dbe4be5d56b85f3df9428915a7be566a3051ce84360c3266c468a101b967196",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "20071cb176297701cc4157582615905cab4a9c9e9fa253838bb7432dc2c3bd53",
+        "wall_s": 4.994367584004067
+      },
+      {
+        "argv": [
+          "-workers",
+          "1",
+          "-seed",
+          "29437611",
+          "-fp",
+          "17",
+          "-metadir",
+          "states",
+          "-config",
+          "Mailboxes.cfg",
+          "Mailboxes.tla"
+        ],
+        "capacity": 2,
+        "config": "CONSTANTS Capacity = 2\nFailFirst = FALSE\nSPECIFICATION Spec\nINVARIANT CapacityRespected\nINVARIANT Prefix\nINVARIANT Terminal\nPROPERTY EventuallySettles\n",
+        "config_sha256": "e9b26552b92b6e3f15131c41a5d9dae7a5fa23f9d39fb0e2f6cba08a5e8b00fb",
+        "counters": [
+          17,
+          13,
+          0
+        ],
+        "depth": 10,
+        "exit": 0,
+        "fail_first": false,
+        "name": "capacity-2-pass",
+        "source_sha256": "9dbe4be5d56b85f3df9428915a7be566a3051ce84360c3266c468a101b967196",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "324dff115a771a8180212ea197613edc8026acf79ea13ae23e2409041cec927e",
+        "wall_s": 9.63187287200708
+      },
+      {
+        "argv": [
+          "-workers",
+          "1",
+          "-seed",
+          "29437611",
+          "-fp",
+          "17",
+          "-metadir",
+          "states",
+          "-config",
+          "Mailboxes.cfg",
+          "Mailboxes.tla"
+        ],
+        "capacity": 2,
+        "config": "CONSTANTS Capacity = 2\nFailFirst = TRUE\nSPECIFICATION Spec\nINVARIANT CapacityRespected\nINVARIANT Prefix\nINVARIANT Terminal\nPROPERTY EventuallySettles\n",
+        "config_sha256": "26ecd488f05d5afb3b6d2360d40f787de19765d501c34422a3b82bbd82ab7509",
+        "counters": [
+          5,
+          4,
+          0
+        ],
+        "depth": 4,
+        "exit": 0,
+        "fail_first": true,
+        "name": "capacity-2-fail",
+        "source_sha256": "9dbe4be5d56b85f3df9428915a7be566a3051ce84360c3266c468a101b967196",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "681d3bb6f6539fdb8789e281d07da82ec0a734638ed5e47f36b2373b70da66a8",
+        "wall_s": 11.896159835974686
+      }
+    ],
+    "schema": "mailbox-positive-controls-v1",
+    "weak_fairness": "WF_s(Next)"
+  },
+  "native_receipt_sha256": "fb3eb1d933f40e958956917b45a5101ee9d70282157700611faceed8584833d4",
+  "requested_rust_workers": 2,
+  "rust_bfs_sha256": "a730dd99a0b9f4decd52c846949bc1b43ab09d66f5e1bdb40e36cc22707e9259",
+  "rust_capture_sha256": "86f99d422c7e4931412e82a2081b0ff78e2f4c58395950c5a3d0fad3a432cb85",
+  "rust_runs": [
+    {
+      "committed_successor_callbacks": 41,
+      "counters": [
+        43,
+        2,
+        0
+      ],
+      "depth": 1,
+      "distinct_producer_threads": true,
+      "exit": 0,
+      "modeled_first_parent_invariant_failure": false,
+      "witness": null,
+      "younger_break_callback": null,
+      "younger_send_accepted": 40
+    },
+    {
+      "committed_successor_callbacks": 1,
+      "counters": [
+        3,
+        3,
+        1
+      ],
+      "depth": 2,
+      "distinct_producer_threads": true,
+      "exit": 12,
+      "modeled_first_parent_invariant_failure": true,
+      "witness": [
+        0,
+        2
+      ],
+      "younger_break_callback": 33,
+      "younger_send_accepted": 32
+    }
+  ],
+  "rustc": "1.100.0 (0ef1bc386 2026-11-09)",
+  "schema": "actual-bounded-mailbox-v1"
+}

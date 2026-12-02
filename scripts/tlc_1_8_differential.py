@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+"""Live differential test runner: compares diodor against TLC v1.8.0.
+
+Covers curated TLC v1.8.0 edge cases (SANY @ rejection, SUBSET/UNION/DOMAIN
+precedence, SYMMETRY+VIEW, EXCEPT/@, CHOOSE, top-level function heads, prose
+framing, safety/deadlock/assumption/liveness verdicts) plus deterministic seeded
+generated TLA+ specs. Asserts 0 verdict mismatches and 0 distinct-state
+mismatches.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+
+
+@dataclass
+class SpecCase:
+    name: str
+    tla: str
+    cfg: str
+    expect_reject: bool = False
+
+
+class Rng:
+    def __init__(self, seed: int) -> None:
+        self.state = seed & ((1 << 64) - 1)
+
+    def next_u64(self) -> int:
+        x = self.state
+        x ^= (x << 13) & ((1 << 64) - 1)
+        x ^= x >> 7
+        x ^= (x << 17) & ((1 << 64) - 1)
+        self.state = x
+        return x
+
+    def randint(self, lo: int, hi: int) -> int:
+        return lo + (self.next_u64() % (hi - lo + 1))
+
+    def coin(self) -> bool:
+        return bool(self.next_u64() & 1)
+
+
+def curated_cases() -> list[SpecCase]:
+    cases: list[SpecCase] = [
+        # --- TLC v1.8.0 SANY `@` rejection in all 6 positions ---
+        SpecCase(
+            "v180_at_constant",
+            "---- MODULE Spec ----\nCONSTANT @\nVARIABLE x\nInit == x = 0\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        ),
+        SpecCase(
+            "v180_at_operator",
+            "---- MODULE Spec ----\nVARIABLE x\n@ == 1\nInit == x = 0\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        ),
+        SpecCase(
+            "v180_at_formal_param",
+            "---- MODULE Spec ----\nVARIABLE x\nF(@) == 1\nInit == x = 0\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        ),
+        SpecCase(
+            "v180_at_fn_name",
+            "---- MODULE Spec ----\nVARIABLE x\n@[i \\in {1}] == i\nInit == x = 0\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        ),
+        SpecCase(
+            "v180_at_bound_var",
+            "---- MODULE Spec ----\nVARIABLE x\nInit == x = {@ : @ \\in {1}}\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        ),
+        SpecCase(
+            "v180_at_record_field",
+            "---- MODULE Spec ----\nVARIABLE x\nInit == x = [a |-> 1].@\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        ),
+        # --- TLC v1.8.0 SUBSET / UNION / DOMAIN precedence (417491ec) ---
+        SpecCase(
+            "v180_precedence_subset_union_domain",
+            """---- MODULE Spec ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+F == [i \\in {1, 2} |-> i]
+Init == x = 0
+Next == UNCHANGED x
+Inv == /\\ SUBSET {1} = {{}, {1}}
+       /\\ UNION {{1}, {2}} = {1, 2}
+       /\\ DOMAIN F = {1, 2}
+       /\\ SUBSET {1} \\in SUBSET SUBSET {1, 2}
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        ),
+        # --- Prose framing before ---- MODULE and after ==== ---
+        SpecCase(
+            "prose_framing",
+            """This is free-form prose before the module with "quotes" and --- dashes.
+(* even a comment *)
+---- MODULE Spec ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 4
+====
+Trailing modification history and extra ==== lines.
+""",
+            "INIT Init\nNEXT Next\n",
+        ),
+        # --- Top-level function heads (multi-param, tuple, state, recursive) ---
+        SpecCase(
+            "top_level_fn_heads",
+            """---- MODULE Spec ----
+EXTENDS Integers
+VARIABLE x
+Fact[n \\in 0..5] == IF n = 0 THEN 1 ELSE n * Fact[n - 1]
+Pair[a, b \\in 0..3] == a + b
+Tup[<<a, b>> \\in (0..2) \\X (0..2)] == a * b
+St[i \\in 1..2] == x + i
+Init == x = 0
+Next == x' = (x + 1) % 3
+Inv == Fact[5] = 120 /\\ Pair[2, 3] = 5 /\\ Tup[<<2, 2>>] = 4 /\\ St[2] = x + 2
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        ),
+        # --- SYMMETRY + VIEW ---
+        SpecCase(
+            "symmetry_and_view",
+            """---- MODULE Spec ----
+EXTENDS Integers, TLC
+CONSTANT Nodes
+VARIABLES cur, step, trace
+Sym == Permutations(Nodes)
+V == <<cur, step>>
+Init == cur \\in Nodes /\\ step = 0 /\\ trace = [n \\in Nodes |-> 0]
+Next == \\E n \\in Nodes :
+  IF step < 3
+  THEN cur' = n /\\ step' = step + 1 /\\ trace' = [trace EXCEPT ![n] = @ + 1]
+  ELSE UNCHANGED <<cur, step, trace>>
+Inv == step <= 3
+====
+""",
+            "CONSTANT Nodes = {a, b, c}\nINIT Init\nNEXT Next\nSYMMETRY Sym\nVIEW V\nINVARIANT Inv\n",
+        ),
+        # --- Verdicts: assumption (10), deadlock (11), safety (12), liveness (13) ---
+        SpecCase(
+            "verdict_assumption_violation",
+            "---- MODULE Spec ----\nASSUME FALSE\nVARIABLE x\nInit == x = 0\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+        ),
+        SpecCase(
+            "verdict_deadlock",
+            "---- MODULE Spec ----\nVARIABLE x\nInit == x = 0\nNext == x = 1 /\\ x' = 2\n====\n",
+            "INIT Init\nNEXT Next\n",
+        ),
+        SpecCase(
+            "verdict_safety_violation",
+            "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1\nInv == x < 3\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        ),
+        SpecCase(
+            "verdict_liveness_violation",
+            """---- MODULE Spec ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 3 \\/ UNCHANGED x
+Spec == Init /\\ [][Next]_x
+Live == (x = 0) ~> (x = 2)
+====
+""",
+            "SPECIFICATION Spec\nPROPERTY Live\n",
+        ),
+        SpecCase(
+            "verdict_liveness_pass_wf",
+            """---- MODULE Spec ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Step == x' = (x + 1) % 4
+Next == Step \\/ UNCHANGED x
+Spec == Init /\\ [][Next]_x /\\ WF_x(Step)
+Live == (x = 0) ~> (x = 3)
+====
+""",
+            "SPECIFICATION Spec\nPROPERTY Live\n",
+        ),
+        SpecCase(
+            "verdict_action_property_pass",
+            """---- MODULE Spec ----
+EXTENDS Integers
+VARIABLES x, y
+Init == x = 0 /\\ y = 0
+Next == (x < 3 /\\ x' = x + 1 /\\ UNCHANGED y) \\/ (y' = 1 - y /\\ UNCHANGED x)
+Spec == Init /\\ [][Next]_<<x, y>>
+Mono == [][x' >= x]_x
+====
+""",
+            "SPECIFICATION Spec\nPROPERTY Mono\n",
+        ),
+        SpecCase(
+            "verdict_action_property_violation",
+            """---- MODULE Spec ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == (x < 2 /\\ x' = x + 1) \\/ (x = 2 /\\ x' = 0)
+Spec == Init /\\ [][Next]_x
+Mono == [][x' >= x]_x
+====
+""",
+            "SPECIFICATION Spec\nPROPERTY Mono\n",
+        ),
+        SpecCase(
+            "choose_extremum_and_bijection",
+            """---- MODULE Spec ----
+EXTENDS Integers, FiniteSets, Sequences
+VARIABLES s, q
+Max(S) == CHOOSE m \\in S : \\A x \\in S : x <= m
+SeqOf(S) == CHOOSE f \\in [1..Cardinality(S) -> S] :
+              Len(f) = Cardinality(S) /\\ {f[i] : i \\in 1..Len(f)} = S
+Init == s = {1, 2} /\\ q = SeqOf({1, 2})
+Next == \\E v \\in 1..3 :
+  s' = s \\cup {v} /\\ q' = SeqOf(s')
+Inv == Max(s) <= 3 /\\ Len(q) = Cardinality(s)
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        ),
+    ]
+    return cases
+
+
+def generated_cases(count: int = 32) -> list[SpecCase]:
+    rng = Rng(0x1800_D1FF_2026_1126)
+    out: list[SpecCase] = []
+    for i in range(count):
+        kind = i % 4
+        if kind == 0:
+            bound = rng.randint(2, 4)
+            violate = rng.coin()
+            inv_lim = bound - 1 if violate else bound + 1
+            tla = f"""---- MODULE Spec ----
+EXTENDS Integers
+VARIABLES r, c
+Init == r = [a |-> 0, b |-> 1] /\\ c = 0
+Next ==
+  \\/ (r.a < {bound} /\\ r' = [r EXCEPT !.a = @ + 1, !.b = (@ + 1) % 3] /\\ c' = (c + 1) % 3)
+  \\/ (r.a > 0 /\\ r' = [r EXCEPT !.a = @ - 1] /\\ UNCHANGED c)
+  \\/ UNCHANGED <<r, c>>
+Inv == r.a <= {inv_lim}
+====
+"""
+            cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n"
+        elif kind == 1:
+            n = rng.randint(2, 3)
+            tla = f"""---- MODULE Spec ----
+EXTENDS Integers, FiniteSets
+VARIABLE s
+Init == s = {{}}
+Next == \\E sub \\in SUBSET (1..{n}) :
+  IF Cardinality(s) < {n} THEN s' = s \\cup sub ELSE s' = sub
+Inv == s \\subseteq (1..{n})
+====
+"""
+            cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n"
+        elif kind == 2:
+            bound = rng.randint(2, 4)
+            fair = "/\\ WF_x(Inc)" if rng.coin() else ""
+            tla = f"""---- MODULE Spec ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Inc == x < {bound} /\\ x' = x + 1
+Wrap == x = {bound} /\\ x' = 0
+Next == Inc \\/ Wrap \\/ UNCHANGED x
+Spec == Init /\\ [][Next]_x {fair}
+Prop == (x = 0) ~> (x = {bound})
+====
+"""
+            cfg = "SPECIFICATION Spec\nPROPERTY Prop\n"
+        else:
+            bound = rng.randint(2, 3)
+            tla = f"""---- MODULE Spec ----
+EXTENDS Integers, TLC
+CONSTANT P
+VARIABLES p, k
+Sym == Permutations(P)
+Init == p \\in P /\\ k = 0
+Next == \\E q \\in P :
+  IF k < {bound} THEN p' = q /\\ k' = k + 1 ELSE UNCHANGED <<p, k>>
+Inv == k <= {bound}
+====
+"""
+            cfg = "CONSTANT P = {p1, p2}\nINIT Init\nNEXT Next\nSYMMETRY Sym\nINVARIANT Inv\n"
+        out.append(SpecCase(f"gen_{i:02d}", tla, cfg))
+    return out
+
+
+def classify(returncode: int, output: str) -> tuple[str, int | None]:
+    distinct = None
+    m = re.findall(r"(\d+) states generated, (\d+) distinct states found", output)
+    if m:
+        distinct = int(m[-1][1])
+    if returncode == 0:
+        return ("pass", distinct)
+    if returncode == 10:
+        return ("assumption", distinct)
+    if returncode == 11:
+        return ("deadlock", distinct)
+    if returncode == 12:
+        return ("safety", distinct)
+    if returncode == 13:
+        return ("liveness", distinct)
+    return (f"error({returncode})", distinct)
+
+
+def run_one(case: SpecCase, java: str, jar: str, diodor: str) -> tuple[str, bool, str]:
+    with tempfile.TemporaryDirectory(prefix="tla180_") as tmp:
+        tla_path = os.path.join(tmp, "Spec.tla")
+        cfg_path = os.path.join(tmp, "Spec.cfg")
+        with open(tla_path, "w", encoding="utf-8") as f:
+            f.write(case.tla)
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            f.write(case.cfg)
+
+        tlc_meta = os.path.join(tmp, "tlc_meta")
+        tlc_proc = subprocess.run(
+            [
+                java,
+                "-XX:+UseParallelGC",
+                "-cp",
+                jar,
+                "tlc2.TLC",
+                "-workers",
+                "2",
+                "-cleanup",
+                "-metadir",
+                tlc_meta,
+                "-config",
+                cfg_path,
+                tla_path,
+            ],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        rs_proc = subprocess.run(
+            [diodor, "-workers", "2", "-config", cfg_path, tla_path],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+        tlc_out = tlc_proc.stdout + "\n" + tlc_proc.stderr
+        rs_out = rs_proc.stdout + "\n" + rs_proc.stderr
+        tlc_v, tlc_d = classify(tlc_proc.returncode, tlc_out)
+        rs_v, rs_d = classify(rs_proc.returncode, rs_out)
+
+        if case.expect_reject:
+            ok = tlc_proc.returncode != 0 and rs_proc.returncode != 0
+            detail = f"TLC={tlc_v} diodor={rs_v}"
+            return (case.name, ok, detail)
+
+        if tlc_v != rs_v:
+            return (
+                case.name,
+                False,
+                f"VERDICT MISMATCH: TLC={tlc_v} (d={tlc_d}) vs diodor={rs_v} (d={rs_d})\nTLC:\n{tlc_out[:400]}\ndiodor:\n{rs_out[:400]}",
+            )
+        if tlc_v == "pass" and tlc_d != rs_d:
+            return (
+                case.name,
+                False,
+                f"DISTINCT MISMATCH: TLC={tlc_d} vs diodor={rs_d}",
+            )
+        return (case.name, True, f"{rs_v} (distinct={rs_d})")
+
+
+def sha256_arg(value: str) -> str:
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        raise argparse.ArgumentTypeError("expected a 64-character hex SHA-256 digest")
+    return value.lower()
+
+
+def verify_sha256(jar: str, expected: str) -> None:
+    h = hashlib.sha256()
+    with open(jar, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    actual = h.hexdigest()
+    if actual != expected:
+        raise SystemExit(
+            f"SHA-256 mismatch for {jar}: expected {expected}, got {actual}"
+        )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Differential test diodor vs TLC v1.8.0")
+    parser.add_argument("--java", default="/usr/bin/java", help="Path to real java binary")
+    parser.add_argument("--jar", required=True, help="Path to tla2tools.jar (v1.8.0)")
+    parser.add_argument("--diodor", required=True, help="Path to diodor binary")
+    parser.add_argument(
+        "--expected-sha256",
+        type=sha256_arg,
+        default=None,
+        help="Verify tla2tools.jar against an expected 64-hex SHA-256 digest",
+    )
+    parser.add_argument("--jobs", type=int, default=4, help="Parallel spec workers")
+    args = parser.parse_args()
+    args.jar = os.path.abspath(args.jar)
+    if os.path.sep in args.diodor or (os.path.altsep and os.path.altsep in args.diodor):
+        args.diodor = os.path.abspath(args.diodor)
+    if os.path.sep in args.java or (os.path.altsep and os.path.altsep in args.java):
+        args.java = os.path.abspath(args.java)
+
+    if args.expected_sha256 is not None:
+        verify_sha256(args.jar, args.expected_sha256)
+
+    cases = curated_cases() + generated_cases(32)
+    t0 = time.monotonic()
+    failures: list[tuple[str, str]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        futs = [pool.submit(run_one, c, args.java, args.jar, args.diodor) for c in cases]
+        for fut in concurrent.futures.as_completed(futs):
+            name, ok, detail = fut.result()
+            if not ok:
+                failures.append((name, detail))
+                print(f"FAIL {name}: {detail}")
+
+    dt = time.monotonic() - t0
+    passed = len(cases) - len(failures)
+    print(
+        f"TLC v1.8.0 differential: {passed}/{len(cases)} passed, {len(failures)} failed in {dt:.1f}s"
+    )
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

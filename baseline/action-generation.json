@@ -1,0 +1,1072 @@
+{
+  "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+  "adapter_sha256": "0a8c917e80e1dad600a51c5852d3976128232a983ed41ae7f6067026a7f9eac3",
+  "mask": [
+    12,
+    13,
+    14,
+    15
+  ],
+  "workers": 1,
+  "seed": 1,
+  "fp": 0,
+  "cases": [
+    {
+      "name": "InitForward",
+      "tla": "---- MODULE InitForward ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == y = 1 /\\ x = y + 1 /\\ z = x + 1\nNext == x' = x /\\ y' = y /\\ z' = z\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "InitForward",
+        "InitForward"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=2, y=1, z=3}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 34 of module InitForward>"
+        ],
+        [
+          "next-start",
+          "{x=2, y=1, z=3}"
+        ],
+        [
+          "next",
+          "{x=2, y=1, z=3}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 34 of module InitForward>",
+          "{x=2, y=1, z=3}",
+          "true"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "1bf91be098e3494bf4b0001afcb887c7d2a0adc45504f2e313ff405b2d72272a",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "6a0bdc6bbb48775d30e731d5714cdebe91e416fb4a389482eb5e437f55a07091",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "InitReverse",
+      "tla": "---- MODULE InitReverse ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == z = x + 1 /\\ x = y + 1 /\\ y = 1\nNext == x' = x /\\ y' = y /\\ z' = z\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "InitReverse",
+        "InitReverse"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "error",
+          "init",
+          "util.Assert$TLCRuntimeException",
+          "In evaluation, the identifier x is either undefined or not an operator.\nline 4, col 13 to line 4, col 13 of module InitReverse"
+        ]
+      ],
+      "tla_sha256": "894b4ad046dfac29fc7d19016c8432128a0d436d3d04c18eda059bf90ab8ca95",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "f72c23916e7be19a90e878e34ca1feaeb5c78cc020cd0abdd1727107bc6cd87a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "NextForward",
+      "tla": "---- MODULE NextForward ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == y' = y + 1 /\\ x' = y' + 1 /\\ z' = x' + 1\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "NextForward",
+        "NextForward"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 48 of module NextForward>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 48 of module NextForward>",
+          "{x=2, y=1, z=3}",
+          "true"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "b4493cfd70076a2f5adbfafe443a79361be8fe7640ec0dddbcab3c7ded506801",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "d26fb626796b1f0d4ea75b07f16720e77f8acf68cedd266665df66127edf0a1e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "NextReverse",
+      "tla": "---- MODULE NextReverse ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == z' = x' + 1 /\\ x' = y' + 1 /\\ y' = y + 1\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "NextReverse",
+        "NextReverse"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 48 of module NextReverse>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "error",
+          "next",
+          "util.Assert$TLCRuntimeException",
+          "In evaluation, the identifier x is either undefined or not an operator.\nline 5, col 14 to line 5, col 14 of module NextReverse"
+        ]
+      ],
+      "tla_sha256": "b8da1c5e0fad2b6709cb2b3b4e46c27785a2937dcbaa01d47e96a7f53fbbe8dd",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "15c94651544190486b142f8d1fa4ad82f8d03b8d92dec55ac0fe7d05be21dd5f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "GuardEarly",
+      "tla": "---- MODULE GuardEarly ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == x' > 0 /\\ x' = 1 /\\ UNCHANGED <<y,z>>\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "GuardEarly",
+        "GuardEarly"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 45 of module GuardEarly>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "error",
+          "next",
+          "util.Assert$TLCRuntimeException",
+          "In evaluation, the identifier x is either undefined or not an operator.\nline 5, col 9 to line 5, col 9 of module GuardEarly"
+        ]
+      ],
+      "tla_sha256": "895798842e2002b458cc3c132e74c56c1cf0d5c166ab08ceb235e98f961b3b29",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "60138b7e0910434e4a976bbb2b0d8d67f3b34890e9902247864f8e73c686618a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "GuardLate",
+      "tla": "---- MODULE GuardLate ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == x' = 1 /\\ x' > 0 /\\ UNCHANGED <<y,z>>\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "GuardLate",
+        "GuardLate"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 45 of module GuardLate>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 45 of module GuardLate>",
+          "{x=1, y=0, z=0}",
+          "true"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "590b2adee0e837ddbcef3c122d6b42f7c91fd0d5f01cfcf57e555a48cc25664b",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "409042c2bc15062d58b68ff81a8706b66a4cfa305b3d4bf2c479196b2075b9b1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "MembershipChain",
+      "tla": "---- MODULE MembershipChain ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == x' \\in {3,1,2} /\\ y' \\in {x',x'+10} /\\ z' = y'\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "MembershipChain",
+        "MembershipChain"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 54 of module MembershipChain>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 54 of module MembershipChain>",
+          "{x=1, y=1, z=1}",
+          "true"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 54 of module MembershipChain>",
+          "{x=1, y=11, z=11}",
+          "true"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 54 of module MembershipChain>",
+          "{x=2, y=2, z=2}",
+          "true"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 54 of module MembershipChain>",
+          "{x=2, y=12, z=12}",
+          "true"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 54 of module MembershipChain>",
+          "{x=3, y=3, z=3}",
+          "true"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 54 of module MembershipChain>",
+          "{x=3, y=13, z=13}",
+          "true"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "2e06f4a2f5e5196a0ea7984ee39c3941def8d6a783298220f828f65a8ca42350",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "2ab47f5f9e1ab8d7125ba29d856c33e074a3db3fda6390de3576d8e612a3b1db",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "MembershipReverse",
+      "tla": "---- MODULE MembershipReverse ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == y' \\in {x',x'+10} /\\ x' \\in {3,1,2} /\\ z' = y'\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "MembershipReverse",
+        "MembershipReverse"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 54 of module MembershipReverse>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "error",
+          "next",
+          "util.Assert$TLCRuntimeException",
+          "In evaluation, the identifier x is either undefined or not an operator.\nline 5, col 17 to line 5, col 17 of module MembershipReverse"
+        ]
+      ],
+      "tla_sha256": "810b85ce97e12a7a40eec1032cb6ae717515df0cf3d383184f7d70488d5c368a",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "511001d023e60629926561aefc5a7dd92bbdf5e46da4010be31acf0d36c7f96f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "DuplicateBranches",
+      "tla": "---- MODULE DuplicateBranches ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nA == x' = 1 /\\ UNCHANGED <<y,z>>\nB == x' = 1 /\\ UNCHANGED <<y,z>>\nInit == (x = 0 /\\ y = 0 /\\ z = 0) \\/ (x = 0 /\\ y = 0 /\\ z = 0)\nNext == A \\/ B\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "DuplicateBranches",
+        "DuplicateBranches"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "A",
+          "<A line 4, col 6 to line 4, col 32 of module DuplicateBranches>"
+        ],
+        [
+          "declared-action",
+          "B",
+          "<B line 5, col 6 to line 5, col 32 of module DuplicateBranches>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "A",
+          "<A line 4, col 6 to line 4, col 32 of module DuplicateBranches>",
+          "{x=1, y=0, z=0}",
+          "true"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "B",
+          "<B line 5, col 6 to line 5, col 32 of module DuplicateBranches>",
+          "{x=1, y=0, z=0}",
+          "true"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "ccd9adc85e7866fa8ac1edd2d46dc267d79503a82e4464312435593609b78a45",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "ffa57ad1f61de918a219703ae8b2f2831c05652cce5a360024061ab648e65f04",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "BoundOperator",
+      "tla": "---- MODULE BoundOperator ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nCall(F(_), v) == F(v)\nBind(m) == x' = m /\\ UNCHANGED <<y,z>>\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == \\E a \\in {2,1}: LET Local(b) == Call(Bind,b) IN Local(a)\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "BoundOperator",
+        "BoundOperator"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Call",
+          "<Call line 7, col 41 to line 7, col 52 of module BoundOperator>"
+        ],
+        [
+          "declared-action",
+          "Call",
+          "<Call line 7, col 41 to line 7, col 52 of module BoundOperator>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Call",
+          "<Call line 7, col 41 to line 7, col 52 of module BoundOperator>",
+          "{x=1, y=0, z=0}",
+          "true"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Call",
+          "<Call line 7, col 41 to line 7, col 52 of module BoundOperator>",
+          "{x=2, y=0, z=0}",
+          "true"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "dfd74b7a4d082f14789d62cce4322dff24266b0abe4acd01ee9e2e68f12f5a18",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "b47ee5cb63f24f8ca33dd61373b5beed984b4232c0bd45b93de5fdd607e17179",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "UnchangedBefore",
+      "tla": "---- MODULE UnchangedBefore ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == UNCHANGED <<x,y,z>> /\\ x' \\in {0,1}\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "UnchangedBefore",
+        "UnchangedBefore"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 43 of module UnchangedBefore>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 43 of module UnchangedBefore>",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "62061a4540826e900898c443f4399c38274f1ed0a7749fbee2cac555e0f98c6f",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "1c5a90045005e2c4d32b4d961c82ad38f3ebaea85cf896b7eb672ddfd9b32b74",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "UnchangedAfter",
+      "tla": "---- MODULE UnchangedAfter ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == x' \\in {0,1} /\\ UNCHANGED <<x,y,z>>\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "UnchangedAfter",
+        "UnchangedAfter"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 43 of module UnchangedAfter>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 43 of module UnchangedAfter>",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "native-log",
+          "Warning: The variable x was changed while it is specified as UNCHANGED at"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "97385aaeb7200b5c7a09cfa3c6466d65fe1c3f2c82d44576d86c03474c529762",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "cfcb019f9799dd079456717d6753e6a6a5e4c1fb7dc4156624caeee6c70249f8",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "CallbackThenError",
+      "tla": "---- MODULE CallbackThenError ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nGood == x' = 1 /\\ UNCHANGED <<y,z>>\nBad == z' = x' + 1 /\\ x' = 1 /\\ UNCHANGED y\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == Good \\/ Bad\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "CallbackThenError",
+        "CallbackThenError"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Good",
+          "<Good line 4, col 9 to line 4, col 35 of module CallbackThenError>"
+        ],
+        [
+          "declared-action",
+          "Bad",
+          "<Bad line 5, col 8 to line 5, col 43 of module CallbackThenError>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Good",
+          "<Good line 4, col 9 to line 4, col 35 of module CallbackThenError>",
+          "{x=1, y=0, z=0}",
+          "true"
+        ],
+        [
+          "error",
+          "next",
+          "util.Assert$TLCRuntimeException",
+          "In evaluation, the identifier x is either undefined or not an operator.\nline 5, col 13 to line 5, col 13 of module CallbackThenError"
+        ]
+      ],
+      "tla_sha256": "c36ac568990d11816134799a2fbedca3e1db6d7fa6c22294c49994b58b0e1229",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "80c865c0e684f803f934bcf5fc9fdbbf902be2cf695e945ccf1672ee8e176c7a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "ErrorThenCallback",
+      "tla": "---- MODULE ErrorThenCallback ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nGood == x' = 1 /\\ UNCHANGED <<y,z>>\nBad == z' = x' + 1 /\\ x' = 1 /\\ UNCHANGED y\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == Bad \\/ Good\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "ErrorThenCallback",
+        "ErrorThenCallback"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Bad",
+          "<Bad line 5, col 8 to line 5, col 43 of module ErrorThenCallback>"
+        ],
+        [
+          "declared-action",
+          "Good",
+          "<Good line 4, col 9 to line 4, col 35 of module ErrorThenCallback>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "error",
+          "next",
+          "util.Assert$TLCRuntimeException",
+          "In evaluation, the identifier x is either undefined or not an operator.\nline 5, col 13 to line 5, col 13 of module ErrorThenCallback"
+        ]
+      ],
+      "tla_sha256": "09cc0837252d9f5c7fac412d73efb6d0df82ebaf6164228c34ef8ff55c67c960",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "2e0b55d2a007c36d688b6c5afd7934975ec50261140752d1002070789a05546c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "IncompleteCallback",
+      "tla": "---- MODULE IncompleteCallback ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == x' = 1\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "IncompleteCallback",
+        "IncompleteCallback"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 14 of module IncompleteCallback>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 14 of module IncompleteCallback>",
+          "{x=1, y=<unassigned>, z=<unassigned>}",
+          "false"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "925e33b3fb3d992196ea677f6c9768d78d8b33b6638209866d35fb7391af89bb",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "776f9db3525522ffbec98e2442dad7c8efc8921f573f641c6eaf86e4a1a859d5",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "RhsIsNotTarget",
+      "tla": "---- MODULE RhsIsNotTarget ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == 1 = x' /\\ UNCHANGED <<y,z>>\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "RhsIsNotTarget",
+        "RhsIsNotTarget"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 5, col 9 to line 5, col 35 of module RhsIsNotTarget>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "error",
+          "next",
+          "util.Assert$TLCRuntimeException",
+          "In evaluation, the identifier x is either undefined or not an operator.\nline 5, col 13 to line 5, col 13 of module RhsIsNotTarget"
+        ]
+      ],
+      "tla_sha256": "d6bbbc996c8f7d0200159da2a38e27ee3810678c8bfd6634429126d980191d6b",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "b14c041be274b2084b880c4a331dc75fa537a6d2d5a9ba2cb8eb38cf978c58ac",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "AliasTarget",
+      "tla": "---- MODULE AliasTarget ----\nEXTENDS Integers, TLC\nVARIABLES x,y,z\nAlias == x\nUse(V) == V' = 7 /\\ UNCHANGED <<y,z>>\nInit == x = 0 /\\ y = 0 /\\ z = 0\nNext == Use(x) \\/ (Alias' = 2 /\\ UNCHANGED <<y,z>>)\n====\n",
+      "cfg": "INIT Init\nNEXT Next\n",
+      "command": [
+        "timeout",
+        "8",
+        "nice",
+        "-n",
+        "19",
+        "taskset",
+        "-c",
+        "12-15",
+        "<java>",
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-cp",
+        "<observer-classes>:<tlc-jar>",
+        "OrderedStep",
+        "AliasTarget",
+        "AliasTarget"
+      ],
+      "exit": 0,
+      "events": [
+        [
+          "init",
+          "{x=0, y=0, z=0}",
+          "true"
+        ],
+        [
+          "init-finished"
+        ],
+        [
+          "declared-action",
+          "Use",
+          "<Use line 7, col 9 to line 7, col 14 of module AliasTarget>"
+        ],
+        [
+          "declared-action",
+          "Next",
+          "<Next line 7, col 20 to line 7, col 50 of module AliasTarget>"
+        ],
+        [
+          "next-start",
+          "{x=0, y=0, z=0}"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Use",
+          "<Use line 7, col 9 to line 7, col 14 of module AliasTarget>",
+          "{x=7, y=0, z=0}",
+          "true"
+        ],
+        [
+          "next",
+          "{x=0, y=0, z=0}",
+          "Next",
+          "<Next line 7, col 20 to line 7, col 50 of module AliasTarget>",
+          "{x=2, y=0, z=0}",
+          "true"
+        ],
+        [
+          "next-finished",
+          "false"
+        ]
+      ],
+      "tla_sha256": "11cde9c545ddc5d8718476f265cb00f986585461b6f9228b0f8e3fb41b2a4716",
+      "cfg_sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f",
+      "stdout_sha256": "5c18b580c6cfc5b2ebe31e258dcb2cecacdfab5206bcd7f12c5e4334b7817f53",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "native_measurement_sha256": "b87a94bcf67e0d4d42dba9e9bc5e36041867c00e7785033d2dfd2a37c887316b",
+  "command_paths": {
+    "<java>": "the pinned java_sha256 executable",
+    "<observer-classes>": "the compiled OrderedStep adapter",
+    "<tlc-jar>": "the pinned jar_sha256 artifact"
+  }
+}

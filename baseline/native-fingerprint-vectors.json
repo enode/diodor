@@ -1,0 +1,2271 @@
+{
+  "checks": {
+    "fp_changes_for_17_irrelevant_interns_in_states": 4,
+    "fp_changes_for_17_irrelevant_interns_in_values": 3,
+    "fp_changes_for_polynomial_17_to_0": 22,
+    "fp_changes_for_reversing_hash_colliding_declarations": 4,
+    "fp_changes_for_reversing_noncolliding_declarations": 0,
+    "model_tokens_after_config_binding_reversal": {
+      "modelA": 2,
+      "modelB": 1
+    },
+    "primitive_and_compound_vectors_per_value_trial": 22,
+    "state_fingerprint_classes": {
+      "first-colliding-declaration-order": 4,
+      "reordered-config-bindings": 4,
+      "reordered-declarations": 4,
+      "second-colliding-declaration-order": 4,
+      "symmetry": 2,
+      "unreduced": 4,
+      "unreduced-noise": 4,
+      "unreduced-repeat": 4,
+      "view": 2,
+      "view-and-symmetry": 1
+    }
+  },
+  "fresh_jvm_per_trial": true,
+  "harness_sha256": "da9b0c9dee0ae028cf835633715463293fd21970aa367b2606908dbb265e0ddd",
+  "jar_class_member_sha256": {
+    "tla2sany.semantic.Context": "07c46a60372315138682d3d80a5586598971ca8e4eb9ae6b1191c2490c9e2cec",
+    "tla2sany.semantic.ModuleNode": "9473e6d6d28a3ade886e76a893912f6e644ee02854dcee6c28e33dc2b68b3f6e",
+    "tlc2.tool.TLCStateMut": "8e94ebbaacf6fd34ad56682928879eb9074fe98cde1ad49191e6eb3638e000b0",
+    "tlc2.tool.impl.FastTool": "814fd0bdc18f553e8b0facdeec955e4d4cf59b36afe004d38498fdd9dca6ab73",
+    "tlc2.tool.impl.ModelConfig": "1d5fc666e05965cb1e7eae59b2fd0c3598880c74cc03ca277b98950b0a474299",
+    "tlc2.tool.impl.SpecProcessor": "900c654f5f566e0db7af7275c87da52a749c923c213a86a01c541b53e7ea0ca6",
+    "tlc2.util.FP64": "0599f6ba3614146cee2242ecfc7b0a20ac139c899468fe67d942dfd67eca2a53",
+    "tlc2.value.impl.BoolValue": "d5168496410880cfc03dfdbf31099e0fa5d2b400073cf206722893c4b2eaf274",
+    "tlc2.value.impl.FcnRcdValue": "35df72aaa40524ab6dd66ccd9f7bf1c95da00deeb134792bb81e349ee41c858f",
+    "tlc2.value.impl.IntValue": "48abe8aa3b62f0a3c018561fce04c55a5cb7d1e5f263421cc62b4434224965af",
+    "tlc2.value.impl.ModelValue": "40f576f3a2bdd9da7c4a463d074467e4a0eceb93271369b7834f1545ee37a14d",
+    "tlc2.value.impl.RecordValue": "9b1764f10efb97db2af47913dd32d5072182c19a8a00d9a163221831ac6558b6",
+    "tlc2.value.impl.SetEnumValue": "f20e18c41464424efbab43ead7f15e04168fc3c825ce69a4cc7bcccd224d0f24",
+    "tlc2.value.impl.StringValue": "038c1636527723ced0938985cdfb1038a41c0ec3ea81ed41d2cd80d09dcc4d3c",
+    "tlc2.value.impl.TupleValue": "7edd18ab8980d4a5530bfa76cc17c94d2cbefb448aae01c62554f48eac5cd77c",
+    "util.InternTable": "09e9361a13ca36ce1aab9a2f3a9fe42d0abdbaec2b9fb4388874843bdab82920",
+    "util.UniqueString": "79f480907d6e1f0340617ebc56f84303a101c3727d02b8fab1b1d285ecab5e70"
+  },
+  "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "java_version": [
+    "openjdk version \"25.0.5.1\" 2026-11-17 LTS",
+    "OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)",
+    "OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)"
+  ],
+  "launcher_sha256": "4beff502d272f646b4f828f6b4099d6c1266716ed7ca4746c560bd85cc42764a",
+  "runtime_jvm_args": [
+    "-XX:ActiveProcessorCount=1",
+    "-Xmx128m",
+    "-Dfile.encoding=UTF-8",
+    "-Djava.io.tmpdir=."
+  ],
+  "schema": "tlc-1.7.4-native-fingerprint-controls-v1",
+  "state_random_seed": 29437611,
+  "state_traversal": "FastTool.getInitStates only",
+  "state_trials": [
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "99c5d768758f198e98fdb8d6ce63434d2f93b8e100ed78b3f3a8be9ecf0adb88",
+        "FpState.tla": "3f2528214632d76887b0a392333097c29b8837b724c3a4120ee2d049f328f95f"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "none",
+        "17",
+        "0"
+      ],
+      "name": "unreduced",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "d68a2bd424e7ef46",
+            "full_fp": "d68a2bd424e7ef46",
+            "full_stream": "006601fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "cd694da9273ac486",
+            "full_fp": "cd694da9273ac486",
+            "full_stream": "007401fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "85f9b3c7d047bf2e",
+            "full_fp": "85f9b3c7d047bf2e",
+            "full_stream": "006601fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "9e1ad5bad39a94ee",
+            "full_fp": "9e1ad5bad39a94ee",
+            "full_stream": "007401fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "99c5d768758f198e98fdb8d6ce63434d2f93b8e100ed78b3f3a8be9ecf0adb88",
+        "FpState.tla": "3f2528214632d76887b0a392333097c29b8837b724c3a4120ee2d049f328f95f"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "none",
+        "17",
+        "0"
+      ],
+      "name": "unreduced-repeat",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "d68a2bd424e7ef46",
+            "full_fp": "d68a2bd424e7ef46",
+            "full_stream": "006601fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "cd694da9273ac486",
+            "full_fp": "cd694da9273ac486",
+            "full_stream": "007401fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "85f9b3c7d047bf2e",
+            "full_fp": "85f9b3c7d047bf2e",
+            "full_stream": "006601fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "9e1ad5bad39a94ee",
+            "full_fp": "9e1ad5bad39a94ee",
+            "full_stream": "007401fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "99c5d768758f198e98fdb8d6ce63434d2f93b8e100ed78b3f3a8be9ecf0adb88",
+        "FpState.tla": "3f2528214632d76887b0a392333097c29b8837b724c3a4120ee2d049f328f95f"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "none",
+        "17",
+        "17"
+      ],
+      "name": "unreduced-noise",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "1ca69fea61a48c82",
+            "full_fp": "1ca69fea61a48c82",
+            "full_stream": "006601fcfcfdfe1512000000",
+            "model_index": 0,
+            "model_token": 18,
+            "owner": "modelA",
+            "owner_fp": "3a6a2332e80faebc",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 321
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 322
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 320
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "0745f9976279a742",
+            "full_fp": "0745f9976279a742",
+            "full_stream": "007401fcfcfdfe1512000000",
+            "model_index": 0,
+            "model_token": 18,
+            "owner": "modelA",
+            "owner_fp": "3a6a2332e80faebc",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 321
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 322
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 320
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "cf65fcd5103cb0d1",
+            "full_fp": "cf65fcd5103cb0d1",
+            "full_stream": "006601fcfcfdfe1513000000",
+            "model_index": 1,
+            "model_token": 19,
+            "owner": "modelB",
+            "owner_fp": "e9a9400d999792ef",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 321
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 322
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 320
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "d4869aa813e19b11",
+            "full_fp": "d4869aa813e19b11",
+            "full_stream": "007401fcfcfdfe1513000000",
+            "model_index": 1,
+            "model_token": 19,
+            "owner": "modelB",
+            "owner_fp": "e9a9400d999792ef",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 321
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 322
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 320
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 17
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "99c5d768758f198e98fdb8d6ce63434d2f93b8e100ed78b3f3a8be9ecf0adb88",
+        "FpState.tla": "1e00cb98032a77c70fba834bc2972b8ad9a804841bad9adae76695e990333380"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "none",
+        "17",
+        "0"
+      ],
+      "name": "reordered-declarations",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "d68a2bd424e7ef46",
+            "full_fp": "d68a2bd424e7ef46",
+            "full_stream": "006601fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 303
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 305
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "cd694da9273ac486",
+            "full_fp": "cd694da9273ac486",
+            "full_stream": "007401fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 303
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 305
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "85f9b3c7d047bf2e",
+            "full_fp": "85f9b3c7d047bf2e",
+            "full_stream": "006601fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 303
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 305
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "9e1ad5bad39a94ee",
+            "full_fp": "9e1ad5bad39a94ee",
+            "full_stream": "007401fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 303
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 305
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "312ec75251c5e8686ee71ac23e1e42e682397a83da5b519d17ac699c180ca9d9",
+        "FpState.tla": "3f2528214632d76887b0a392333097c29b8837b724c3a4120ee2d049f328f95f"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "none",
+        "17",
+        "0"
+      ],
+      "name": "reordered-config-bindings",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "85f9b3c7d047bf2e",
+            "full_fp": "85f9b3c7d047bf2e",
+            "full_stream": "006601fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelA",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "9e1ad5bad39a94ee",
+            "full_fp": "9e1ad5bad39a94ee",
+            "full_stream": "007401fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelA",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "d68a2bd424e7ef46",
+            "full_fp": "d68a2bd424e7ef46",
+            "full_stream": "006601fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelB",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "cd694da9273ac486",
+            "full_fp": "cd694da9273ac486",
+            "full_stream": "007401fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelB",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "99c5d768758f198e98fdb8d6ce63434d2f93b8e100ed78b3f3a8be9ecf0adb88",
+        "FpState.tla": "20dedfb658f544640b985629dfabc3a74d1bcfc56ac0ab344c876f8e8283e1db"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "collide",
+        "17",
+        "0"
+      ],
+      "name": "first-colliding-declaration-order",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "d68a2bd424e7ef46",
+            "full_fp": "d68a2bd424e7ef46",
+            "full_stream": "006601fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "Aa",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "BB",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "cd694da9273ac486",
+            "full_fp": "cd694da9273ac486",
+            "full_stream": "007401fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "Aa",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "BB",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "85f9b3c7d047bf2e",
+            "full_fp": "85f9b3c7d047bf2e",
+            "full_stream": "006601fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "Aa",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "BB",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "9e1ad5bad39a94ee",
+            "full_fp": "9e1ad5bad39a94ee",
+            "full_stream": "007401fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "Aa",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "BB",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "99c5d768758f198e98fdb8d6ce63434d2f93b8e100ed78b3f3a8be9ecf0adb88",
+        "FpState.tla": "02b2f1c429cc28e22e8b0899d47b9d4d57a34b3272589a24cff77827a8124808"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "collide",
+        "17",
+        "0"
+      ],
+      "name": "second-colliding-declaration-order",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "76a39d2fc66c35c5",
+            "full_fp": "76a39d2fc66c35c5",
+            "full_stream": "01fcfcfdfe00661501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "BB",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "Aa",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "6efc3dc93e925150",
+            "full_fp": "6efc3dc93e925150",
+            "full_stream": "01fcfcfdfe00741501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "BB",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "Aa",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "25d0053c32cc65ad",
+            "full_fp": "25d0053c32cc65ad",
+            "full_stream": "01fcfcfdfe00661502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "BB",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "Aa",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "3d8fa5daca320138",
+            "full_fp": "3d8fa5daca320138",
+            "full_stream": "01fcfcfdfe00741502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "BB",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "Aa",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "0b8d62cfc697db0bc1481e85c7406a4cfd86e2482d9dc12c1531285fcca2d0c5",
+        "FpState.tla": "3f2528214632d76887b0a392333097c29b8837b724c3a4120ee2d049f328f95f"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "view",
+        "17",
+        "0"
+      ],
+      "name": "view",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "f046970cad4ccd78",
+            "full_fp": "d68a2bd424e7ef46",
+            "full_stream": "006601fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "f046970cad4ccd78",
+            "full_fp": "cd694da9273ac486",
+            "full_stream": "007401fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "a3350f1f59ec9d10",
+            "full_fp": "85f9b3c7d047bf2e",
+            "full_stream": "006601fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "a3350f1f59ec9d10",
+            "full_fp": "9e1ad5bad39a94ee",
+            "full_stream": "007401fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "0fa7542f1c12237d44670cba9bf565e409e786f4119a6d6e9b74eae168ce4bed",
+        "FpState.tla": "3f2528214632d76887b0a392333097c29b8837b724c3a4120ee2d049f328f95f"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "symmetry",
+        "17",
+        "0"
+      ],
+      "name": "symmetry",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "d68a2bd424e7ef46",
+            "full_fp": "d68a2bd424e7ef46",
+            "full_stream": "006601fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "cd694da9273ac486",
+            "full_fp": "cd694da9273ac486",
+            "full_stream": "007401fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "d68a2bd424e7ef46",
+            "full_fp": "85f9b3c7d047bf2e",
+            "full_stream": "006601fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "cd694da9273ac486",
+            "full_fp": "9e1ad5bad39a94ee",
+            "full_stream": "007401fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {
+        "Control.cfg": "7c17e31a7e45ab7ff147b1b298a278d67b1d131da62b41afb2907e5a4c5fdc57",
+        "FpState.tla": "3f2528214632d76887b0a392333097c29b8837b724c3a4120ee2d049f328f95f"
+      },
+      "launcher_tail": [
+        "FingerprintControls",
+        "both",
+        "17",
+        "0"
+      ],
+      "name": "view-and-symmetry",
+      "observations": {
+        "polynomial": "939b1ea933040a4e",
+        "states": {
+          "modelA/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "f046970cad4ccd78",
+            "full_fp": "d68a2bd424e7ef46",
+            "full_stream": "006601fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelA/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "f046970cad4ccd78",
+            "full_fp": "cd694da9273ac486",
+            "full_stream": "007401fcfcfdfe1501000000",
+            "model_index": 0,
+            "model_token": 1,
+            "owner": "modelA",
+            "owner_fp": "f046970cad4ccd78",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/false": {
+            "fixed": -16909060,
+            "flag": false,
+            "fp": "f046970cad4ccd78",
+            "full_fp": "85f9b3c7d047bf2e",
+            "full_stream": "006601fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          },
+          "modelB/true": {
+            "fixed": -16909060,
+            "flag": true,
+            "fp": "f046970cad4ccd78",
+            "full_fp": "9e1ad5bad39a94ee",
+            "full_stream": "007401fcfcfdfe1502000000",
+            "model_index": 1,
+            "model_token": 2,
+            "owner": "modelB",
+            "owner_fp": "a3350f1f59ec9d10",
+            "slots": [
+              {
+                "name": "a",
+                "slot": 0,
+                "token": 304
+              },
+              {
+                "name": "m",
+                "slot": 1,
+                "token": 305
+              },
+              {
+                "name": "z",
+                "slot": 2,
+                "token": 303
+              }
+            ]
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    }
+  ],
+  "state_workers": 1,
+  "synthetic_module_and_cfg_utf8_by_sha256": {
+    "02b2f1c429cc28e22e8b0899d47b9d4d57a34b3272589a24cff77827a8124808": "---- MODULE FpState ----\nEXTENDS Integers, TLC\nCONSTANTS First, Second\nVARIABLES z, BB, Aa\nvars == <<z,Aa,BB>>\nInit == /\\ Aa \\in BOOLEAN /\\ BB = -16909060 /\\ z \\in {First, Second}\nNext == UNCHANGED vars\nSpec == Init /\\ [][Next]_vars\nOwnerView == z\nPerms == Permutations({First,Second})\n====\n",
+    "0b8d62cfc697db0bc1481e85c7406a4cfd86e2482d9dc12c1531285fcca2d0c5": "SPECIFICATION Spec\nCONSTANTS\n First = modelA\n Second = modelB\nVIEW OwnerView\n",
+    "0fa7542f1c12237d44670cba9bf565e409e786f4119a6d6e9b74eae168ce4bed": "SPECIFICATION Spec\nCONSTANTS\n First = modelA\n Second = modelB\nSYMMETRY Perms\n",
+    "1e00cb98032a77c70fba834bc2972b8ad9a804841bad9adae76695e990333380": "---- MODULE FpState ----\nEXTENDS Integers, TLC\nCONSTANTS First, Second\nVARIABLES m, a, z\nvars == <<z,a,m>>\nInit == /\\ a \\in BOOLEAN /\\ m = -16909060 /\\ z \\in {First, Second}\nNext == UNCHANGED vars\nSpec == Init /\\ [][Next]_vars\nOwnerView == z\nPerms == Permutations({First,Second})\n====\n",
+    "20dedfb658f544640b985629dfabc3a74d1bcfc56ac0ab344c876f8e8283e1db": "---- MODULE FpState ----\nEXTENDS Integers, TLC\nCONSTANTS First, Second\nVARIABLES z, Aa, BB\nvars == <<z,Aa,BB>>\nInit == /\\ Aa \\in BOOLEAN /\\ BB = -16909060 /\\ z \\in {First, Second}\nNext == UNCHANGED vars\nSpec == Init /\\ [][Next]_vars\nOwnerView == z\nPerms == Permutations({First,Second})\n====\n",
+    "312ec75251c5e8686ee71ac23e1e42e682397a83da5b519d17ac699c180ca9d9": "SPECIFICATION Spec\nCONSTANTS\n Second = modelB\n First = modelA\n",
+    "3f2528214632d76887b0a392333097c29b8837b724c3a4120ee2d049f328f95f": "---- MODULE FpState ----\nEXTENDS Integers, TLC\nCONSTANTS First, Second\nVARIABLES z, a, m\nvars == <<z,a,m>>\nInit == /\\ a \\in BOOLEAN /\\ m = -16909060 /\\ z \\in {First, Second}\nNext == UNCHANGED vars\nSpec == Init /\\ [][Next]_vars\nOwnerView == z\nPerms == Permutations({First,Second})\n====\n",
+    "7c17e31a7e45ab7ff147b1b298a278d67b1d131da62b41afb2907e5a4c5fdc57": "SPECIFICATION Spec\nCONSTANTS\n First = modelA\n Second = modelB\nVIEW OwnerView\nSYMMETRY Perms\n",
+    "99c5d768758f198e98fdb8d6ce63434d2f93b8e100ed78b3f3a8be9ecf0adb88": "SPECIFICATION Spec\nCONSTANTS\n First = modelA\n Second = modelB\n"
+  },
+  "synthetic_value_inputs": {
+    "false": {
+      "type": "bool",
+      "value": false
+    },
+    "int:-1": {
+      "type": "int32",
+      "value": -1
+    },
+    "int:-16909060": {
+      "type": "int32",
+      "value": -16909060
+    },
+    "int:-2147483648": {
+      "type": "int32",
+      "value": -2147483648
+    },
+    "int:0": {
+      "type": "int32",
+      "value": 0
+    },
+    "int:16909060": {
+      "type": "int32",
+      "value": 16909060
+    },
+    "int:2147483647": {
+      "type": "int32",
+      "value": 2147483647
+    },
+    "integer-function": {
+      "pairs": [
+        [
+          2,
+          -7
+        ],
+        [
+          1,
+          true
+        ]
+      ],
+      "type": "finite-function"
+    },
+    "interval-function": {
+      "domain_inclusive": [
+        1,
+        2
+      ],
+      "items": [
+        true,
+        -7
+      ],
+      "type": "interval-function"
+    },
+    "model-set": {
+      "items": [
+        "model:mvBeta",
+        "model:mvAlpha"
+      ],
+      "type": "explicit-set"
+    },
+    "model:mvAlpha": {
+      "name": "mvAlpha",
+      "type": "model"
+    },
+    "model:mvBeta": {
+      "name": "mvBeta",
+      "type": "model"
+    },
+    "nested-set": {
+      "items": [
+        {
+          "items": [
+            2,
+            1
+          ],
+          "type": "explicit-set"
+        },
+        {
+          "items": [
+            3,
+            -1
+          ],
+          "type": "explicit-set"
+        },
+        {
+          "items": [
+            -1,
+            3
+          ],
+          "type": "explicit-set"
+        }
+      ],
+      "type": "explicit-set"
+    },
+    "record": {
+      "fields": [
+        [
+          "z",
+          2
+        ],
+        [
+          "a",
+          false
+        ]
+      ],
+      "type": "record"
+    },
+    "string-function": {
+      "pairs": [
+        [
+          "z",
+          2
+        ],
+        [
+          "a",
+          false
+        ]
+      ],
+      "type": "finite-function"
+    },
+    "string:": {
+      "type": "string",
+      "value": ""
+    },
+    "string:41": {
+      "type": "string",
+      "value": "A"
+    },
+    "string:41c3a9c581f09f9880": {
+      "type": "string",
+      "value": "AéŁ😀"
+    },
+    "string:c581": {
+      "type": "string",
+      "value": "Ł"
+    },
+    "string:f09f9880": {
+      "type": "string",
+      "value": "😀"
+    },
+    "true": {
+      "type": "bool",
+      "value": true
+    },
+    "tuple": {
+      "items": [
+        true,
+        -7
+      ],
+      "type": "tuple"
+    }
+  },
+  "value_trials": [
+    {
+      "exit": 0,
+      "input_names_and_sha256": {},
+      "launcher_tail": [
+        "FingerprintControls",
+        "values",
+        "17",
+        "0"
+      ],
+      "name": "fp17",
+      "observations": {
+        "models": {
+          "mvAlpha": {
+            "index": 0,
+            "token": 6
+          },
+          "mvBeta": {
+            "index": 1,
+            "token": 7
+          }
+        },
+        "polynomial": "939b1ea933040a4e",
+        "record_and_function_key_tokens": {
+          "a": 9,
+          "z": 8
+        },
+        "values": {
+          "false": {
+            "fp": "efac2eeaa7c9f3ba",
+            "fp_after_a5": "e42a279e7797101f",
+            "stream": "0066"
+          },
+          "int:-1": {
+            "fp": "e12bdbb6d4906d18",
+            "fp_after_a5": "0aa84555b055433a",
+            "stream": "01ffffffff"
+          },
+          "int:-16909060": {
+            "fp": "856fb0c470ccd347",
+            "fp_after_a5": "6eec2e271409fd65",
+            "stream": "01fcfcfdfe"
+          },
+          "int:-2147483648": {
+            "fp": "dee3f0c4eae47f13",
+            "fp_after_a5": "35606e278e215131",
+            "stream": "0100000080"
+          },
+          "int:0": {
+            "fp": "4d78ee6dd9e0755d",
+            "fp_after_a5": "a6fb708ebd255b7f",
+            "stream": "0100000000"
+          },
+          "int:16909060": {
+            "fp": "5c18d607e5645781",
+            "fp_after_a5": "b79b48e481a179a3",
+            "stream": "0104030201"
+          },
+          "int:2147483647": {
+            "fp": "72b0c51fe7946756",
+            "fp_after_a5": "99335bfc83514974",
+            "stream": "01ffffff7f"
+          },
+          "integer-function": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "interval-function": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "model-set": {
+            "fp": "f1fe3363ca312f93",
+            "fp_after_a5": "a9e686643b072aef",
+            "stream": "050200000015060000001507000000"
+          },
+          "model:mvAlpha": {
+            "fp": "8562c414359451fb",
+            "fp_after_a5": "6ee15af751517fd9",
+            "stream": "1506000000"
+          },
+          "model:mvBeta": {
+            "fp": "56a1a72b440c6da8",
+            "fp_after_a5": "bd2239c820c9438a",
+            "stream": "1507000000"
+          },
+          "nested-set": {
+            "fp": "c1be82ce9112a9ad",
+            "fp_after_a5": "bc113b3f44923544",
+            "stream": "0502000000050200000001ffffffff0103000000050200000001010000000102000000"
+          },
+          "record": {
+            "fp": "b8e9aa7396bad560",
+            "fp_after_a5": "9cda689be2f1c346",
+            "stream": "090200000003010000007a01020000000301000000610066"
+          },
+          "string-function": {
+            "fp": "b8e9aa7396bad560",
+            "fp_after_a5": "9cda689be2f1c346",
+            "stream": "090200000003010000007a01020000000301000000610066"
+          },
+          "string:": {
+            "fp": "43346dced96735fa",
+            "fp_after_a5": "a8b7f32dbda21bd8",
+            "stream": "0300000000"
+          },
+          "string:41": {
+            "fp": "09a946e46298bfad",
+            "fp_after_a5": "a73ba23cefa5a39a",
+            "stream": "030100000041"
+          },
+          "string:41c3a9c581f09f9880": {
+            "fp": "4f20c2c13d81278a",
+            "fp_after_a5": "79ae2664fa1cb39a",
+            "stream": "030500000041e9413d00"
+          },
+          "string:c581": {
+            "fp": "09a946e46298bfad",
+            "fp_after_a5": "a73ba23cefa5a39a",
+            "stream": "030100000041"
+          },
+          "string:f09f9880": {
+            "fp": "bf90886f604df35f",
+            "fp_after_a5": "e7e9ac4df1885210",
+            "stream": "03020000003d00"
+          },
+          "true": {
+            "fp": "3e8d62873ab3ac5e",
+            "fp_after_a5": "350b6bf3eaed4ffb",
+            "stream": "0074"
+          },
+          "tuple": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {},
+      "launcher_tail": [
+        "FingerprintControls",
+        "values",
+        "17",
+        "0"
+      ],
+      "name": "fp17-repeat",
+      "observations": {
+        "models": {
+          "mvAlpha": {
+            "index": 0,
+            "token": 6
+          },
+          "mvBeta": {
+            "index": 1,
+            "token": 7
+          }
+        },
+        "polynomial": "939b1ea933040a4e",
+        "record_and_function_key_tokens": {
+          "a": 9,
+          "z": 8
+        },
+        "values": {
+          "false": {
+            "fp": "efac2eeaa7c9f3ba",
+            "fp_after_a5": "e42a279e7797101f",
+            "stream": "0066"
+          },
+          "int:-1": {
+            "fp": "e12bdbb6d4906d18",
+            "fp_after_a5": "0aa84555b055433a",
+            "stream": "01ffffffff"
+          },
+          "int:-16909060": {
+            "fp": "856fb0c470ccd347",
+            "fp_after_a5": "6eec2e271409fd65",
+            "stream": "01fcfcfdfe"
+          },
+          "int:-2147483648": {
+            "fp": "dee3f0c4eae47f13",
+            "fp_after_a5": "35606e278e215131",
+            "stream": "0100000080"
+          },
+          "int:0": {
+            "fp": "4d78ee6dd9e0755d",
+            "fp_after_a5": "a6fb708ebd255b7f",
+            "stream": "0100000000"
+          },
+          "int:16909060": {
+            "fp": "5c18d607e5645781",
+            "fp_after_a5": "b79b48e481a179a3",
+            "stream": "0104030201"
+          },
+          "int:2147483647": {
+            "fp": "72b0c51fe7946756",
+            "fp_after_a5": "99335bfc83514974",
+            "stream": "01ffffff7f"
+          },
+          "integer-function": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "interval-function": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "model-set": {
+            "fp": "f1fe3363ca312f93",
+            "fp_after_a5": "a9e686643b072aef",
+            "stream": "050200000015060000001507000000"
+          },
+          "model:mvAlpha": {
+            "fp": "8562c414359451fb",
+            "fp_after_a5": "6ee15af751517fd9",
+            "stream": "1506000000"
+          },
+          "model:mvBeta": {
+            "fp": "56a1a72b440c6da8",
+            "fp_after_a5": "bd2239c820c9438a",
+            "stream": "1507000000"
+          },
+          "nested-set": {
+            "fp": "c1be82ce9112a9ad",
+            "fp_after_a5": "bc113b3f44923544",
+            "stream": "0502000000050200000001ffffffff0103000000050200000001010000000102000000"
+          },
+          "record": {
+            "fp": "b8e9aa7396bad560",
+            "fp_after_a5": "9cda689be2f1c346",
+            "stream": "090200000003010000007a01020000000301000000610066"
+          },
+          "string-function": {
+            "fp": "b8e9aa7396bad560",
+            "fp_after_a5": "9cda689be2f1c346",
+            "stream": "090200000003010000007a01020000000301000000610066"
+          },
+          "string:": {
+            "fp": "43346dced96735fa",
+            "fp_after_a5": "a8b7f32dbda21bd8",
+            "stream": "0300000000"
+          },
+          "string:41": {
+            "fp": "09a946e46298bfad",
+            "fp_after_a5": "a73ba23cefa5a39a",
+            "stream": "030100000041"
+          },
+          "string:41c3a9c581f09f9880": {
+            "fp": "4f20c2c13d81278a",
+            "fp_after_a5": "79ae2664fa1cb39a",
+            "stream": "030500000041e9413d00"
+          },
+          "string:c581": {
+            "fp": "09a946e46298bfad",
+            "fp_after_a5": "a73ba23cefa5a39a",
+            "stream": "030100000041"
+          },
+          "string:f09f9880": {
+            "fp": "bf90886f604df35f",
+            "fp_after_a5": "e7e9ac4df1885210",
+            "stream": "03020000003d00"
+          },
+          "true": {
+            "fp": "3e8d62873ab3ac5e",
+            "fp_after_a5": "350b6bf3eaed4ffb",
+            "stream": "0074"
+          },
+          "tuple": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {},
+      "launcher_tail": [
+        "FingerprintControls",
+        "values",
+        "0",
+        "0"
+      ],
+      "name": "fp0",
+      "observations": {
+        "models": {
+          "mvAlpha": {
+            "index": 0,
+            "token": 6
+          },
+          "mvBeta": {
+            "index": 1,
+            "token": 7
+          }
+        },
+        "polynomial": "911498ae0e66bad6",
+        "record_and_function_key_tokens": {
+          "a": 9,
+          "z": 8
+        },
+        "values": {
+          "false": {
+            "fp": "d912ae59071cef72",
+            "fp_after_a5": "3cb850e7c995a5e5",
+            "stream": "0066"
+          },
+          "int:-1": {
+            "fp": "2ce34a8160fe01f7",
+            "fp_after_a5": "5f9a3912d9e23e71",
+            "stream": "01ffffffff"
+          },
+          "int:-16909060": {
+            "fp": "b769607fd0ce814f",
+            "fp_after_a5": "c41013ec69d2bec9",
+            "stream": "01fcfcfdfe"
+          },
+          "int:-2147483648": {
+            "fp": "41aea62603ab6355",
+            "fp_after_a5": "32d7d5b5bab75cd3",
+            "stream": "0100000080"
+          },
+          "int:0": {
+            "fp": "d0ba3e880dcdd983",
+            "fp_after_a5": "a3c34d1bb4d1e605",
+            "stream": "0100000000"
+          },
+          "int:16909060": {
+            "fp": "bb7d56a0ef320aab",
+            "fp_after_a5": "c8042533562e352d",
+            "stream": "0104030201"
+          },
+          "int:2147483647": {
+            "fp": "bdf7d22f6e98bb21",
+            "fp_after_a5": "ce8ea1bcd78484a7",
+            "stream": "01ffffff7f"
+          },
+          "integer-function": {
+            "fp": "6c065d7e6a7da8dc",
+            "fp_after_a5": "4674de0095f47b9c",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "interval-function": {
+            "fp": "6c065d7e6a7da8dc",
+            "fp_after_a5": "4674de0095f47b9c",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "model-set": {
+            "fp": "c047a1551fcc2b97",
+            "fp_after_a5": "cebfd220b98c5ea3",
+            "stream": "050200000015060000001507000000"
+          },
+          "model:mvAlpha": {
+            "fp": "dd5c258199d98539",
+            "fp_after_a5": "ae25561220c5babf",
+            "stream": "1506000000"
+          },
+          "model:mvBeta": {
+            "fp": "fb9e88c632409809",
+            "fp_after_a5": "88e7fb558b5ca78f",
+            "stream": "1507000000"
+          },
+          "nested-set": {
+            "fp": "89f9c914d0c82b41",
+            "fp_after_a5": "549a317e360edf2b",
+            "stream": "0502000000050200000001ffffffff0103000000050200000001010000000102000000"
+          },
+          "record": {
+            "fp": "3236bc35b09f392a",
+            "fp_after_a5": "294dc69445cc4909",
+            "stream": "090200000003010000007a01020000000301000000610066"
+          },
+          "string-function": {
+            "fp": "3236bc35b09f392a",
+            "fp_after_a5": "294dc69445cc4909",
+            "stream": "090200000003010000007a01020000000301000000610066"
+          },
+          "string:": {
+            "fp": "2d2c49000856a2b1",
+            "fp_after_a5": "5e553a93b14a9d37",
+            "stream": "0300000000"
+          },
+          "string:41": {
+            "fp": "d9953a1d4ef62802",
+            "fp_after_a5": "d63bfc43f5e3f0ad",
+            "stream": "030100000041"
+          },
+          "string:41c3a9c581f09f9880": {
+            "fp": "946ae18719929c71",
+            "fp_after_a5": "428d327571ef9727",
+            "stream": "030500000041e9413d00"
+          },
+          "string:c581": {
+            "fp": "d9953a1d4ef62802",
+            "fp_after_a5": "d63bfc43f5e3f0ad",
+            "stream": "030100000041"
+          },
+          "string:f09f9880": {
+            "fp": "59bdb0ac178071b1",
+            "fp_after_a5": "2d28d5da089e7cde",
+            "stream": "03020000003d00"
+          },
+          "true": {
+            "fp": "67160b34d23c0a57",
+            "fp_after_a5": "82bcf58a1cb540c0",
+            "stream": "0074"
+          },
+          "tuple": {
+            "fp": "6c065d7e6a7da8dc",
+            "fp_after_a5": "4674de0095f47b9c",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          }
+        }
+      },
+      "polynomial_index": 0,
+      "preintern_noise": 0
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {},
+      "launcher_tail": [
+        "FingerprintControls",
+        "values",
+        "17",
+        "17"
+      ],
+      "name": "fp17-noise",
+      "observations": {
+        "models": {
+          "mvAlpha": {
+            "index": 0,
+            "token": 23
+          },
+          "mvBeta": {
+            "index": 1,
+            "token": 24
+          }
+        },
+        "polynomial": "939b1ea933040a4e",
+        "record_and_function_key_tokens": {
+          "a": 26,
+          "z": 25
+        },
+        "values": {
+          "false": {
+            "fp": "efac2eeaa7c9f3ba",
+            "fp_after_a5": "e42a279e7797101f",
+            "stream": "0066"
+          },
+          "int:-1": {
+            "fp": "e12bdbb6d4906d18",
+            "fp_after_a5": "0aa84555b055433a",
+            "stream": "01ffffffff"
+          },
+          "int:-16909060": {
+            "fp": "856fb0c470ccd347",
+            "fp_after_a5": "6eec2e271409fd65",
+            "stream": "01fcfcfdfe"
+          },
+          "int:-2147483648": {
+            "fp": "dee3f0c4eae47f13",
+            "fp_after_a5": "35606e278e215131",
+            "stream": "0100000080"
+          },
+          "int:0": {
+            "fp": "4d78ee6dd9e0755d",
+            "fp_after_a5": "a6fb708ebd255b7f",
+            "stream": "0100000000"
+          },
+          "int:16909060": {
+            "fp": "5c18d607e5645781",
+            "fp_after_a5": "b79b48e481a179a3",
+            "stream": "0104030201"
+          },
+          "int:2147483647": {
+            "fp": "72b0c51fe7946756",
+            "fp_after_a5": "99335bfc83514974",
+            "stream": "01ffffff7f"
+          },
+          "integer-function": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "interval-function": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "model-set": {
+            "fp": "9f01b47c3311562f",
+            "fp_after_a5": "c719017bc2275353",
+            "stream": "050200000015170000001518000000"
+          },
+          "model:mvAlpha": {
+            "fp": "cffe8b06f5ef5e04",
+            "fp_after_a5": "247d15e5912a7026",
+            "stream": "1517000000"
+          },
+          "model:mvBeta": {
+            "fp": "f6754e08b5c65b51",
+            "fp_after_a5": "1df6d0ebd1037573",
+            "stream": "1518000000"
+          },
+          "nested-set": {
+            "fp": "c1be82ce9112a9ad",
+            "fp_after_a5": "bc113b3f44923544",
+            "stream": "0502000000050200000001ffffffff0103000000050200000001010000000102000000"
+          },
+          "record": {
+            "fp": "b8e9aa7396bad560",
+            "fp_after_a5": "9cda689be2f1c346",
+            "stream": "090200000003010000007a01020000000301000000610066"
+          },
+          "string-function": {
+            "fp": "b8e9aa7396bad560",
+            "fp_after_a5": "9cda689be2f1c346",
+            "stream": "090200000003010000007a01020000000301000000610066"
+          },
+          "string:": {
+            "fp": "43346dced96735fa",
+            "fp_after_a5": "a8b7f32dbda21bd8",
+            "stream": "0300000000"
+          },
+          "string:41": {
+            "fp": "09a946e46298bfad",
+            "fp_after_a5": "a73ba23cefa5a39a",
+            "stream": "030100000041"
+          },
+          "string:41c3a9c581f09f9880": {
+            "fp": "4f20c2c13d81278a",
+            "fp_after_a5": "79ae2664fa1cb39a",
+            "stream": "030500000041e9413d00"
+          },
+          "string:c581": {
+            "fp": "09a946e46298bfad",
+            "fp_after_a5": "a73ba23cefa5a39a",
+            "stream": "030100000041"
+          },
+          "string:f09f9880": {
+            "fp": "bf90886f604df35f",
+            "fp_after_a5": "e7e9ac4df1885210",
+            "stream": "03020000003d00"
+          },
+          "true": {
+            "fp": "3e8d62873ab3ac5e",
+            "fp_after_a5": "350b6bf3eaed4ffb",
+            "stream": "0074"
+          },
+          "tuple": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 17
+    },
+    {
+      "exit": 0,
+      "input_names_and_sha256": {},
+      "launcher_tail": [
+        "FingerprintControls",
+        "values-reverse",
+        "17",
+        "0"
+      ],
+      "name": "fp17-relative-key-order",
+      "observations": {
+        "models": {
+          "mvAlpha": {
+            "index": 0,
+            "token": 7
+          },
+          "mvBeta": {
+            "index": 1,
+            "token": 6
+          }
+        },
+        "polynomial": "939b1ea933040a4e",
+        "record_and_function_key_tokens": {
+          "a": 8,
+          "z": 9
+        },
+        "values": {
+          "false": {
+            "fp": "efac2eeaa7c9f3ba",
+            "fp_after_a5": "e42a279e7797101f",
+            "stream": "0066"
+          },
+          "int:-1": {
+            "fp": "e12bdbb6d4906d18",
+            "fp_after_a5": "0aa84555b055433a",
+            "stream": "01ffffffff"
+          },
+          "int:-16909060": {
+            "fp": "856fb0c470ccd347",
+            "fp_after_a5": "6eec2e271409fd65",
+            "stream": "01fcfcfdfe"
+          },
+          "int:-2147483648": {
+            "fp": "dee3f0c4eae47f13",
+            "fp_after_a5": "35606e278e215131",
+            "stream": "0100000080"
+          },
+          "int:0": {
+            "fp": "4d78ee6dd9e0755d",
+            "fp_after_a5": "a6fb708ebd255b7f",
+            "stream": "0100000000"
+          },
+          "int:16909060": {
+            "fp": "5c18d607e5645781",
+            "fp_after_a5": "b79b48e481a179a3",
+            "stream": "0104030201"
+          },
+          "int:2147483647": {
+            "fp": "72b0c51fe7946756",
+            "fp_after_a5": "99335bfc83514974",
+            "stream": "01ffffff7f"
+          },
+          "integer-function": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "interval-function": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          },
+          "model-set": {
+            "fp": "f1fe3363ca312f93",
+            "fp_after_a5": "a9e686643b072aef",
+            "stream": "050200000015060000001507000000"
+          },
+          "model:mvAlpha": {
+            "fp": "56a1a72b440c6da8",
+            "fp_after_a5": "bd2239c820c9438a",
+            "stream": "1507000000"
+          },
+          "model:mvBeta": {
+            "fp": "8562c414359451fb",
+            "fp_after_a5": "6ee15af751517fd9",
+            "stream": "1506000000"
+          },
+          "nested-set": {
+            "fp": "c1be82ce9112a9ad",
+            "fp_after_a5": "bc113b3f44923544",
+            "stream": "0502000000050200000001ffffffff0103000000050200000001010000000102000000"
+          },
+          "record": {
+            "fp": "cb9b9348172ae3fa",
+            "fp_after_a5": "efa851a06361f5dc",
+            "stream": "0902000000030100000061006603010000007a0102000000"
+          },
+          "string-function": {
+            "fp": "cb9b9348172ae3fa",
+            "fp_after_a5": "efa851a06361f5dc",
+            "stream": "0902000000030100000061006603010000007a0102000000"
+          },
+          "string:": {
+            "fp": "43346dced96735fa",
+            "fp_after_a5": "a8b7f32dbda21bd8",
+            "stream": "0300000000"
+          },
+          "string:41": {
+            "fp": "09a946e46298bfad",
+            "fp_after_a5": "a73ba23cefa5a39a",
+            "stream": "030100000041"
+          },
+          "string:41c3a9c581f09f9880": {
+            "fp": "4f20c2c13d81278a",
+            "fp_after_a5": "79ae2664fa1cb39a",
+            "stream": "030500000041e9413d00"
+          },
+          "string:c581": {
+            "fp": "09a946e46298bfad",
+            "fp_after_a5": "a73ba23cefa5a39a",
+            "stream": "030100000041"
+          },
+          "string:f09f9880": {
+            "fp": "bf90886f604df35f",
+            "fp_after_a5": "e7e9ac4df1885210",
+            "stream": "03020000003d00"
+          },
+          "true": {
+            "fp": "3e8d62873ab3ac5e",
+            "fp_after_a5": "350b6bf3eaed4ffb",
+            "stream": "0074"
+          },
+          "tuple": {
+            "fp": "995eab4d71c1c340",
+            "fp_after_a5": "21880b13870bd526",
+            "stream": "090200000001010000000074010200000001f9ffffff"
+          }
+        }
+      },
+      "polynomial_index": 17,
+      "preintern_noise": 0
+    }
+  ]
+}

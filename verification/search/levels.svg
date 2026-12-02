@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="pele pd pele-flowchart" viewBox="0 0 408 262" width="408" height="262" style="max-width:100%;height:auto;--_bg:var(--pele-bg,#fff);--_fg:var(--pele-fg,#1f1f1f);--_m:var(--pele-muted,#6e6e6e);--_l:var(--pele-line,#1f1f1f);--_s:var(--pele-surface,#f3f3f3);--_a:var(--pele-surface-alt,#e6e6e6);--_b:var(--pele-border,#8a8a8a);--_c:var(--pele-accent,#5b7bd5);color:var(--_fg);--_r:var(--pele-radius,4px);--_fm:var(--pele-font-mono,monospace);font:14px sans-serif;letter-spacing:normal;word-spacing:normal;text-transform:none;direction:ltr;font-family:var(--pele-font,ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, Roboto, sans-serif)" fill="var(--_fg)" role="img" aria-labelledby="title description" aria-roledescription="flowchart"><title id="title">Two possible paths to a violation</title><desc id="description">From 0, parents 1 and 2 are at the same distance. Parent 2 finds 6 at depth two before state 3 can expand to 7 at depth three.</desc><style>
+:root{
+  --pd-bg:#ffffff; --pd-ink:#1c1c1c; --pd-muted:#656565; --pd-line:#808080;
+  --pd-frame:#f1f1f1; --pd-frame-b:#c9c9c9; --pd-node:#ffffff; --pd-node-b:#d9d9d9;
+  --pd-teal:#bfe3df; --pd-blue:#c3e0ff; --pd-purple:#e3d5ff; --pd-yellow:#f0dcbf; --pd-orange:#f0d3bf; --pd-pink:#ffcbe6; --pd-tan:#e5d9ce;
+  --pd-mine-b:#b7791f; --pd-break-f:#ffecee; --pd-break-b:#e72e3b; --pd-break-t:#cd2834;
+  --pd-s1:#3b6fb6; --pd-s2:#c2410c; --pd-s3:#2f855a; --pd-s4:#8a8f98; --pd-s5:#7c3aed; --pd-s6:#0e7490; --pd-s7:#be185d; --pd-s8:#a8a49c;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --pd-bg:#16151a; --pd-ink:#ecebe8; --pd-muted:#a19d96; --pd-line:#8a8690;
+  --pd-frame:#232228; --pd-frame-b:#3d3b44; --pd-node:#1f1e24; --pd-node-b:#3d3b44;
+  --pd-teal:#1f4743; --pd-blue:#1e3a5c; --pd-purple:#3a2d5e; --pd-yellow:#4d3d1f; --pd-orange:#4d321f; --pd-pink:#5a2a45; --pd-tan:#45392e;
+  --pd-mine-b:#f5c46a; --pd-break-f:#4a1d22; --pd-break-b:#ff5c66; --pd-break-t:#ff8a91;
+  --pd-s1:#5b8bd6; --pd-s2:#e0703a; --pd-s3:#3fa877; --pd-s4:#8f949c; --pd-s5:#a07ef0; --pd-s6:#3fb5cf; --pd-s7:#ef6fa6; --pd-s8:#6d6a72;
+}}
+:root[data-theme="dark"]{
+  --pd-bg:#16151a; --pd-ink:#ecebe8; --pd-muted:#a19d96; --pd-line:#8a8690;
+  --pd-frame:#232228; --pd-frame-b:#3d3b44; --pd-node:#1f1e24; --pd-node-b:#3d3b44;
+  --pd-teal:#1f4743; --pd-blue:#1e3a5c; --pd-purple:#3a2d5e; --pd-yellow:#4d3d1f; --pd-orange:#4d321f; --pd-pink:#5a2a45; --pd-tan:#45392e;
+  --pd-mine-b:#f5c46a; --pd-break-f:#4a1d22; --pd-break-b:#ff5c66; --pd-break-t:#ff8a91;
+  --pd-s1:#5b8bd6; --pd-s2:#e0703a; --pd-s3:#3fa877; --pd-s4:#8f949c; --pd-s5:#a07ef0; --pd-s6:#3fb5cf; --pd-s7:#ef6fa6; --pd-s8:#6d6a72;
+}
+.pele{--pele-bg:var(--pd-node);--pele-fg:var(--pd-ink);--pele-muted:var(--pd-muted);--pele-line:var(--pd-line);--pele-surface:var(--pd-node);
+  --pele-surface-alt:var(--pd-frame);--pele-border:var(--pd-node-b);--pele-radius:10px;
+  --pele-font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --pele-series-1:var(--pd-s1);--pele-series-2:var(--pd-s2);--pele-series-3:var(--pd-s3);--pele-series-4:var(--pd-s4);
+  --pele-series-5:var(--pd-s5);--pele-series-6:var(--pd-s6);--pele-series-7:var(--pd-s7);--pele-series-8:var(--pd-s8)}
+.pd svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.pd .pele-cluster rect{fill:var(--pd-frame);fill-opacity:1;stroke:var(--pd-frame-b)}
+.pd .pele-cluster-label{fill:var(--pd-ink)}
+.pd .pele-edges path{stroke-width:1.5}
+.pd .pele-node rect{stroke:var(--pd-node-b);stroke-width:1}
+.pd .pele-node:is(.teal,.blue,.purple,.yellow,.orange,.pink,.tan) rect{stroke:none}
+.pd .pele-node.teal rect{fill:var(--pd-teal)} .pd .pele-node.blue rect{fill:var(--pd-blue)}
+.pd .pele-node.purple rect{fill:var(--pd-purple)} .pd .pele-node.yellow rect{fill:var(--pd-yellow)}
+.pd .pele-node.orange rect{fill:var(--pd-orange)} .pd .pele-node.pink rect{fill:var(--pd-pink)} .pd .pele-node.tan rect{fill:var(--pd-tan)}
+.pd .pele-node.mine rect{fill:var(--pd-yellow);stroke:var(--pd-mine-b);stroke-width:2.5}
+.pd .pele-node.breaks rect{fill:var(--pd-break-f);stroke:var(--pd-break-b);stroke-width:2.5} .pd .pele-node.breaks .pele-label{fill:var(--pd-break-t)}
+.pd .pele-node.muted rect{fill:none;stroke-dasharray:4 3} .pd .pele-node.muted .pele-label{fill:var(--pd-muted)}
+.pd .pele-label tspan:first-child,.pd .pele-label:not(:has(tspan)){font-weight:500}
+.pd .pele-label tspan + tspan{fill:var(--pd-muted);font-size:.86em}
+</style><g class="pele-edges" fill="none" stroke="var(--_l)" stroke-linecap="round"><g class="pele-edge" data-id="L_start_first_0"><path d="M198.42,53C198.42,58.38 104.38,58.87 104.38,64.25L104.38,68"/><path class="pele-marker" d="M104.38,75L101.02,67L107.74,67Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_start_second_0"><path d="M221.03,53C221.03,58.38 315.08,58.87 315.08,64.25L315.08,68"/><path class="pele-marker" d="M315.08,75L311.72,67L318.44,67Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_first_child_0"><path d="M104.38,120L104.38,135"/><path class="pele-marker" d="M104.38,142L101.02,134L107.74,134Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_second_failure_0"><path d="M315.08,120L315.08,135"/><path class="pele-marker" d="M315.08,142L311.72,134L318.44,134Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_child_later_0"><path d="M104.38,187L104.38,202" stroke-dasharray="3 4"/><path class="pele-marker" d="M104.38,209L101.02,201L107.74,201Z" fill="var(--_l)" stroke="none"/></g></g><g class="pele-nodes"><g class="pele-node pele-shape-rect teal" data-id="start" transform="translate(209.73,30.5)"><rect x="-63.3" y="-22.5" width="126.61" height="45" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="4.9" text-anchor="middle">0 · Initial state</text></g><g class="pele-node pele-shape-rect blue" data-id="first" transform="translate(104.38,97.5)"><rect x="-65.24" y="-22.5" width="130.49" height="45" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="4.9" text-anchor="middle">1 · First parent</text></g><g class="pele-node pele-shape-rect blue" data-id="second" transform="translate(315.08,97.5)"><rect x="-75.37" y="-22.5" width="150.74" height="45" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="4.9" text-anchor="middle">2 · Second parent</text></g><g class="pele-node pele-shape-rect purple" data-id="child" transform="translate(104.38,164.5)"><rect x="-96.38" y="-22.5" width="192.76" height="45" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="4.9" text-anchor="middle">3 · Queued for next level</text></g><g class="pele-node pele-shape-rect pink" data-id="failure" transform="translate(315.08,164.5)"><rect x="-84.32" y="-22.5" width="168.64" height="45" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="4.9" text-anchor="middle">6 · Failure at depth 2</text></g><g class="pele-node pele-shape-rect muted" data-id="later" transform="translate(104.38,231.5)"><rect x="-84.32" y="-22.5" width="168.64" height="45" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="4.9" text-anchor="middle">7 · Failure at depth 3</text></g></g></svg>

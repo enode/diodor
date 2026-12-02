@@ -1,0 +1,91 @@
+# CLI Reference & TLC Compatibility
+
+`diodor` provides a high-performance command-line interface designed both as a native tool (`check`, `inspect`) and as a drop-in, zero-edit replacement for TLC in existing CI/CD environments.
+
+## Native CLI & Invocations
+
+`diodor` accepts native subcommands (`check`, `inspect`) as well as direct TLC-style arguments (defaulting to model checking when no subcommand is given):
+
+```bash
+# Model-check a specification (exact state identity by default)
+diodor check -workers auto -config Model.cfg Model.tla
+diodor -workers 4 -deadlock -metadir /tmp/meta -config Model.cfg Model.tla
+
+# Lower-RAM / faster safety BFS using 128-bit fingerprint visited set
+diodor check --fingerprint -workers auto -config Model.cfg Model.tla
+
+# Bounded exploration, extra module search paths, and Graphviz DOT export
+diodor check --max-states 10000 -I ./lib -I ./vendor -dump dot,actionlabels graph.dot Model.tla
+
+# Parse and statically inspect a module (variables, constants, definitions, SANY levels)
+diodor inspect --json -I ./lib Model.tla
+```
+
+### CLI options reference
+
+| Flag | Description |
+| --- | --- |
+| `-c`, `-config`, `--config PATH` | Config file (defaults to `<root>.cfg`; last value wins) |
+| `-w`, `-workers`, `--workers N\|auto` | Worker threads (`1..` or `auto`) |
+| `--fingerprint` | Use 128-bit (`u128`) fingerprint visited set in safety mode for lower RAM and faster BFS |
+| `--max-states N` | Stop BFS once at least `N` distinct states have been discovered (may slightly overshoot in parallel mode; exits `4` if states remain queued, `0` if full search completes) |
+| `-I`, `--library DIR` | Additional module search directory (repeatable) |
+| `-deadlock`, `--no-deadlock` | Disable deadlock detection even if enabled in config |
+| `-dump [dot[,actionlabels]] PATH` | Plain state dump (`.dump`) or Graphviz DOT graph (`.dot`) |
+| `-metadir`, `-seed`, `-fp`, `-lncheck final` | TLC-compatible metadata, deterministic replay, and final liveness flags |
+
+Benign TLC flags (`-cleanup`, `-nowarning`, `-noGenerateSpecTE`, `-gzip`, `-checkpoint`, `-fpmem`, `-fpbits`) are accepted and ignored for seamless compatibility with existing scripts.
+
+## Zero-edit `java` shim for CI
+
+Existing automation invoking `java ... -cp "$TLA_TOOLS_JAR" tlc2.TLC ...` or `java ... -jar "$TLA_TOOLS_JAR" ...` can switch to `diodor` without modifying any `verify.sh` scripts:
+
+```bash
+export PATH="/path/to/diodor/scripts/drop-in:$PATH"
+# Optional: fall back to TLC on exit 2 (unknown flag), 3 (unsupported), or 4 (limit)
+export DIODOR_FALLBACK_TLC=1
+```
+
+Non-TLC `java` invocations pass straight through to the next `java` binary found on `PATH`.
+
+## State identity modes: Exact vs `--fingerprint`
+
+`diodor` provides two visited-state identity modes:
+
+- **Exact (default — 0% collision risk):** Stores canonical state representations and verifies full structural equality on every visited-state lookup. Unlike 64-bit hash-only checkers, exact mode can never miss a reachable state or counterexample due to a hash collision. Required for temporal liveness checking.
+- **`--fingerprint` (128-bit probabilistic safety mode):** Stores 128-bit (`u128`) state fingerprints instead of full state keys, reducing memory footprint and accelerating BFS on very large safety state spaces. Safety-only; temporal liveness properties require exact mode.
+
+## TLC v1.8.0 parity & compatibility
+
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 50/50 cases in CI; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+
+### Core language and checker coverage
+
+- **Modules & instances:** `EXTENDS`, parameterized & named `INSTANCE` / `M!Op` substitution, `LOCAL` definitions, and multiple/nested sub-modules in a single `.tla` file (`---- MODULE ... ====`) with prose framing.
+- **Config & properties:** `SPECIFICATION`, `INIT`/`NEXT`, `INVARIANTS`, `PROPERTIES` (action properties & temporal liveness with `WF`/`SF` fairness), `CONSTRAINT`, `ACTION_CONSTRAINT`, `SYMMETRY`, `VIEW`, `ALIAS`, and `POSTCONDITION`.
+- **Standard modules & operators:** `Naturals`, `Integers`, `Sequences`, `FiniteSets`, `Bags`, `TLC` (including `TLCGet`, `Assert`, `Print`, `PrintT`, `SortSeq`, `Permutations`, `@@`, `:>`), `Randomization`, and `SequencesExt` / `FiniteSetsExt` helpers.
+- **TLC v1.8.0 grammar & SANY parity:** `@` identifier rejection in all 6 SANY positions (`CONSTANT`, operator, formal parameter, function name, bound variable, record field) and `SUBSET` / `UNION` / `DOMAIN` operator precedence.
+
+See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
+
+### Compatibility matrix
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Explicit-state BFS safety checking (serial & parallel) | Supported | Exact state identity by default (0% collision risk); `--fingerprint` (`u128`) opt-in |
+| Invariants, deadlocks, assumptions, `CONSTRAINT` / `ACTION_CONSTRAINT` | Supported | Matches TLC exit codes (`0`, `10`, `11`, `12`, `14`, `75`, `150`, `151`) |
+| `SYMMETRY`, `VIEW`, `ALIAS`, `POSTCONDITION` | Supported | Orbit-canonical symmetry reduction + witness aliasing |
+| Temporal liveness (`PROPERTIES`, `WF`/`SF`, action properties) | Supported | Final scheduling (`-lncheck final`); requires exact state identity |
+| `INSTANCE`, `M!Op`, multi-module `.tla` files, `-I`/`--library` | Supported | Sibling and nested inline sub-modules supported |
+| `diodor inspect [--json]` | Supported | Reports root metadata, variables, constants, and SANY levels (`0..3`) |
+| `-dump dot[,actionlabels]` / plain `.dump` | Supported | Graphviz DOT graph and plain state dumps |
+| `-continue` (continue after violation) | Unsupported | Exits `3` (triggers `DIODOR_FALLBACK_TLC=1` if enabled) |
+| `-coverage` (source-location coverage profiling) | Unsupported | Exits `3` |
+| Simulation mode (`-simulate`) & `-lncheck` during-search | Unsupported | Explicit BFS + final liveness check only |
+| Distributed TLC / checkpoint resume | Unsupported | Single-node multicore execution |
+
+## Related Documentation
+
+- [Architecture & Design](design.md)
+- [Rust Quality Standards](rust-quality.md)
+- [Main README](../README.md)

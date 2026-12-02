@@ -1,0 +1,15 @@
+[package]
+name = "tla-syntax"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Lexer, module loader, and recursive-descent parser for TLA+"
+
+[lints]
+workspace = true

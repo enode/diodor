@@ -1,0 +1,94 @@
+name: Public Examples Differential
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-examples-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public-examples:
+    name: tlaplus/Examples differential parity
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out diodor
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out pinned tlaplus/Examples
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tlaplus/Examples
+          ref: b4f5c74b7cdd9cc7735ed9451858901d330b7815
+          path: tlaplus-examples
+          persist-credentials: false
+
+      - name: Cache Cargo dependencies and release artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-release-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-release-
+
+      - name: Build release diodor
+        run: cargo build --release --locked -p diodor
+
+      - name: Resolve TLC v1.8.0 asset digest
+        id: tlc_meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest=$(gh api repos/tlaplus/tlaplus/releases/tags/v1.8.0 \
+            --jq '.assets[] | select(.name == "tla2tools.jar") | .digest // empty')
+          sha256="${digest#sha256:}"
+          if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Failed to resolve valid sha256 digest for tlaplus v1.8.0 tla2tools.jar (got: ${digest})"
+            exit 1
+          fi
+          printf 'sha256=%s\n' "$sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Cache TLC v1.8.0 JAR
+        id: tlc_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/tlc-1.8.0/tla2tools.jar
+          key: tlc-1.8.0-${{ steps.tlc_meta.outputs.sha256 }}
+
+      - name: Fetch TLC v1.8.0 JAR
+        if: ${{ steps.tlc_cache.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p ~/.cache/tlc-1.8.0
+          curl -fsSL -o ~/.cache/tlc-1.8.0/tla2tools.jar \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+
+      - name: Verify TLC v1.8.0 JAR checksum
+        run: |
+          printf '%s  %s\n' "${{ steps.tlc_meta.outputs.sha256 }}" \
+            ~/.cache/tlc-1.8.0/tla2tools.jar | sha256sum --strict --check
+
+      - name: Run curated tlaplus/Examples differential suite
+        run: |
+          "${JAVA_HOME_21_X64:?}/bin/java" -cp ~/.cache/tlc-1.8.0/tla2tools.jar tlc2.TLC -h 2>&1 | head -n 5 || true
+          python3 -B scripts/public_examples_differential.py \
+            --examples-dir tlaplus-examples \
+            --java "${JAVA_HOME_21_X64:?}/bin/java" \
+            --jar ~/.cache/tlc-1.8.0/tla2tools.jar \
+            --diodor target/release/diodor \
+            --expected-sha256 "${{ steps.tlc_meta.outputs.sha256 }}"

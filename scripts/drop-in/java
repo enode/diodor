@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Drop-in `java` shim that routes TLC invocations (`tlc2.TLC` or
+# `tla2tools.jar`) to `diodor`, forwarding all other `java` invocations to
+# the next `java` binary on PATH.
+#
+# Usage:
+#   export PATH="/path/to/diodor/scripts/drop-in:$PATH"
+#   export DIODOR_BIN="/path/to/diodor/target/release/diodor" # optional if on PATH
+#   export DIODOR_FALLBACK_TLC=1                              # optional: fall back to TLC on exit 2/3/4
+set -euo pipefail
+
+self_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+
+find_real_java() {
+	local dir cand real_dir
+	local -a dirs
+	IFS=: read -r -a dirs <<< "${PATH}:"
+	for dir in "${dirs[@]}"; do
+		[[ -n $dir ]] || dir=.
+		cand=$dir/java
+		[[ -x $cand && ! -d $cand ]] || continue
+		real_dir=$(cd -- "$dir" 2>/dev/null && pwd -P || true)
+		[[ $real_dir != "$self_dir" ]] || continue
+		printf '%s\n' "$cand"
+		return 0
+	done
+	return 1
+}
+
+find_diodor() {
+	if [[ -n ${DIODOR_BIN:-} && -x $DIODOR_BIN && ! -d $DIODOR_BIN ]]; then
+		printf '%s\n' "$DIODOR_BIN"
+		return 0
+	fi
+	local release_bin="$self_dir/../../diodor"
+	if [[ -x $release_bin && ! -d $release_bin ]]; then
+		printf '%s\n' "$release_bin"
+		return 0
+	fi
+	local repo_bin="$self_dir/../../target/release/diodor"
+	if [[ -x $repo_bin && ! -d $repo_bin ]]; then
+		printf '%s\n' "$repo_bin"
+		return 0
+	fi
+	if command -v diodor >/dev/null 2>&1; then
+		command -v diodor
+		return 0
+	fi
+	return 1
+}
+
+orig_args=("$@")
+tlc_args=()
+is_tlc=0
+i=0
+argc=${#orig_args[@]}
+
+while (( i < argc )); do
+	arg=${orig_args[$i]}
+	case "$arg" in
+	-cp|-classpath|--class-path)
+		i=$((i + 2))
+		;;
+	-jar)
+		jar_path=${orig_args[$((i + 1))]:-}
+		jar_base=${jar_path##*/}
+		if [[ $jar_base == tla2tools*.jar || ( -n ${TLA_TOOLS_JAR:-} && $jar_path == "$TLA_TOOLS_JAR" ) ]]; then
+			is_tlc=1
+			i=$((i + 2))
+			while (( i < argc )); do
+				tlc_args+=("${orig_args[$i]}")
+				i=$((i + 1))
+			done
+			break
+		fi
+		# Non-TLC -jar: forward untouched to real java.
+		break
+		;;
+	-X*|-ea|-da|-esa|-dsa|-server|-client|-Dtlc2.tool.fp.FPSet.*)
+		i=$((i + 1))
+		;;
+	tlc2.TLC)
+		is_tlc=1
+		i=$((i + 1))
+		while (( i < argc )); do
+			tlc_args+=("${orig_args[$i]}")
+			i=$((i + 1))
+		done
+		break
+		;;
+	-*)
+		# System properties (-D*, e.g. -DTLA-Library=...) or unknown JVM flags:
+		# forward untouched to real java so we never silently drop them.
+		break
+		;;
+	*)
+		# Different main class: forward to real java.
+		break
+		;;
+	esac
+done
+
+if (( is_tlc == 1 )); then
+	if tla_bin=$(find_diodor); then
+		if [[ ${DIODOR_FALLBACK_TLC:-0} == 1 ]]; then
+			out_file=$(mktemp)
+			err_file=$(mktemp)
+			trap 'rm -f "${out_file:-}" "${err_file:-}"' EXIT
+			status=0
+			"$tla_bin" ${tlc_args[@]+"${tlc_args[@]}"} >"$out_file" 2>"$err_file" || status=$?
+			if (( status != 2 && status != 3 && status != 4 )); then
+				cat "$out_file"
+				cat "$err_file" >&2
+				exit "$status"
+			fi
+			# Clean up temp files explicitly before exec (exec bypasses EXIT traps).
+			rm -f "$out_file" "$err_file"
+			trap - EXIT
+			# Fall through to real TLC on unsupported flag (2), unsupported feature (3), or limit (4).
+		else
+			exec "$tla_bin" ${tlc_args[@]+"${tlc_args[@]}"}
+		fi
+	fi
+fi
+
+if real_java=$(find_real_java); then
+	exec "$real_java" ${orig_args[@]+"${orig_args[@]}"}
+fi
+
+if (( argc == 1 )) && [[ ${orig_args[0]} == -version || ${orig_args[0]} == --version ]]; then
+	if find_diodor >/dev/null 2>&1; then
+		echo 'openjdk version "21.0.0" (diodor drop-in shim)' >&2
+		exit 0
+	fi
+fi
+
+echo "diodor java shim: neither diodor nor real java found on PATH" >&2
+exit 127

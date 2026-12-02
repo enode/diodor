@@ -1,0 +1,210 @@
+{
+  "scope": "Generated synthetic fixtures only",
+  "tlc_release": "1.7.4",
+  "revision": "5a47802",
+  "jdk": "Temurin 25.0.5.1+2",
+  "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+  "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "launcher": [
+    "nice",
+    "-n",
+    "15",
+    "taskset",
+    "-c",
+    "12",
+    "timeout",
+    "-k",
+    "3",
+    "35",
+    "<java>"
+  ],
+  "argv": [
+    "-Xmx128m",
+    "-XX:+UseSerialGC",
+    "-cp",
+    "<jar>",
+    "tlc2.TLC",
+    "-workers",
+    "1",
+    "-seed",
+    "29437611",
+    "-fp",
+    "17",
+    "-lncheck",
+    "final",
+    "-metadir",
+    "<scratch>",
+    "-config",
+    "<config>",
+    "<root>"
+  ],
+  "timing": "GNU time for the pinned command wrapper, not a throughput comparison",
+  "sources": {
+    "EvaluationOrder.tla": {
+      "sha256": "37c2aedcbe937854b85cec3ee50addc5f0d24f5fc4cb667aa91e6e304b501881",
+      "text": "---- MODULE EvaluationOrder ----\nEXTENDS TLC\nVARIABLE x\nInit == x = 0\nFirst == x = 0 /\\ x' = 1\nDup == x = 0 /\\ x' = 1\nStateRejected == x = 0 /\\ x' = 2\nActionRejected == x = 0 /\\ x' = 3\nRepeat == x = 1 /\\ x' = 1\nNext == First \\/ Dup \\/ StateRejected \\/ ActionRejected \\/ Repeat\nNoDup == First \\/ StateRejected \\/ ActionRejected \\/ Repeat\nStateOK == Print(<<\"SC\",x>>, x # 2)\nActionOK == Print(<<\"AC\",x,x'>>, x' # 3)\nInv == Print(<<\"I\",x>>, TRUE)\nEdge == Print(<<\"P\",x,x'>>, TRUE)\nEdgeProp == [][Edge]_x\n====\n"
+    },
+    "FairSpec.cfg": {
+      "sha256": "37b72db12e42f821cd955e7510e11edde1543e1c9fa066a54e060c4c3050ab3e",
+      "text": "SPECIFICATION FairSpec\nCONSTRAINT Admit\nINVARIANT IsEnabled\nPROPERTY ReachesOutside\n"
+    },
+    "Literal.cfg": {
+      "sha256": "ddd2e3abe21f930585e72bf5c2798455e8123606f2d6afdad727100ba08c724b",
+      "text": "INIT Init\nNEXT Next\nCONSTRAINT StateOK\nACTION_CONSTRAINT ActionOK\nINVARIANT Inv\nPROPERTY EdgeProp\n"
+    },
+    "LiteralOrder.tla": {
+      "sha256": "7a87fae20f64405fc68125a94a36ea9b428b9d6a95339af70d77340ed7efdd4c",
+      "text": "---- MODULE LiteralOrder ----\nEXTENDS TLC\nVARIABLE x\nInit == x = 0\nFirst == x = 0 /\\ x' = 1\nDup == x = 0 /\\ x' = 1\nStateRejected == x = 0 /\\ x' = 2\nActionRejected == x = 0 /\\ x' = 3\nRepeat == x = 1 /\\ x' = 1\nNext == First \\/ Dup \\/ StateRejected \\/ ActionRejected \\/ Repeat\nNoDup == First \\/ StateRejected \\/ ActionRejected \\/ Repeat\nStateOK == x # 2\nActionOK == x' # 3\nInv == TRUE\nEdge == TRUE\nEdgeProp == [][Edge]_x\n====\n"
+    },
+    "Next.cfg": {
+      "sha256": "ddd2e3abe21f930585e72bf5c2798455e8123606f2d6afdad727100ba08c724b",
+      "text": "INIT Init\nNEXT Next\nCONSTRAINT StateOK\nACTION_CONSTRAINT ActionOK\nINVARIANT Inv\nPROPERTY EdgeProp\n"
+    },
+    "NoDup.cfg": {
+      "sha256": "0e3b1a88fbd36b1a5b9739690de95b980675f53579539e30c750b290cddfbb27",
+      "text": "INIT Init\nNEXT NoDup\nCONSTRAINT StateOK\nACTION_CONSTRAINT ActionOK\nINVARIANT Inv\nPROPERTY EdgeProp\n"
+    },
+    "OutsideEnabled.tla": {
+      "sha256": "1c106724c47575f5ff85b5ee42dc949323cd35e23ca745ef48351e106d5aed39",
+      "text": "---- MODULE OutsideEnabled ----\nVARIABLE x\nInit == x = 0\nNext == x' = x\nOutside == x = 0 /\\ x' = 1\nIsEnabled == ENABLED <<Outside>>_x\nAdmit == x = 0\nFairSpec == Init /\\ [][Next]_x /\\ WF_x(Outside)\nPlainSpec == Init /\\ [][Next]_x\nReachesOutside == <>(x = 1)\n====\n"
+    },
+    "PlainSpec.cfg": {
+      "sha256": "f5079f53436aefdf786546753f5dcbcebecacab6375044e1ec46527dc506d52c",
+      "text": "SPECIFICATION PlainSpec\nCONSTRAINT Admit\nINVARIANT IsEnabled\nPROPERTY ReachesOutside\n"
+    }
+  },
+  "verified_cases": [
+    {
+      "config": "FairSpec.cfg",
+      "module": "OutsideEnabled.tla",
+      "status": 0,
+      "wall_s": 8.36,
+      "peak_rss_kib": 88416,
+      "generated": 2,
+      "distinct": 1,
+      "queue": 0,
+      "native_depth": 1,
+      "temporal_complete": true,
+      "stuttering_witness": false,
+      "effects": [],
+      "sha256": {
+        "stdout": "9ad55e0ca4376de2b70dfef52481b6180e8cc3b1f88ed263de031feffdd475de",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "90a04ccd8be7f561183dff015889a6d34534deec5b1ea72bc35108367c851c6d"
+      }
+    },
+    {
+      "config": "PlainSpec.cfg",
+      "module": "OutsideEnabled.tla",
+      "status": 13,
+      "wall_s": 3.84,
+      "peak_rss_kib": 89336,
+      "generated": 2,
+      "distinct": 1,
+      "queue": 0,
+      "native_depth": null,
+      "temporal_complete": true,
+      "stuttering_witness": true,
+      "effects": [],
+      "sha256": {
+        "stdout": "d738b1d1ef8ad6434fdae254718d7bed7d09f5ef99b80b34b8402b4817cc16bf",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "0941b815fc3d66dc77982873dd6b56834a5e160fc367c39fc4cf3ff5b5e331ff"
+      }
+    },
+    {
+      "config": "Next.cfg",
+      "module": "EvaluationOrder.tla",
+      "status": 0,
+      "wall_s": 3.96,
+      "peak_rss_kib": 91768,
+      "generated": 6,
+      "distinct": 2,
+      "queue": 0,
+      "native_depth": 2,
+      "temporal_complete": false,
+      "stuttering_witness": false,
+      "effects": [
+        "SC:0:TRUE",
+        "I:0:TRUE",
+        "SC:1:TRUE",
+        "AC:0,1:TRUE",
+        "I:1:TRUE",
+        "P:0,1:TRUE",
+        "SC:1:TRUE",
+        "AC:0,1:TRUE",
+        "P:0,1:TRUE",
+        "SC:2:FALSE",
+        "I:2:TRUE",
+        "P:0,2:TRUE",
+        "SC:3:TRUE",
+        "AC:0,3:FALSE",
+        "I:3:TRUE",
+        "P:0,3:TRUE",
+        "SC:1:TRUE",
+        "AC:1,1:TRUE",
+        "P:1,1:TRUE"
+      ],
+      "sha256": {
+        "stdout": "8dc3bdaec6eb13d772d1da128f8e61e26d024416333a349d9c88a19f5da4d5b6",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "e759e487beda57279ce36115ceeaefa2557169dd7da17553ec0e6035d77d8aeb"
+      }
+    },
+    {
+      "config": "NoDup.cfg",
+      "module": "EvaluationOrder.tla",
+      "status": 0,
+      "wall_s": 3.03,
+      "peak_rss_kib": 91172,
+      "generated": 5,
+      "distinct": 2,
+      "queue": 0,
+      "native_depth": 2,
+      "temporal_complete": false,
+      "stuttering_witness": false,
+      "effects": [
+        "SC:0:TRUE",
+        "I:0:TRUE",
+        "SC:1:TRUE",
+        "AC:0,1:TRUE",
+        "I:1:TRUE",
+        "P:0,1:TRUE",
+        "SC:2:FALSE",
+        "I:2:TRUE",
+        "P:0,2:TRUE",
+        "SC:3:TRUE",
+        "AC:0,3:FALSE",
+        "I:3:TRUE",
+        "P:0,3:TRUE",
+        "SC:1:TRUE",
+        "AC:1,1:TRUE",
+        "P:1,1:TRUE"
+      ],
+      "sha256": {
+        "stdout": "5fd01b2de30e6659123e9ece12a0f12ea1684f2af013085ce5af8bbf1b1e4440",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "91c0a3cf3c56658b26ce5221a59b6c67ec133c3de5aeb4fe6d396136f10ab108"
+      }
+    },
+    {
+      "config": "Literal.cfg",
+      "module": "LiteralOrder.tla",
+      "status": 0,
+      "wall_s": 9.78,
+      "peak_rss_kib": 91600,
+      "generated": 6,
+      "distinct": 2,
+      "queue": 0,
+      "native_depth": 2,
+      "temporal_complete": false,
+      "stuttering_witness": false,
+      "effects": [],
+      "sha256": {
+        "stdout": "f8ddf09f465fc295a0a2773fdb3dd4e4d84589c4c302d83962b2c93307dee611",
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "time": "8c0f7b05ba6e50a5615923faa3a9b5e73e2395254c98a9a7421b7a317fd498b8"
+      }
+    }
+  ]
+}

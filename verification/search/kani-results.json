@@ -1,0 +1,94 @@
+{
+  "native_test_count": 25,
+  "negative": {
+    "command": "timeout --kill-after=5s 240s /usr/bin/time -p cargo kani -p tla-search --lib --exact --harness bfs::kani_proofs::first_predecessor_matches_bounded_paths --solver cadical -Z valid-value-checks --output-format regular -Z concrete-playback --concrete-playback print",
+    "covers": {
+      "reached": 1,
+      "total": 3
+    },
+    "edge_bit_order": [
+      "0->1",
+      "0->2",
+      "1->2",
+      "1->0"
+    ],
+    "exit": 1,
+    "failed_checks": [
+      "return to Init emits no predecessor",
+      "goal records the shortest discovery"
+    ],
+    "log_sha256": "48f81261b0542f63e520fb1f7ca908915dab19e036ceae9eea4ff84d173847ad",
+    "mutant_sha256": "d56b052d080be80ab3c23e854b419c3b1af6d374af9e56ae2ae61928568d5a90",
+    "properties": {
+      "failed": 2,
+      "reported_unreachable": null,
+      "total": 142
+    },
+    "specific_counterexamples": {
+      "goal records the shortest discovery": [
+        1,
+        1,
+        1,
+        0
+      ],
+      "return to Init emits no predecessor": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "verification_s": 3.7705512,
+    "wall_s": 20.6
+  },
+  "positive": {
+    "command": "timeout --kill-after=5s 240s /usr/bin/time -p cargo kani -p tla-search --lib --exact --harness bfs::kani_proofs::first_predecessor_matches_bounded_paths --solver cadical -Z valid-value-checks --output-format regular -Z concrete-playback --concrete-playback print",
+    "covers": {
+      "reached": 3,
+      "total": 3
+    },
+    "exit": 0,
+    "failed_checks": [],
+    "log_sha256": "a9e8f5038f6b5ffce489fd55ef872fe0b80c136d8c90ea9c4e114f7d63f1cb66",
+    "properties": {
+      "failed": 0,
+      "reported_unreachable": 2,
+      "total": 142
+    },
+    "verification_s": 5.096418,
+    "wall_s": 30.73
+  },
+  "source_sha256": {
+    "crates/tla-search/src/bfs.rs": "f342c263f173cd6dd5b632495f65a53c5b87368b5944923aad2ecaa053d40285",
+    "crates/tla-search/src/bfs/kani_proofs.rs": "2d7346b4e849ba9d01130b6373472dc0142ff73982b41c2d3b0fa7348f9781df",
+    "verification/search/kani.md": "491f52d9dfd087ad83aec3cf454fd97e890b27493a4c3eed28eb36fda9acf3c2"
+  },
+  "tools": {
+    "cadical": "3.0.0",
+    "cbmc": "6.11.0",
+    "hashes": {
+      "cbmc": "01ae2ae74a9dc5673631e42256f780393081650f4a22d6f4220566c0deb1643a",
+      "kani-compiler": "d627c15f3e46f2ffd95a08a2e16e0c1d7dbbe1cb7ee9c05d69a8bd14a4336b71",
+      "kani-driver": "a0f84272664e45a6b9f1ad7671c2e20aa4523676fb57f5310c18b0a359278a6d"
+    },
+    "kani": "0.68.0"
+  },
+  "tree_clean": true,
+  "validations": {
+    "clippy": {
+      "command": "cargo +1.100.0 clippy --offline --locked -p tla-search --all-targets --all-features -- -D warnings",
+      "exit": 0,
+      "log_sha256": "5eea5430dcc2205d73cae26ca1b5048b92f8cb5c14b540ddf006806f28293b22"
+    },
+    "native": {
+      "command": "cargo +1.100.0 test --offline --locked -p tla-search --all-features",
+      "exit": 0,
+      "log_sha256": "867d368fc815f66654075b06c203488c1996b8e46252dcb40c1d05910894f6b8"
+    },
+    "rustfmt": {
+      "command": "cargo +1.100.0 fmt -p tla-search -- --check",
+      "exit": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

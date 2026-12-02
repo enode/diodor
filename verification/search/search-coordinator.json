@@ -1,0 +1,2575 @@
+{
+  "capture_receipt_sha256": "d4795336dc4fe2e66cf271b743e2175871abe1240f9e3babe7b08bb0621d0dcb",
+  "captured_utc": "2026-11-22T10:57:28.866564+00:00",
+  "cpu": "8-11",
+  "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+  "jdk": "openjdk version \"25.0.5.1\" 2026-11-17 LTS\nOpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)\nOpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)",
+  "jvm_args": [
+    "-Xmx192m"
+  ],
+  "model_source_file": "SearchCoordinator.tla",
+  "mutant_expected_short_witness": [
+    0,
+    2,
+    6
+  ],
+  "runs": [
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 1\n    Scenario = \"clean\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "ba92f20f50e6f8d64f8c9bc3c2269380b8be1bc72bbbe50a09a33f4e097074ec",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        149,
+        103,
+        0
+      ],
+      "name": "clean-1",
+      "reported_model_depth": 58,
+      "scenario": "clean",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "f6b8d85072f50dd4ac0e9142512583856302719a49c7f137d5419ec325b29d51",
+      "wall_s": 9.563397,
+      "workers": 1
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 1\n    Scenario = \"ties\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "4edff319917232d9a72d16f71233cbbfda2624f97c80a681ea4e2c4faa6518ff",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        63,
+        41,
+        0
+      ],
+      "name": "ties-1",
+      "reported_model_depth": 20,
+      "scenario": "ties",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ef8910e1bb80761a72afb2a66e6d846e897da15dcdd95d876624af850c2c7141",
+      "wall_s": 5.226186,
+      "workers": 1
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 1\n    Scenario = \"short\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "480b04fb53529cbc2e54b9a22bf30df883de5a50338dbf2dc777e6068f5c6b39",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        102,
+        66,
+        0
+      ],
+      "name": "short-1",
+      "reported_model_depth": 31,
+      "scenario": "short",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "a6cc469c9100c6a90c88f3d4988b4a847239dda13bf26f68afffa820d9f06968",
+      "wall_s": 5.66166,
+      "workers": 1
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 1\n    Scenario = \"rejected\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "ccc72b43aa390d3b72cf1bc8b9e3685ffb0d4adade9652737e512ce8737c3790",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        43,
+        27,
+        0
+      ],
+      "name": "rejected-1",
+      "reported_model_depth": 12,
+      "scenario": "rejected",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "fc74f418845b7aab61d0e7aef7fea526864bf29d6f20099cc1ab7b7d73e1a7fa",
+      "wall_s": 5.56132,
+      "workers": 1
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 1\n    Scenario = \"duplicate\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "2c40292282e654a1b93ef050b43522a2a4070182cd74c354ce712870d773d3db",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        105,
+        68,
+        0
+      ],
+      "name": "duplicate-1",
+      "reported_model_depth": 32,
+      "scenario": "duplicate",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "29c63da7dce4586c3eaa3e459b8fe4185a56127eaa94f01afbe11c35ecea7f83",
+      "wall_s": 5.451874,
+      "workers": 1
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 8\n    Scenario = \"clean\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "293cd5bae6a8308530137407b7c0e340c4d7563343efa90a847feb47b35a920a",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        658,
+        280,
+        0
+      ],
+      "name": "clean-8",
+      "reported_model_depth": 54,
+      "scenario": "clean",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c0c49353190e90decddc8cf0b4c73a5985a9136b387a4b95c06cec20d5ec8309",
+      "wall_s": 7.226368,
+      "workers": 8
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 8\n    Scenario = \"ties\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "51cab8b62e65fb00b0687706ac66f84a908d64e77ead7c9f4159847c3cee3c8a",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        213,
+        106,
+        0
+      ],
+      "name": "ties-8",
+      "reported_model_depth": 25,
+      "scenario": "ties",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "23e27e80a1d6f5a9c0791ad448a946ed4015f9e1dc933fac05a7131e7b562dd3",
+      "wall_s": 2.536807,
+      "workers": 8
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 8\n    Scenario = \"short\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "10933d31d65bce4ea3c1657244928f427ab8d18676a7a6201abde8e4874eb8c0",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        261,
+        130,
+        0
+      ],
+      "name": "short-8",
+      "reported_model_depth": 30,
+      "scenario": "short",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "7828f8d0ba31315976221596b6a67df4e1c65f356bbcc92079b9ed94edc2e884",
+      "wall_s": 3.030747,
+      "workers": 8
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 8\n    Scenario = \"rejected\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "58c692d66839faa15e6991d7e70ceb92839c25a0402a1d88af207996e96706b5",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        43,
+        27,
+        0
+      ],
+      "name": "rejected-8",
+      "reported_model_depth": 12,
+      "scenario": "rejected",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "766903ce83619f4b06f993976362ef2c2262d83635fcecc540a35b4707e1b430",
+      "wall_s": 7.070068,
+      "workers": 8
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 8\n    Scenario = \"duplicate\"\n    Fault = \"none\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\nINVARIANT NoEarlySuccess\nINVARIANT MinimalWitness\nINVARIANT StopAtFirstBad\nINVARIANT ReadyAndDepth\nINVARIANT RawPrefixContainsAllKinds\nPROPERTY EventuallySettles\n",
+      "cfg_sha256": "a31a1a1aeaa7b27bf6fcafd5126d4c0bce0ec76210915ac0cc0383d4856a249f",
+      "checker_trace_states": 0,
+      "completed_model_graph": true,
+      "exit": 0,
+      "expected_invariant": null,
+      "fault": "none",
+      "found_invariants": [],
+      "generated_distinct_queue": [
+        264,
+        132,
+        0
+      ],
+      "name": "duplicate-8",
+      "reported_model_depth": 31,
+      "scenario": "duplicate",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "6f8f75480136eb817f46266b6ed02770ad9a562559ce7ebb9a1188293308ee26",
+      "wall_s": 42.173001,
+      "workers": 8
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 8\n    Scenario = \"ties\"\n    Fault = \"out-of-order\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT ExactCommittedPrefix\n",
+      "cfg_sha256": "6bb02b85c68ed5410df1b7cf26bee1b796bccee27b68306943cd4350fd8c0b35",
+      "checker_trace_states": 17,
+      "completed_model_graph": false,
+      "exit": 12,
+      "expected_invariant": "ExactCommittedPrefix",
+      "fault": "out-of-order",
+      "found_invariants": [
+        "ExactCommittedPrefix"
+      ],
+      "generated_distinct_queue": [
+        83,
+        49,
+        10
+      ],
+      "name": "mutant-out-of-order",
+      "reported_model_depth": 17,
+      "scenario": "ties",
+      "shortest_mutant_trace": [
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 1,
+          "transition": "<Initial predicate>",
+          "windows": [],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 2,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 3,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 4,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 5,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 6,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 7,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 8,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ]
+          ],
+          "discovered": [
+            0,
+            1
+          ],
+          "expanded": [],
+          "ready": 2,
+          "status": "running",
+          "step": 9,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 10,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 11,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 12,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 13,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 14,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 15,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 2,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 16,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 2,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              2,
+              1
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            4
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 4,
+          "status": "running",
+          "step": 17,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        }
+      ],
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "7f7b4ff7cea8b035da8b6e394375abcd9b772901c6e990ba8cf4374b09f8ca1f",
+      "wall_s": 21.825139,
+      "workers": 8
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 8\n    Scenario = \"clean\"\n    Fault = \"early\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT NoEarlySuccess\n",
+      "cfg_sha256": "abafc75f04722df538144f6180226fc9045d9da88d8e48bb1b17af6fe96f7a8e",
+      "checker_trace_states": 22,
+      "completed_model_graph": false,
+      "exit": 12,
+      "expected_invariant": "NoEarlySuccess",
+      "fault": "early",
+      "found_invariants": [
+        "NoEarlySuccess"
+      ],
+      "generated_distinct_queue": [
+        181,
+        96,
+        12
+      ],
+      "name": "mutant-early-finish",
+      "reported_model_depth": 22,
+      "scenario": "clean",
+      "shortest_mutant_trace": [
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 1,
+          "transition": "<Initial predicate>",
+          "windows": [],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 2,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 3,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 4,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 5,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 6,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 7,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 8,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ]
+          ],
+          "discovered": [
+            0,
+            1
+          ],
+          "expanded": [],
+          "ready": 2,
+          "status": "running",
+          "step": 9,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 10,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 11,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 12,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 13,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 14,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 15,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 16,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 17,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 1,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 18,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 1,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 4,
+          "status": "running",
+          "step": 19,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 1,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 20,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1,
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 21,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            2
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1
+          ],
+          "ready": 5,
+          "status": "success",
+          "step": 22,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            2
+          ],
+          "witness": []
+        }
+      ],
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e0ac33cc1a5b0e4483956b662d1abefced20500f3d7cfc1ce114159413ddf66c",
+      "wall_s": 14.113174,
+      "workers": 8
+    },
+    {
+      "argv": [
+        "-workers",
+        "1",
+        "-seed",
+        "29437611",
+        "-fp",
+        "17",
+        "-metadir",
+        "states",
+        "-config",
+        "SearchCoordinator.cfg",
+        "SearchCoordinator.tla"
+      ],
+      "cfg": "CONSTANTS Workers = 8\n    Scenario = \"short\"\n    Fault = \"lifo\"\nSPECIFICATION Spec\nINVARIANT RefClosed\nINVARIANT MinimalWitness\n",
+      "cfg_sha256": "1bec123d71446a3f46562b9adcaf7549179989b91e5507557de0b542f13c34d4",
+      "checker_trace_states": 29,
+      "completed_model_graph": false,
+      "exit": 12,
+      "expected_invariant": "MinimalWitness",
+      "fault": "lifo",
+      "found_invariants": [
+        "MinimalWitness"
+      ],
+      "generated_distinct_queue": [
+        78,
+        54,
+        1
+      ],
+      "name": "mutant-cross-layer",
+      "reported_model_depth": 29,
+      "scenario": "short",
+      "shortest_mutant_trace": [
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 1,
+          "transition": "<Initial predicate>",
+          "windows": [],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 2,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 3,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 4,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 5,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 6,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 7,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [],
+          "discovered": [
+            0
+          ],
+          "expanded": [],
+          "ready": 1,
+          "status": "running",
+          "step": 8,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ]
+          ],
+          "discovered": [
+            0,
+            1
+          ],
+          "expanded": [],
+          "ready": 2,
+          "status": "running",
+          "step": 9,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 10,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 11,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 0,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [],
+          "ready": 3,
+          "status": "running",
+          "step": 12,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            0
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 13,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 14,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 15,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 16,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 17,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1
+          ],
+          "witness": []
+        },
+        {
+          "active": 1,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 3,
+          "status": "running",
+          "step": 18,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1
+          ],
+          "witness": []
+        },
+        {
+          "active": 1,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 4,
+          "status": "running",
+          "step": 19,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1
+          ],
+          "witness": []
+        },
+        {
+          "active": 1,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 20,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            1
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 21,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 22,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            5
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 23,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            5
+          ],
+          "witness": []
+        },
+        {
+          "active": 5,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 24,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            5
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1,
+            5
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 25,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1,
+            5
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 26,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            3
+          ],
+          "witness": []
+        },
+        {
+          "active": 9,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1,
+            5
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 27,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            3
+          ],
+          "witness": []
+        },
+        {
+          "active": 3,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "expanded": [
+            0,
+            1,
+            5
+          ],
+          "ready": 5,
+          "status": "running",
+          "step": 28,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            3
+          ],
+          "witness": []
+        },
+        {
+          "active": 3,
+          "committed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              3,
+              1
+            ]
+          ],
+          "discovered": [
+            0,
+            1,
+            2,
+            3,
+            5,
+            7
+          ],
+          "expanded": [
+            0,
+            1,
+            5
+          ],
+          "ready": 5,
+          "status": "violation",
+          "step": 29,
+          "transition": "<Next line 116, col 5 to line 118, col 50 of module SearchCoordinator>",
+          "windows": [
+            3
+          ],
+          "witness": [
+            0,
+            1,
+            3,
+            7
+          ]
+        }
+      ],
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d489f1e4b0b4548f54dcc0b044e59f4da454b485efdb2c03634574547b311fa8",
+      "wall_s": 16.953943,
+      "workers": 8
+    }
+  ],
+  "rust_sources": {
+    "crates/tla-search/src/bfs.rs": "a730dd99a0b9f4decd52c846949bc1b43ab09d66f5e1bdb40e36cc22707e9259",
+    "crates/tla-search/src/lib.rs": "d4597cd731640fc979af5a05fc7d5f77b8144ddf3976de3103640afde9d9a2c4"
+  },
+  "schema": "finite-search-coordinator-native-v1",
+  "scope": "Synthetic model of candidate-stream safety coordination and weakly fair scheduler progress",
+  "source_sha256": "7eed36af4b28c5831377d516b8cedfcb73d35ad3eb56f7e69e01ca73e15f5468",
+  "timeout_s": 90,
+  "tlc_workers": 1,
+  "verify_script_sha256": "116ac69e9b45cf8a093c16fbe371e23ca4a3a10c5d32cbb64cccb32c890b759d"
+}

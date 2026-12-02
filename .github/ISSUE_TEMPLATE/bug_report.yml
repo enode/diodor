@@ -1,0 +1,33 @@
+name: Bug Report
+description: Report a crash, panic, build failure, or unexpected behavior in diodor
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal TLA+ / CFG Reproducer
+      description: Please share a minimal self-contained `.tla` and `.cfg` (do not paste proprietary or confidential specs).
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command Run
+      placeholder: "diodor check -workers auto -config Spec.cfg Spec.tla"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: diodor Version & Platform
+      placeholder: "diodor 0.1.0, Linux x86_64"
+    validations:
+      required: true

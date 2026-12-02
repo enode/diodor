@@ -1,0 +1,27 @@
+[package]
+name = "tla-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "TLA+ semantic checking, lowering, and model binding"
+
+[dependencies]
+tla-config = { version = "=0.1.0", path = "../tla-config" }
+tla-eval = { version = "=0.1.0", path = "../tla-eval" }
+tla-syntax = { version = "=0.1.0", path = "../tla-syntax" }
+tla-temporal = { version = "=0.1.0", path = "../tla-temporal" }
+tla-values = { version = "=0.1.0", path = "../tla-values" }
+
+[dev-dependencies]
+serde_json = "=1.0.154"
+sha2 = "=0.11.3"
+tla-search = { version = "=0.1.0", path = "../tla-search" }
+
+[lints]
+workspace = true

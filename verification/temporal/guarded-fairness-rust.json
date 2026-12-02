@@ -1,0 +1,137 @@
+{
+  "scope": "The ordinary Rust CLI evaluated the same four TLA configurations as TLC. The module compares two bounded acceptance calculations on given finite periodic labels. The native checker independently ran the accepted/rejected counting configurations.",
+  "source_model": "GuardedFairness.tla",
+  "source_config_hashes": {
+    "GuardedFairness.tla": "0a144ca2c0bbeb802df1c16b845220c05c6fc914bbd3d0b28029f1b85f5da72c",
+    "GuardedFairnessWeakAsStrong.cfg": "6bf18cc4f141a550f75b952013dd280c39ca15165d79f1efd28f31afe36cf7a4",
+    "GuardedFairnessFlippedGuard.cfg": "dee3366f3e4a10bbd3e7429c2551c6a9a83a705a5d619f134579f88fb8350d09",
+    "GuardedFairness.cfg": "aba7a7dc5bf35a5a58869f81f26849bd9d404c90651c44245c79023eed4c465c",
+    "GuardedFairnessUnmatched.cfg": "75acf231c50cdfafd3ad4dcb24c497509cbe3d9aee8993a34e57965db1103d04"
+  },
+  "native_proof_sha256": "d22990bfa63981d3dcbe282cfac535d11ab8ad129495c24995df1b57a26cdfa0",
+  "binary_sha256": "12e0811c00ea023223adbbb396e2772faeda7932f4efed6a379a89e5e2acc6f9",
+  "wait4_sha256": "9aac0e762d425a1f1d2966f3a1ccf528e58df9ffc8079d44cd96b00cf2eac2bd",
+  "source_plan_sha256": "8abf601ba0ffc47c9ce33e47d1d712bc90fe7efa5d9b18f43837082fbc471213",
+  "workers": 1,
+  "seed": 29437611,
+  "fp": 17,
+  "deadline_s": 90,
+  "cases": [
+    {
+      "config": "GuardedFairnessWeakAsStrong.cfg",
+      "native": {
+        "exit": 12,
+        "graph": null,
+        "violated_invariant": "AcceptanceAgrees",
+        "stdout_sha256": "a138793b7a5e2d3944e8874e689ee9b1f153947a22810a83a8973c5913723f01"
+      },
+      "rust": {
+        "exit": 12,
+        "graph": null,
+        "depth": null,
+        "reported_initial_invariant": "AcceptanceAgrees",
+        "wall_s": 0.004393728,
+        "peak_rss_kib": 5888,
+        "receipt_sha256": "1899ff1987cd33e762b72defde399ddfa09e8aceccf480db328ee69b6a731312",
+        "files_sha256": {
+          "priority.json": "46b3b4822af932b9d2880fe7044d5b19238b8362a551ccc3957ef5061443860d",
+          "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "result.json": "de9c20538eff675f217ce0c4ca532d6b95bd90842d641190e06c1b00f184854d",
+          "supervisor.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout": "c03f8206fee43cb5ba85f9afb9b5147483af077cb1c1bd65ddd35beed7661361"
+        }
+      }
+    },
+    {
+      "config": "GuardedFairnessFlippedGuard.cfg",
+      "native": {
+        "exit": 12,
+        "graph": null,
+        "violated_invariant": "AcceptanceAgrees",
+        "stdout_sha256": "f682c01fdd023eb5116f9ec5532a35758abb6ccb93638d7b28836f2f47928b0d"
+      },
+      "rust": {
+        "exit": 12,
+        "graph": null,
+        "depth": null,
+        "reported_initial_invariant": "AcceptanceAgrees",
+        "wall_s": 0.004378258,
+        "peak_rss_kib": 5888,
+        "receipt_sha256": "cad12b1c2ee8858116e5681e8e82377940882bc41638eb7ed418b9745fbf3202",
+        "files_sha256": {
+          "priority.json": "46b3b4822af932b9d2880fe7044d5b19238b8362a551ccc3957ef5061443860d",
+          "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "result.json": "3c99e1da67687cacb82ca1d6c5e86b2e6fbe117555d07a3d130d253483e4b3ad",
+          "supervisor.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout": "95a4a57b3eb3c40f13fd0551ec57a585c1adba05a96be2653e216d25fb4b1444"
+        }
+      }
+    },
+    {
+      "config": "GuardedFairness.cfg",
+      "native": {
+        "exit": 0,
+        "graph": [
+          4128,
+          2064,
+          0
+        ],
+        "violated_invariant": null,
+        "stdout_sha256": "e1e655ed07b4fa30495a09ae415b94edd7667e9b89cac15625ed5400e8c6c2e9"
+      },
+      "rust": {
+        "exit": 0,
+        "graph": [
+          4128,
+          2064,
+          0
+        ],
+        "depth": 1,
+        "reported_initial_invariant": null,
+        "wall_s": 72.813530632,
+        "peak_rss_kib": 6912,
+        "receipt_sha256": "4f5e52a2917b3bf2a62bc340e9cbf7773dbc2a8d8ffba30667644c8c9190e41f",
+        "files_sha256": {
+          "priority.json": "46b3b4822af932b9d2880fe7044d5b19238b8362a551ccc3957ef5061443860d",
+          "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "result.json": "2f4f8af3a4326900ee0ec7461710fb162445b7be21ea283ade9d8458875f71c5",
+          "supervisor.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout": "1a06c6f4f2f7f78186fc801362d41bca024560d98274bf862bcd141e815d694d"
+        }
+      }
+    },
+    {
+      "config": "GuardedFairnessUnmatched.cfg",
+      "native": {
+        "exit": 0,
+        "graph": [
+          4128,
+          2064,
+          0
+        ],
+        "violated_invariant": null,
+        "stdout_sha256": "0df79e191cc49bfc494c0b9878ed2734b5561d1eabf6858339de0722e54bb7a2"
+      },
+      "rust": {
+        "exit": 0,
+        "graph": [
+          4128,
+          2064,
+          0
+        ],
+        "depth": 1,
+        "reported_initial_invariant": null,
+        "wall_s": 80.150775844,
+        "peak_rss_kib": 7040,
+        "receipt_sha256": "0379d4c5859742c37fe188f1b67d40863b79bd75c781bf2a1f708133b7bb2cd5",
+        "files_sha256": {
+          "priority.json": "46b3b4822af932b9d2880fe7044d5b19238b8362a551ccc3957ef5061443860d",
+          "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "result.json": "aa2aa7fee605725316e8c9c746c4afbdfb7bed1d44dee3adbf85e8a9511fbddf",
+          "supervisor.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout": "3d2b655dd336c9dd4af6bd2b77309c6bd377d9c7f9e644e5e7a67163f1578c6c"
+        }
+      }
+    }
+  ]
+}

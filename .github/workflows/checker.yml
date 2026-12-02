@@ -1,0 +1,193 @@
+name: Checker CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '2'
+
+jobs:
+  checks:
+    name: Rust and module corpus
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out event commit
+        id: sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Node for the Rust idiom and dependency checks
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Cache Cargo dependencies and check artifacts
+        id: cargo_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-checks-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-checks-
+      - name: Prune stale target artifacts on lockfile change
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' && steps.cargo_cache.outputs.cache-hit != 'true' }}
+        run: rm -rf target
+      - name: Rust workspace quality gate
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        run: bash scripts/quality.sh --core-only
+      - name: VM and fast-path parity suite
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        run: DIODOR_VM=check cargo test --locked -p diodor --test fast_path_parity
+      - name: Pure library build (--no-default-features)
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        run: |
+          cargo check --locked -p diodor --no-default-features
+          cargo test --locked -p diodor --no-default-features
+          cargo run --locked -p diodor --no-default-features --example check_in_memory
+      - name: Cache TLC v1.7.4 JAR for search coordinator self-verification
+        id: tlc_1_7_4_cache
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/tlc-1.7.4/tla2tools.jar
+          key: tlc-1.7.4-936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+      - name: Fetch TLC v1.7.4 JAR
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' && steps.tlc_1_7_4_cache.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p ~/.cache/tlc-1.7.4
+          curl -fsSL -o ~/.cache/tlc-1.7.4/tla2tools.jar \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      - name: Verify TLC v1.7.4 JAR checksum
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        run: |
+          printf '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  %s\n' \
+            ~/.cache/tlc-1.7.4/tla2tools.jar | sha256sum --strict --check
+      - name: Verify search coordination with TLC 1.7.4 and its Rust fixture
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        run: |
+          python3 -B verification/search/verify.py --java "${JAVA_HOME_21_X64:?}/bin/java" \
+            --jar ~/.cache/tlc-1.7.4/tla2tools.jar --out "$RUNNER_TEMP/search-coordinator"
+          python3 -B verification/search/evidence.py "$RUNNER_TEMP/search-coordinator" \
+            --out "$RUNNER_TEMP/search-coordinator/results.json"
+          python3 -B verification/search/verify_mailboxes.py --java "${JAVA_HOME_21_X64:?}/bin/java" \
+            --jar ~/.cache/tlc-1.7.4/tla2tools.jar --out "$RUNNER_TEMP/search-mailboxes"
+          python3 -B verification/search/golden.py
+          git diff --exit-code -- verification/search/golden.json
+
+  build:
+    name: Build differential checker
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Cache Cargo dependencies and release artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-release-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-release-
+      - name: Build release binary for this attempt
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cargo build --release --locked -p diodor
+          mkdir "$RUNNER_TEMP/checker"
+          install -m 0755 target/release/diodor "$RUNNER_TEMP/checker/diodor"
+          cd "$RUNNER_TEMP/checker"
+          printf '%s\n' "$GITHUB_SHA" > commit
+          sha256sum diodor commit > SHA256SUMS
+      - name: Upload same-run checker
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checker-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/checker/
+          if-no-files-found: error
+          retention-days: 1
+
+  tlc-1-8-differential:
+    name: TLC v1.8.0 differential parity
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download same-run checker
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checker-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/checker
+          digest-mismatch: error
+      - name: Resolve TLC v1.8.0 asset digest
+        id: tlc_meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest=$(gh api repos/tlaplus/tlaplus/releases/tags/v1.8.0 \
+            --jq '.assets[] | select(.name == "tla2tools.jar") | .digest // empty')
+          sha256="${digest#sha256:}"
+          if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Failed to resolve valid sha256 digest for tlaplus v1.8.0 tla2tools.jar (got: ${digest})"
+            exit 1
+          fi
+          printf 'sha256=%s\n' "$sha256" >> "$GITHUB_OUTPUT"
+      - name: Cache TLC v1.8.0 JAR
+        id: tlc_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/tlc-1.8.0/tla2tools.jar
+          key: tlc-1.8.0-${{ steps.tlc_meta.outputs.sha256 }}
+      - name: Fetch TLC v1.8.0 JAR
+        if: ${{ steps.tlc_cache.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p ~/.cache/tlc-1.8.0
+          curl -fsSL -o ~/.cache/tlc-1.8.0/tla2tools.jar \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+      - name: Verify TLC v1.8.0 JAR checksum
+        run: |
+          printf '%s  %s\n' "${{ steps.tlc_meta.outputs.sha256 }}" \
+            ~/.cache/tlc-1.8.0/tla2tools.jar | sha256sum --strict --check
+      - name: Run TLC v1.8.0 differential suite
+        run: |
+          chmod +x "$RUNNER_TEMP/checker/diodor"
+          "${JAVA_HOME_21_X64:?}/bin/java" -cp ~/.cache/tlc-1.8.0/tla2tools.jar tlc2.TLC -h 2>&1 | head -n 5 || true
+          python3 -B scripts/tlc_1_8_differential.py \
+            --java "${JAVA_HOME_21_X64:?}/bin/java" \
+            --jar ~/.cache/tlc-1.8.0/tla2tools.jar \
+            --diodor "$RUNNER_TEMP/checker/diodor" \
+            --expected-sha256 "${{ steps.tlc_meta.outputs.sha256 }}"

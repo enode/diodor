@@ -1,0 +1,63 @@
+{
+  "source": {
+    "test_file": "crates/tla-temporal/tests/kernel.rs",
+    "test_file_sha256": "bf513e49e3735b4d7a078c94ac1c1a18297470bbda4fe0eaaa35e23f1d072ec3",
+    "workspace_quality_log_sha256": "6619bc14f562f0e0b66523ddd72ebb3adda65710fd8001ee6b3c48b1b70e7ca7",
+    "build_release_sha256": "56895c2bedaf5fb8bbfb5ce2b443a6e45fc83b4e2dda2cfa5b3a70ac6345072b"
+  },
+  "scope": "Ordinary compiled Rust temporal-kernel tests in the recorded workspace gate. Counts enumerate the loops and clause lists in the pinned test source.",
+  "three_state_deterministic": {
+    "test": "all_three_state_deterministic_models_match_lasso_semantics",
+    "transition_maps": 27,
+    "truth_labellings_per_map": 512,
+    "formulas": 13,
+    "verdict_checks": 179712,
+    "reference": "Follow the unique trajectory from state 0 to its first repeat, then evaluate each formula directly on the resulting infinite loop."
+  },
+  "two_state_branching": {
+    "test": "exhaustive_two_state_branching_models_match_recurring_walks",
+    "directed_topologies": 16,
+    "joint_state_action_labellings": 16,
+    "fairness_settings": 4,
+    "formulas": 4,
+    "verdict_checks": 4096,
+    "reference": "Enumerate reachable closed walks of length at most twice the number of edges, checking the four recurrence properties and fairness independently."
+  },
+  "three_state_native_control": {
+    "rust_test": "native_three_state_fairness_controls",
+    "reference_file": "baseline/design-controls.json",
+    "reference_file_sha256": "4e7c900e605aa8b636887d4d2259b91ca988aa22f56675fcd4438c6ed7cdc8c9",
+    "reference_key": "controls.fair_subcycles.observations",
+    "model_sha256": "903ea21779bde4d9d32b94366d9ba3a7001aeca462ebef22f09e34742e424d3f",
+    "tlc_jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "verdicts": [
+      {
+        "case": "serve-strong",
+        "native_exit": 13,
+        "generated": 5,
+        "distinct": 3,
+        "queued": 0,
+        "depth": 3,
+        "stdout_sha256": "46233169cdf9ae1cd2d0bd67ed4cc0eb7e19aeed614907c71886861fee3b21dc"
+      },
+      {
+        "case": "up-and-serve-strong",
+        "native_exit": 0,
+        "generated": 5,
+        "distinct": 3,
+        "queued": 0,
+        "depth": 3,
+        "stdout_sha256": "cc8967dff728aed116d7da63f56ffc31d80d4ec75e3a4bbaf1a18838a4c92841"
+      },
+      {
+        "case": "both-weak",
+        "native_exit": 13,
+        "generated": 5,
+        "distinct": 3,
+        "queued": 0,
+        "depth": 3,
+        "stdout_sha256": "4a40db3a4d674bf0f18b3f0925c8d6df5ef5c8f60cc4e5e4cb40dbebdb24d846"
+      }
+    ]
+  }
+}

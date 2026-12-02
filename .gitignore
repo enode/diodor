@@ -1,0 +1,25 @@
+/target/
+/dist/
+__pycache__/
+*.py[cod]
+states/
+**/states/
+scripts/quality/idiom-syntax/target/
+
+# Local environment, secrets, and private keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local editor, OS, and AI assistant state
+.DS_Store
+.idea/
+.vscode/
+.claude/
+.codex/
+.cursor/
+.grok/
+AGENTS.local.md
+CLAUDE.local.md

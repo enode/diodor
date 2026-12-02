@@ -1,0 +1,969 @@
+{
+  "cases": [
+    {
+      "case": "except-sequential-scoped",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "\"EFFECT child\"  2",
+          "values": [
+            "EFFECT child",
+            2
+          ]
+        },
+        {
+          "native_display": "\"EFFECT parent\"  <<20, 2>>",
+          "values": [
+            "EFFECT parent",
+            [
+              "tuple",
+              [
+                20,
+                2
+              ]
+            ]
+          ]
+        },
+        {
+          "native_display": "\"EFFECT last\"  120",
+          "values": [
+            "EFFECT last",
+            120
+          ]
+        },
+        {
+          "native_display": "\"EFFECT inner\"  9",
+          "values": [
+            "EFFECT inner",
+            9
+          ]
+        },
+        {
+          "native_display": "<<\"ORACLE_RESULT\", [q |-> <<120, 2>>, r |-> [v |-> 9]]>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "record",
+                  [
+                    [
+                      "q",
+                      [
+                        "tuple",
+                        [
+                          120,
+                          2
+                        ]
+                      ]
+                    ],
+                    [
+                      "r",
+                      [
+                        "record",
+                        [
+                          [
+                            "v",
+                            9
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "24e3b10eafd5ed567bf0491214e1903a103e93d7d55bc69b50e9a591ba9141f6",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  LET base == [q |-> <<n+1, n+2>>, r |-> [v |-> n+8]]\n  IN [base EXCEPT !.q[1] = Print(\"EFFECT child\", @+1),\n                 !.q = Print(\"EFFECT parent\", <<@[1]*10, @[2]>>),\n                 !.q[1] = Print(\"EFFECT last\", @+100),\n                 !.r = [@ EXCEPT !.v = Print(\"EFFECT inner\", @+1)]]\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "2b1efaa33725bdbec7776256f77548aa9637575c19c200c4d07ff5b3475de8f5",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2104,
+      "stdout_sha256": "1540ef193189635cdb40915acefc8d9ee517166de2926319ea2282c7fe61ce74",
+      "terminal": true
+    },
+    {
+      "case": "except-order-sibling-selectors",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "\"EFFECT parent\"  <<2, 1>>",
+          "values": [
+            "EFFECT parent",
+            [
+              "tuple",
+              [
+                2,
+                1
+              ]
+            ]
+          ]
+        },
+        {
+          "native_display": "\"EFFECT child\"  12",
+          "values": [
+            "EFFECT child",
+            12
+          ]
+        },
+        {
+          "native_display": "\"EFFECT sibling\"  30",
+          "values": [
+            "EFFECT sibling",
+            30
+          ]
+        },
+        {
+          "native_display": "<<\"ORACLE_RESULT\", [q |-> <<12, 1>>, tag |-> 30]>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "record",
+                  [
+                    [
+                      "q",
+                      [
+                        "tuple",
+                        [
+                          12,
+                          1
+                        ]
+                      ]
+                    ],
+                    [
+                      "tag",
+                      30
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "090d6c4c8562f970e0f347c0f1cab9d95b8b09e077df8961a3c081eab2a8cb0a",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  LET base == [q |-> <<n+1, n+2>>, tag |-> n]\n  IN [base EXCEPT !.q = Print(\"EFFECT parent\", <<@[2], @[1]>>),\n                 !.q[1] = Print(\"EFFECT child\", @+10),\n                 !.tag = Print(\"EFFECT sibling\", @+30)]\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "43312018d44bfbc440e3779351654cb1d8de8a63afd2af4723b348c80a5e6e42",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2112,
+      "stdout_sha256": "c1ca74fe73126aff99abc267bd6589d05716e8f10055d312941b51dbc82900fe",
+      "terminal": true
+    },
+    {
+      "case": "lazy-unused-errors",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "<<\"ORACLE_RESULT\", 7>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                7
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "c19559e451baecad336a4783b1f5cb4b3f0c7d8f46e68fb81ff28efcc49c3a8a",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  LET F[i \\in 1..3] ==\n    IF i = 2 THEN 1 \\div n\n    ELSE IF i = 3 THEN Print(\"EFFECT unused\", 99) ELSE i+6\n  IN F[1]\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "6b41e93d6d6bd0cc253b1570c32e6c695c4a89d17b0d08c9df290f5aafe24c69",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 1958,
+      "stdout_sha256": "2f8ee7ef6ec090ff7336796de8a9df6e56f1484354e57d79b8f4edf9653b9d79",
+      "terminal": true
+    },
+    {
+      "case": "lazy-repeated-lookups",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "<<\"EFFECT lookup\", 2>>  20",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT lookup",
+                2
+              ]
+            ],
+            20
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT lookup\", 1>>  10",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT lookup",
+                1
+              ]
+            ],
+            10
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT lookup\", 2>>  20",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT lookup",
+                2
+              ]
+            ],
+            20
+          ]
+        },
+        {
+          "native_display": "<<\"ORACLE_RESULT\", <<20, 10, 20>>>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "tuple",
+                  [
+                    20,
+                    10,
+                    20
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "7b1ebf0ab2080a257368038670b9aab71a48aed1443574058515326845a76091",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  LET F[i \\in 1..3] == Print(<<\"EFFECT lookup\", i>>, i*10+n)\n  IN <<F[2], F[1], F[2]>>\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "748e5d9e0d74b31ac51857d6edf6f34e6198785c59b04e5da0a3e0b85596274e",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2067,
+      "stdout_sha256": "6fd8181d31808fa478d8596e6de5b96e716ecefccc1613c2f36a73b89ea1bc7c",
+      "terminal": true
+    },
+    {
+      "case": "multi-index-and-tuple-binder",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "<< \"ORACLE_RESULT\",\n   << 23,\n      14,\n      23,\n      14,\n      {<<1, 3>>, <<1, 4>>, <<2, 3>>, <<2, 4>>},\n      {<<1, 4>>, <<2, 3>>} >> >>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "tuple",
+                  [
+                    23,
+                    14,
+                    23,
+                    14,
+                    [
+                      "set",
+                      [
+                        [
+                          "tuple",
+                          [
+                            1,
+                            3
+                          ]
+                        ],
+                        [
+                          "tuple",
+                          [
+                            1,
+                            4
+                          ]
+                        ],
+                        [
+                          "tuple",
+                          [
+                            2,
+                            3
+                          ]
+                        ],
+                        [
+                          "tuple",
+                          [
+                            2,
+                            4
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "set",
+                      [
+                        [
+                          "tuple",
+                          [
+                            1,
+                            4
+                          ]
+                        ],
+                        [
+                          "tuple",
+                          [
+                            2,
+                            3
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "bcf52166ce46c546c9239e29f3cd85a381afe9a4ef17f3ddabdc55bac7d19710",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  LET F[a \\in {2, 1}, b \\in {4, 3}] == a*10+b+n\n      G[<<a,b>> \\in {<<2,3>>, <<1,4>>}] == a*10+b+n\n  IN <<F[2,3], F[<<1,4>>], G[<<2,3>>], G[<<1,4>>], DOMAIN F, DOMAIN G>>\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "6f6e5d2cc074beffeff556e1dca1cfdabca70ac6f3b0e91f60a65eaf24467c96",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2126,
+      "stdout_sha256": "2497e6206360c25c5c01b0640f81a46d0c1f004bec869da6ce9487d9822d4578",
+      "terminal": true
+    },
+    {
+      "case": "binder-effects-and-exists",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "<<\"EFFECT tuple\", 1, 2>>  TRUE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT tuple",
+                1,
+                2
+              ]
+            ],
+            true
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT tuple\", 2, 1>>  TRUE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT tuple",
+                2,
+                1
+              ]
+            ],
+            true
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT pair\", 1, 3>>  FALSE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT pair",
+                1,
+                3
+              ]
+            ],
+            false
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT pair\", 2, 3>>  TRUE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT pair",
+                2,
+                3
+              ]
+            ],
+            true
+          ]
+        },
+        {
+          "native_display": "<<\"ORACLE_RESULT\", <<TRUE, TRUE>>>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "tuple",
+                  [
+                    true,
+                    true
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "639f49824dae4d8d53fbd723288bd9d0fba8fe466e29e68bb62d1b27ce3a6793",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  << (\\A <<a,b>> \\in {<<2,1>>, <<1,2>>} :\n          Print(<<\"EFFECT tuple\", a,b>>, a+b=n+3)),\n     (\\E a \\in {2,1}, b \\in {4,3} :\n          Print(<<\"EFFECT pair\", a,b>>, a=2 /\\ b=3)) >>\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "3c80fadb75f0a14c75c1ea3aaedd1644675e243acc6945db9dee13a2038f40bb",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2129,
+      "stdout_sha256": "f9dd1b4d91adc57b11002d81da70224eb3fc7cdfef6026e7bfbbbaa81bd0e68a",
+      "terminal": true
+    },
+    {
+      "case": "choose-filter-case",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "FiniteSets.tla",
+        "Sequences.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "<<\"EFFECT filter\", 1>>  FALSE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT filter",
+                1
+              ]
+            ],
+            false
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT filter\", 2>>  TRUE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT filter",
+                2
+              ]
+            ],
+            true
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT filter\", 3>>  TRUE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT filter",
+                3
+              ]
+            ],
+            true
+          ]
+        },
+        {
+          "native_display": "<<\"ORACLE_RESULT\", <<2, {2, 3}>>>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "tuple",
+                  [
+                    2,
+                    [
+                      "set",
+                      [
+                        2,
+                        3
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "c668c36d46a703c04da797bdf9f0b38072caf52f676b033ae6910d22d95a49e5",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC, FiniteSets\nVARIABLE x\n\nProbe(n) ==\n  LET S == {i \\in {3,1,2} : Print(<<\"EFFECT filter\", i>>, i > n+1)}\n  IN <<CASE Cardinality(S)=2 -> CHOOSE i \\in S : i>=2\n            [] OTHER -> 1 \\div n,\n       S>>\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "20391451796a14ff3120fb3b764b121f53cf0047d4e610b5089c5f8a1a085355",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2058,
+      "stdout_sha256": "53a814eafcd40ff7a981fc41319a3496032a4d8d3e4df4b8cd1bef724641c9dd",
+      "terminal": true
+    },
+    {
+      "case": "higher-order-let-and-stdlib",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "<<\"ORACLE_RESULT\", <<1, 2, 12, 3>>>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "tuple",
+                  [
+                    1,
+                    2,
+                    12,
+                    3
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "c35811fb0eeede3d395b43dbb6395a087b7575e7f3f836313f550fbb8768fb4a",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC, Sequences\nVARIABLE x\n\nProbe(n) ==\n  LET Apply(Op(_), value) == Op(value)\n      Twice(Op(_), value) == Apply(Op, Apply(Op, value))\n      Inc(t) == LET shifted == t+1 IN shifted\n  IN <<Apply(Inc, n), Twice(Inc, n), Twice(LAMBDA t : t*2, n+3),\n       Len(<<n, n+1, n+2>>)>>\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "886611939a93c16672dc039ff738ea70587f642359946ae4c75e4eb43b558b4f",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2017,
+      "stdout_sha256": "d765c120133ab6fed884c4c827a3503640270593ea0c92b4f350e4f91d10d402",
+      "terminal": true
+    },
+    {
+      "case": "domain-and-finite-set-membership",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "<<\"ORACLE_RESULT\", <<{\"a\", \"b\"}, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>>>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "tuple",
+                  [
+                    [
+                      "set",
+                      [
+                        "a",
+                        "b"
+                      ]
+                    ],
+                    true,
+                    false,
+                    true,
+                    true,
+                    false,
+                    false
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "a8255c7ec2b5e7017acf766251e56118835dc91321ca13b697a5a1b13ba756df",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  LET F[i \\in 1..20] == i+n\n      R == [a |-> n+1, b |-> n+2]\n  IN <<DOMAIN R, R \\in [a:1..3, b:2..3], R \\in [a:2..3, b:2..3],\n       DOMAIN F = 1..20, F \\in [1..20 -> 1..20],\n       F \\in [1..20 -> 1..19], F \\in [1..19 -> 1..20]>>\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "2264f8d11051b12bc2738b8138226797a940c8136f206c1ff297cb19686f0181",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2080,
+      "stdout_sha256": "05d02dbb98bf96cce7127e03ecb0bbd1114af7cf01d5639efb13fb962a08644e",
+      "terminal": true
+    },
+    {
+      "case": "nested-short-circuit",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 0,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "\"EFFECT taken\"  TRUE",
+          "values": [
+            "EFFECT taken",
+            true
+          ]
+        },
+        {
+          "native_display": "\"EFFECT reached-and\"  TRUE",
+          "values": [
+            "EFFECT reached-and",
+            true
+          ]
+        },
+        {
+          "native_display": "<<\"ORACLE_RESULT\", <<TRUE, TRUE, FALSE, TRUE, TRUE>>>>",
+          "values": [
+            [
+              "tuple",
+              [
+                "ORACLE_RESULT",
+                [
+                  "tuple",
+                  [
+                    true,
+                    true,
+                    false,
+                    true,
+                    true
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ],
+      "outcome": "success",
+      "printed_state_counts": [
+        2,
+        1,
+        0
+      ],
+      "raw_case_receipt_sha256": "1d44ccec7624d5335eda6917dacb4c4f00ca53beab176633db2314fd3537b00f",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  LET Reach(tag) == Print(tag, TRUE)\n  IN <<IF n=0 THEN Reach(\"EFFECT taken\") ELSE (1 \\div n = 1),\n       (n=1) => Reach(\"EFFECT skipped-implies\"),\n       (n=1) /\\ Reach(\"EFFECT skipped-and\"),\n       (n=0) \\/ Reach(\"EFFECT skipped-or\"),\n       (n=0) /\\ Reach(\"EFFECT reached-and\")>>\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "190afd1152df2fac9d8ffaf5ace74b357c550e0fbe09f8e0649b71a8ccbc6de5",
+      "specific_native_diagnostic": [],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2048,
+      "stdout_sha256": "e21ac91603e9abd7037aa5dde07893a2fe8d79cac44feb086001f7173c9993f2",
+      "terminal": true
+    },
+    {
+      "case": "choose-no-match",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 75,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "Naturals.tla",
+        "TLC.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [
+        {
+          "native_display": "<<\"EFFECT no-match\", 1>>  FALSE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT no-match",
+                1
+              ]
+            ],
+            false
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT no-match\", 2>>  FALSE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT no-match",
+                2
+              ]
+            ],
+            false
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT no-match\", 1>>  FALSE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT no-match",
+                1
+              ]
+            ],
+            false
+          ]
+        },
+        {
+          "native_display": "<<\"EFFECT no-match\", 2>>  FALSE",
+          "values": [
+            [
+              "tuple",
+              [
+                "EFFECT no-match",
+                2
+              ]
+            ],
+            false
+          ]
+        }
+      ],
+      "outcome": "runtime_error",
+      "printed_state_counts": [
+        0,
+        0,
+        0
+      ],
+      "raw_case_receipt_sha256": "6f3a50ba4aa650463839d53fb2a445c4e9b8c4ca164fad58602b1e7ba97a78f1",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) == CHOOSE i \\in {1,2} : Print(<<\"EFFECT no-match\",i>>, i < n)\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "d43feedbac918f30cf958af05129badd4c5ec56211b257997b5e1a36ecbca828",
+      "specific_native_diagnostic": [
+        "CHOOSE x \\in S: P, but no element of S satisfied P."
+      ],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 2214,
+      "stdout_sha256": "893b1fe529833c12b3c2098ea44c5d584c34c815a862dc73d37838a9a1018e8e",
+      "terminal": true
+    },
+    {
+      "case": "stdlib-local-import-invisible",
+      "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+      "exit": 150,
+      "native_parse_file_order": [
+        "CompoundControl.tla",
+        "TLC.tla",
+        "Naturals.tla",
+        "Sequences.tla",
+        "FiniteSets.tla"
+      ],
+      "ordered_prints": [],
+      "outcome": "semantic_error",
+      "printed_state_counts": null,
+      "raw_case_receipt_sha256": "f16ada2241390b26173249391cfd6607d1619790c1d71803f88f8369041edae5",
+      "source": "---- MODULE CompoundControl ----\nEXTENDS TLC\nVARIABLE x\n\nProbe(n) == Len(<<n>>)\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "source_sha256": "dfbfccb3335a93b1f809e36bffebc4edbdff7bbd2a4d1ada71c5eae6a57169e0",
+      "specific_native_diagnostic": [
+        "Unknown operator: `Len'."
+      ],
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 1582,
+      "stdout_sha256": "fa0bda618350154efb266ef72b8694a072c967acd68283f54374d9e930b11773",
+      "terminal": true
+    }
+  ],
+  "config": "SPECIFICATION Spec\n",
+  "config_sha256": "5bf5c523864e1276b5d53c0d1158be61b2144a461b1d68d904b18fb4322bff87",
+  "cpu": 15,
+  "encoding": {
+    "print_values": "Print(out,val) has both in this array. PrintT(out) has one printed value.",
+    "records": "[\"record\", ordered display field/value pairs]",
+    "result": "PrintT wraps the Probe result in a tuple whose marker is ORACLE_RESULT.",
+    "sets": "[\"set\", ordered display elements]",
+    "tuples": "[\"tuple\", elements]"
+  },
+  "fixture_generator_sha256": {
+    "corrected_tuple_probe": "e2070606b0147870b09c69f655c608e471e5ea77629a969468826a52c17aa370",
+    "initial": "a1de6746ea1d429f8cbc00dd12e6ada089dd82064fc7dee1feac882a107e2a36"
+  },
+  "independent_verifier_sha256": "37c49b8a0077f38b50dae5383fa37bf069caf8bf8d1365f6b57ef69be5d92bfc",
+  "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+  "java_version": [
+    "openjdk version \"25.0.5.1\" 2026-11-17 LTS",
+    "OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)",
+    "OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)"
+  ],
+  "jvm_args": [
+    "-XX:ActiveProcessorCount=1",
+    "-Xmx128m",
+    "-XX:+UseSerialGC",
+    "-Dfile.encoding=UTF-8",
+    "-Djava.io.tmpdir=java-tmp"
+  ],
+  "launcher_sha256": {
+    "corrected_tuple_probe": "c61342d5cfcdecc18e356c0cc2ca93eeb99eccd1900c0a8c8f5b174bbe7da358",
+    "initial": "2d8be6ea9077d710d3d9d7312322f627450c602d893b671ca05b938c16429ba4"
+  },
+  "raw_receipt_sha256": {
+    "corrected_tuple_probe": "6cc71a915b7a96e4bdf9f5bbde4508c91126175d9dcfe4572a10a932d4bd785d",
+    "initial_twelve_attempts": "e97f4d5df235bcda2042a50260afc2f0e4bd54024801dba687e94a28f2231aa6"
+  },
+  "schema": "tlc-1.7.4-compound-expression-oracle-v1",
+  "scope": "fresh synthetic TLC CLI cases with one initial state",
+  "state_counter_fields": [
+    "generated",
+    "distinct",
+    "queue"
+  ],
+  "stdlib_sha256": {
+    "FiniteSets": "d94cb545256539bf782fc1914842dfe8c19c1d3d4e48b8327dd0c47b74922e1e",
+    "Naturals": "73f2a68412039aa86f37ad08f0d0fef50fa8327d0ad8806f515548c75e9d9d84",
+    "Sequences": "f613cffe14133769f0972b6f6e0139aaf0773004a51bac88ada382426e3eb7f4",
+    "TLC": "944ece590eec81ace059881c2a62064c06041efa81539a788cd40fa7d1da41ce"
+  },
+  "superseded_tuple_arity_rejection": {
+    "diagnostic": "Function 'G' is defined with 1 parameters, but is applied to 2 arguments.",
+    "exit": 150,
+    "raw_case_receipt_sha256": "7709bd079716070fca9f19ac375ad02464a42b751246136196644cd02e0d9c66",
+    "source": "---- MODULE CompoundControl ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\nProbe(n) ==\n  LET F[a \\in {2, 1}, b \\in {4, 3}] == a*10+b+n\n      G[<<a,b>> \\in {<<2,3>>, <<1,4>>}] == a*10+b+n\n  IN <<F[2,3], F[<<1,4>>], G[2,3], G[<<1,4>>], DOMAIN F, DOMAIN G>>\n\nInit == /\\ x = 0\n        /\\ PrintT(<<\"ORACLE_RESULT\", Probe(x)>>)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+    "source_sha256": "5887ec8d8db25677d1626abf423c5a815fbc2f737ba7aa343d9de048166e952c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stdout_sha256": "e9538b8feda5c2c9ba3d9e8aa2be53ccf638ba653fdd84b9dd0c36018adbb550"
+  },
+  "timeout_s": 12,
+  "tlc_args": [
+    "-deadlock",
+    "-workers",
+    "1",
+    "-seed",
+    "29437611",
+    "-fp",
+    "17",
+    "-metadir",
+    "states",
+    "-config",
+    "control.cfg",
+    "CompoundControl.tla"
+  ]
+}

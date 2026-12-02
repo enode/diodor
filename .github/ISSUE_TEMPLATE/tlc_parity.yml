@@ -1,0 +1,27 @@
+name: TLC Parity Mismatch
+description: Report a difference in verdict, distinct state count, or error code between diodor and TLC v1.8.0
+labels: ["parity"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Mismatch Summary
+      description: Describe how diodor's output differs from TLC v1.8.0 (exit code, distinct states, counterexample, or error).
+    validations:
+      required: true
+  - type: textarea
+    id: spec
+    attributes:
+      label: Minimal TLA+ Module and Config
+      description: Provide a minimal public `.tla` and `.cfg` that reproduces the divergence.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: outputs
+    attributes:
+      label: diodor vs TLC Output
+      description: Paste the exact command, version, exit code, and output for both `diodor` and `tlc2.TLC`.
+      render: text
+    validations:
+      required: true

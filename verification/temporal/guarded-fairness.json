@@ -1,0 +1,114 @@
+{
+  "scope": "Bounded recurrence acceptance on supplied enabled, taken and fact labels, using all periods of length 1 through 3. Native TLC checks two independent calculations, including both guard orientations, both unused literals and WF/SF. Concrete action enabledness and Rust compiler execution are separate checks.",
+  "label_alphabet": 6,
+  "periodic_words_by_length": [
+    6,
+    36,
+    216
+  ],
+  "choices_per_word_per_guard": 8,
+  "expected_unique_per_guard": 2064,
+  "input_sha256": {
+    "GuardedFairness.tla": "0a144ca2c0bbeb802df1c16b845220c05c6fc914bbd3d0b28029f1b85f5da72c",
+    "GuardedFairnessWeakAsStrong.cfg": "6bf18cc4f141a550f75b952013dd280c39ca15165d79f1efd28f31afe36cf7a4",
+    "GuardedFairnessFlippedGuard.cfg": "dee3366f3e4a10bbd3e7429c2551c6a9a83a705a5d619f134579f88fb8350d09",
+    "GuardedFairness.cfg": "aba7a7dc5bf35a5a58869f81f26849bd9d404c90651c44245c79023eed4c465c",
+    "GuardedFairnessUnmatched.cfg": "75acf231c50cdfafd3ad4dcb24c497509cbe3d9aee8993a34e57965db1103d04"
+  },
+  "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+  "tlc_jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "source_measurement_sha256": "ece7ae056c248636b92f8740c215e4733b75aa8e18ffaf2e59736d5f772c024c",
+  "argv": [
+    "-deadlock",
+    "-workers",
+    "1",
+    "-seed",
+    "29437611",
+    "-fp",
+    "17",
+    "-metadir",
+    "<scratch>/states",
+    "-config",
+    "<config>",
+    "<module>"
+  ],
+  "controls_for_accepted_and_rejected": {
+    "module": "CountGuarded.tla",
+    "source": "---- MODULE CountGuarded ----\nEXTENDS GuardedFairness\nAccepting == DirectAcceptance(cycle, kind, fairInThen, inactive)\nAcceptedInit == Init /\\ Accepting\nRejectedInit == Init /\\ ~Accepting\n====\n",
+    "configs": {
+      "Accepted.cfg": "CONSTANTS Mode = \"on\"\n          Fault = \"none\"\nINIT AcceptedInit\nNEXT Next\nINVARIANT AcceptanceAgrees\n",
+      "Rejected.cfg": "CONSTANTS Mode = \"on\"\n          Fault = \"none\"\nINIT RejectedInit\nNEXT Next\nINVARIANT AcceptanceAgrees\n"
+    }
+  },
+  "graph_fields": [
+    "generated",
+    "distinct",
+    "queue"
+  ],
+  "cases": [
+    {
+      "config": "GuardedFairnessWeakAsStrong.cfg",
+      "exit": 12,
+      "graph": null,
+      "violated_invariant": "AcceptanceAgrees",
+      "stdout_sha256": "a138793b7a5e2d3944e8874e689ee9b1f153947a22810a83a8973c5913723f01",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "config": "GuardedFairnessFlippedGuard.cfg",
+      "exit": 12,
+      "graph": null,
+      "violated_invariant": "AcceptanceAgrees",
+      "stdout_sha256": "f682c01fdd023eb5116f9ec5532a35758abb6ccb93638d7b28836f2f47928b0d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "config": "GuardedFairness.cfg",
+      "exit": 0,
+      "graph": [
+        4128,
+        2064,
+        0
+      ],
+      "violated_invariant": null,
+      "stdout_sha256": "e1e655ed07b4fa30495a09ae415b94edd7667e9b89cac15625ed5400e8c6c2e9",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "config": "GuardedFairnessUnmatched.cfg",
+      "exit": 0,
+      "graph": [
+        4128,
+        2064,
+        0
+      ],
+      "violated_invariant": null,
+      "stdout_sha256": "0df79e191cc49bfc494c0b9878ed2734b5561d1eabf6858339de0722e54bb7a2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "config": "Accepted.cfg",
+      "exit": 0,
+      "graph": [
+        2348,
+        1174,
+        0
+      ],
+      "violated_invariant": null,
+      "stdout_sha256": "4093db6e0769d0d07c5abdf34bb563e845e258a5202ca59ea1a87dbcac84a441",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "config": "Rejected.cfg",
+      "exit": 0,
+      "graph": [
+        1780,
+        890,
+        0
+      ],
+      "violated_invariant": null,
+      "stdout_sha256": "2b24ed3fbaa87e65b603c51ea11999b1d9c541eaecbbfc886f67347c679caf72",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

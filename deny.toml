@@ -1,0 +1,28 @@
+# Dependency policy for the checker and its syntax adapter.
+
+[advisories]
+# Vulnerabilities always fail (cargo-deny 0.18+).
+yanked = "deny"
+# Fail on unmaintained crates the workspaces depend on directly; transitive
+# ones are the direct dependency's to replace.
+unmaintained = "workspace"
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+wildcards = "deny"
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

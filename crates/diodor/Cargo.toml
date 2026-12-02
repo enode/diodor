@@ -1,0 +1,87 @@
+[package]
+name = "diodor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Native Rust TLA+ model checker library and CLI"
+
+[features]
+default = ["cli", "mimalloc"]
+cli = ["dep:serde", "dep:serde_json"]
+mimalloc = ["dep:mimalloc"]
+
+[[bin]]
+name = "diodor"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "cli"
+required-features = ["cli"]
+
+[[test]]
+name = "cli_ux"
+required-features = ["cli"]
+
+[[test]]
+name = "conformance_edge_cases"
+required-features = ["cli"]
+
+[[test]]
+name = "dot_inspect"
+required-features = ["cli"]
+
+[[test]]
+name = "fast_path_parity"
+required-features = ["cli"]
+
+[[test]]
+name = "fingerprint"
+required-features = ["cli"]
+
+[[test]]
+name = "multi_check_isolation"
+required-features = ["cli"]
+
+[[test]]
+name = "requests"
+required-features = ["cli"]
+
+[[test]]
+name = "startup"
+required-features = ["cli"]
+
+[[test]]
+name = "differential_fuzz"
+required-features = ["cli"]
+
+[[test]]
+name = "symmetry_stabilizer_pruning"
+required-features = ["cli"]
+
+[dependencies]
+mimalloc = { version = "0.1.52", default-features = false, features = ["no_thp"], optional = true }
+rayon = { version = "1.12", default-features = false }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "1.0.154", optional = true }
+tla-config = { version = "=0.1.0", path = "../tla-config" }
+tla-eval = { version = "=0.1.0", path = "../tla-eval" }
+tla-model = { version = "=0.1.0", path = "../tla-model" }
+tla-order = { version = "=0.1.0", path = "../tla-order" }
+tla-search = { version = "=0.1.0", path = "../tla-search" }
+tla-syntax = { version = "=0.1.0", path = "../tla-syntax" }
+tla-temporal = { version = "=0.1.0", path = "../tla-temporal" }
+tla-values = { version = "=0.1.0", path = "../tla-values" }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+[lints]
+workspace = true

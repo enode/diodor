@@ -1,0 +1,859 @@
+{
+ "controls": {
+  "constrained_enabledness": {
+   "observations": {
+    "arms": [
+     {
+      "complete_temporal": true,
+      "config": "SPECIFICATION Spec\nCONSTRAINT Within\nINVARIANT RawEnabled\nPROPERTY Done\n",
+      "depth": 1,
+      "distinct": 1,
+      "generated": 2,
+      "label": "state-unfair",
+      "property": null,
+      "queue": 0,
+      "status": 13,
+      "stdout_sha256": "f7542feb754a66c5d9ec5bfc3d75549a3dca1b3ea8e2e0883df2c3703684bd03",
+      "terminal": true,
+      "trace_back_to": null,
+      "trace_states": 1,
+      "trace_stutters": true,
+      "verdict": "liveness"
+     },
+     {
+      "complete_temporal": true,
+      "config": "SPECIFICATION Fair\nCONSTRAINT Within\nINVARIANT RawEnabled\nPROPERTY Done\n",
+      "depth": 1,
+      "distinct": 1,
+      "generated": 2,
+      "label": "state-fair",
+      "property": null,
+      "queue": 0,
+      "status": 0,
+      "stdout_sha256": "fe0176a89e14b5898ef9918406d36dd24394ad69bdac0e98ed2cea50d8a43a18",
+      "terminal": true,
+      "trace_back_to": null,
+      "trace_states": 0,
+      "trace_stutters": false,
+      "verdict": "pass"
+     },
+     {
+      "complete_temporal": true,
+      "config": "SPECIFICATION Fair\nACTION_CONSTRAINT WithinStep\nINVARIANT RawEnabled\nPROPERTY Done\n",
+      "depth": 1,
+      "distinct": 1,
+      "generated": 2,
+      "label": "edge-fair",
+      "property": null,
+      "queue": 0,
+      "status": 0,
+      "stdout_sha256": "921e2fce8760688b6afd11ab2c9aedbc9105c9df4ba812c64555bc43cbb1699c",
+      "terminal": true,
+      "trace_back_to": null,
+      "trace_states": 0,
+      "trace_stutters": false,
+      "verdict": "pass"
+     },
+     {
+      "complete_temporal": true,
+      "config": "SPECIFICATION Fair\n\nINVARIANT RawEnabled\nPROPERTY Done\n",
+      "depth": 2,
+      "distinct": 2,
+      "generated": 3,
+      "label": "full-fair",
+      "property": null,
+      "queue": 0,
+      "status": 0,
+      "stdout_sha256": "40b8e0631eb4a8f6e6a1d364fbe61717e3be7e0aca751578f83296bcae764848",
+      "terminal": true,
+      "trace_back_to": null,
+      "trace_states": 0,
+      "trace_stutters": false,
+      "verdict": "pass"
+     }
+    ],
+    "cpus": [
+     12,
+     13,
+     14,
+     15
+    ],
+    "fp": 0,
+    "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "lncheck": "final",
+    "module": "---- MODULE ConstrainedFairness ----\nVARIABLE x\nInit == x = 0\nServe == /\\ x = 0 /\\ x' = 1\nNext == Serve \\/ (x = 1 /\\ x' = x)\nSpec == Init /\\ [][Next]_x\nFair == Spec /\\ WF_x(Serve)\nWithin == x = 0\nWithinStep == x' = 0\nDone == <>(x = 1)\nRawEnabled == x = 0 => ENABLED Serve\n====\n",
+    "seed": "12",
+    "workers": 1
+   },
+   "source_sha256": "2dce6a65609b90f65a1a97ada653ddf3062da4a34a105d6a6b1494cf64b56c3c"
+  },
+  "constraints_and_print": {
+   "observations": {
+    "cases": [
+     {
+      "config": "INIT Init\nNEXT Step\nCONSTRAINT Within\nINVARIANT TypeOK\n",
+      "label": "filtered-successor",
+      "messages": [
+       "<<\"record-fn\", TRUE>>",
+       "<<\"tuple-fn\", TRUE>>",
+       "\"tag\"  7",
+       "<<\"print-result\", 7>>",
+       "Model checking completed. No error has been found.",
+       "The depth of the complete state graph search is 1."
+      ],
+      "observed": {
+       "depth": 1,
+       "distinct": 1,
+       "fp": 17,
+       "generated": 2,
+       "property": null,
+       "queue": 0,
+       "seed": 29437611,
+       "status": 0,
+       "verdict": "pass",
+       "workers": 1
+      },
+      "stdout_sha256": "9befac1583f92a1fd4688fc5088c79bbedf10804b8660cbda19d58cdcd8c8f5c",
+      "terminal": true
+     },
+     {
+      "config": "INIT Init\nNEXT Step\nCONSTRAINT Within\nINVARIANT Safe\n",
+      "label": "filtered-unsafe",
+      "messages": [
+       "<<\"record-fn\", TRUE>>",
+       "<<\"tuple-fn\", TRUE>>",
+       "\"tag\"  7",
+       "<<\"print-result\", 7>>",
+       "Error: Invariant Safe is violated.",
+       "Error: The behavior up to this point is:",
+       "State 1: <Initial predicate>",
+       "State 2: <Step line 6, col 9 to line 6, col 14 of module ParityProbes>",
+       "The depth of the complete state graph search is 1."
+      ],
+      "observed": {
+       "depth": 1,
+       "distinct": 1,
+       "fp": 17,
+       "generated": 2,
+       "property": "Safe",
+       "queue": 0,
+       "seed": 29437611,
+       "status": 12,
+       "verdict": "safety",
+       "workers": 1
+      },
+      "stdout_sha256": "6486b9d3328957a513bea039e67bf4e8bb310e4f634f92910abe53b276beba13",
+      "terminal": true
+     },
+     {
+      "config": "INIT Init\nNEXT Step\nACTION_CONSTRAINT WithinAction\nINVARIANT Safe\n",
+      "label": "action-filtered-unsafe",
+      "messages": [
+       "<<\"record-fn\", TRUE>>",
+       "<<\"tuple-fn\", TRUE>>",
+       "\"tag\"  7",
+       "<<\"print-result\", 7>>",
+       "Error: Invariant Safe is violated.",
+       "Error: The behavior up to this point is:",
+       "State 1: <Initial predicate>",
+       "State 2: <Step line 6, col 9 to line 6, col 14 of module ParityProbes>",
+       "The depth of the complete state graph search is 1."
+      ],
+      "observed": {
+       "depth": 1,
+       "distinct": 1,
+       "fp": 17,
+       "generated": 2,
+       "property": "Safe",
+       "queue": 0,
+       "seed": 29437611,
+       "status": 12,
+       "verdict": "safety",
+       "workers": 1
+      },
+      "stdout_sha256": "fbb0d947512d5eead03ca6ef4e526bfb5edd2509242d13c8d94462f963c41bc8",
+      "terminal": true
+     },
+     {
+      "config": "INIT Init\nNEXT Step\nCONSTRAINT Within\nPROPERTY ActionOK\n",
+      "label": "filtered-action-property",
+      "messages": [
+       "<<\"record-fn\", TRUE>>",
+       "<<\"tuple-fn\", TRUE>>",
+       "\"tag\"  7",
+       "<<\"print-result\", 7>>",
+       "Error: Action property ActionOK is violated.",
+       "Error: The behavior up to this point is:",
+       "State 1: <Initial predicate>",
+       "State 2: <Step line 6, col 9 to line 6, col 14 of module ParityProbes>",
+       "The depth of the complete state graph search is 1."
+      ],
+      "observed": {
+       "depth": 1,
+       "distinct": 1,
+       "fp": 17,
+       "generated": 2,
+       "property": "ActionOK",
+       "queue": 0,
+       "seed": 29437611,
+       "status": 13,
+       "verdict": "action",
+       "workers": 1
+      },
+      "stdout_sha256": "64a0a5b51a4490e26c00a297b635c5113dc25e10ef337349e56f96b9fa762ff9",
+      "terminal": true
+     },
+     {
+      "config": "INIT AllInit\nNEXT Step\nCONSTRAINT Within\nINVARIANT Safe\n",
+      "initial_witness": {
+       "x": 1
+      },
+      "label": "filtered-init",
+      "messages": [
+       "<<\"record-fn\", TRUE>>",
+       "<<\"tuple-fn\", TRUE>>",
+       "\"tag\"  7",
+       "<<\"print-result\", 7>>",
+       "Error: Invariant Safe is violated by the initial state:"
+      ],
+      "observed": {
+       "depth": null,
+       "distinct": null,
+       "fp": 17,
+       "generated": null,
+       "property": "Safe",
+       "queue": null,
+       "seed": 29437611,
+       "status": 12,
+       "verdict": "safety",
+       "workers": 1
+      },
+      "stdout_sha256": "c3bc9cd144d6dcfca362376ac69ca1032fc0106d0260c5fc08285fdf4d50b586",
+      "terminal": true
+     },
+     {
+      "config": "INIT ProbeInit\nNEXT Step\nINVARIANT TypeOK\n",
+      "label": "value-forms",
+      "messages": [
+       "<<\"record-fn\", TRUE>>",
+       "<<\"tuple-fn\", TRUE>>",
+       "\"tag\"  7",
+       "<<\"print-result\", 7>>",
+       "Model checking completed. No error has been found.",
+       "The depth of the complete state graph search is 2."
+      ],
+      "observed": {
+       "depth": 2,
+       "distinct": 2,
+       "fp": 17,
+       "generated": 3,
+       "property": null,
+       "queue": 0,
+       "seed": 29437611,
+       "status": 0,
+       "verdict": "pass",
+       "workers": 1
+      },
+      "stdout_sha256": "91d12e6c6e9b1726d42f99f22873ace50b02d1145dacea3216ad0a7e686524e7",
+      "terminal": true
+     }
+    ],
+    "cpus": [
+     12,
+     13,
+     14,
+     15
+    ],
+    "fp": 17,
+    "independent_of_source_corpus": true,
+    "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "module": "---- MODULE ParityProbes ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\nAllInit == x \\in 0..1\nStep == x' = 1\nWithin == x = 0\nWithinAction == x' = 0\nSafe == x = 0\nTypeOK == x \\in 0..1\nActionOK == [][x' = 0]_x\nShowValues == /\\ PrintT(<<\"record-fn\", [a |-> 7] = [k \\in {\"a\"} |-> 7]>>)\n              /\\ PrintT(<<\"tuple-fn\", <<7, 9>> = [k \\in 1..2 |-> IF k=1 THEN 7 ELSE 9]>>)\n              /\\ PrintT(<<\"print-result\", Print(\"tag\",7)>>)\nProbeInit == /\\ ShowValues /\\ x=0\n====\n",
+    "seed": "29437611",
+    "workers": 1
+   },
+   "source_sha256": "d60e6688db062c2b5d12adb8fb5c851dba3a0a831944fef4629eb5e700af1e5f"
+  },
+  "continue": {
+   "observations": {
+    "arms": [
+     {
+      "claim_violation_messages": 1,
+      "depth": 7,
+      "distinct": 238,
+      "error_headings": [
+       "Error: Invariant ClaimExclusive is violated."
+      ],
+      "extra": [],
+      "fp": 128,
+      "generated": 484,
+      "peak_rss_kib": 115364,
+      "queue": 137,
+      "seed": "-8599569423381283657",
+      "status": 12,
+      "stdout_bytes": 4703,
+      "stdout_sha256": "f2d0fa7e63146925abb2249fce69ce352a7d6d8437f765eed1cb977e961c3ea9",
+      "success_message": false,
+      "terminal_message": true,
+      "verdict": "safety",
+      "wall_s": 1.25994,
+      "workers": 1,
+      "wrapper_exit": 12
+     },
+     {
+      "claim_violation_messages": 1164,
+      "depth": 23,
+      "distinct": 9977,
+      "error_headings": [
+       "Error: Invariant ClaimExclusive is violated."
+      ],
+      "extra": [
+       "-continue"
+      ],
+      "fp": 128,
+      "generated": 36488,
+      "peak_rss_kib": 384588,
+      "queue": 0,
+      "seed": "-8599569423381283657",
+      "status": 0,
+      "stdout_bytes": 7298755,
+      "stdout_sha256": "9ee232a36a2f316d7c434b9c9e6601ebd01df8c0c13721d7b88c9ea310f696cc",
+      "success_message": true,
+      "terminal_message": true,
+      "verdict": "pass",
+      "wall_s": 3.60747,
+      "workers": 1,
+      "wrapper_exit": 0
+     }
+    ],
+    "config": "claim-without-lock-mutant.cfg",
+    "config_sha256": "90b48a47b6c05e4659f9d27c0a99921eaf3a87b0593ecc7f7b8745f28121dbe0",
+    "fp": 128,
+    "interpretation": "The registered default first-error result was a safety violation, exit 12. With -continue the native process returned 0 and emitted its completion/success heading after reporting the same invariant violated 1,164 times. Its 9,977 distinct states measure the continued search. A generic exit/success-heading classifier alone incorrectly calls that diagnostic a pass. It is ineligible as a registered verdict reference.",
+    "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "mode": "independent registered-input control",
+    "module": "SessionReplanRequests.tla",
+    "module_sha256": "f5b93d9f1a1f9c040a548fc579a000d8ec58115fd6bd85c9c667ec80ab719c01",
+    "seed": "-8599569423381283657",
+    "source_observation": "tlc-observation-v1:08b96ed3a6161537330d0607f1ae6cf645a944e02c47804f85166f0d19716c74",
+    "source_ref": [
+     "pr",
+     "verify-session-replan-requests",
+     1,
+     null,
+     null,
+     5
+    ]
+   },
+   "source_sha256": "31676d1ca950032baaff01ee89314f2fc24a1e4ca25894de0c9cce4a6e234efe"
+  },
+  "evaluation": {
+   "observations": {
+    "config": "SPECIFICATION Spec\nCONSTANT A = a\nCONSTANT B = b\n",
+    "config_sha256": "01a888f338cbbe195a3d4dc0a499e2be50fc7c840b19a594761d608f32ba215c",
+    "equality_evidence": {
+     "class_sha256": {
+      "FcnRcdValue": "35df72aaa40524ab6dd66ccd9f7bf1c95da00deeb134792bb81e349ee41c858f",
+      "RecordValue": "9b1764f10efb97db2af47913dd32d5072182c19a8a00d9a163221831ac6558b6",
+      "TupleValue": "7edd18ab8980d4a5530bfa76cc17c94d2cbefb448aae01c62554f48eac5cd77c"
+     },
+     "inferred_from_pinned_first_party_implementation": [
+      {
+       "basis": "RecordValue.equals uses right-hand toRcd; FcnRcdValue.toRcd accepts a string domain and normalizes it before field/member equality.",
+       "comparison": "RecordVal = StringFcn",
+       "result": true
+      },
+      {
+       "basis": "TupleValue.equals uses right-hand toTuple; FcnRcdValue.toTuple maps integer domain 1..n into positions before element-wise equality.",
+       "comparison": "TupleVal = IntegerFcn",
+       "result": true
+      }
+     ],
+     "javap_sha256": "2a8dcb96aaa75d3019e22b1de696da73e91554ca0842f04619edd47dc461b3f2",
+     "measured": "RecordVal = TupleVal raised a native equality error (exit 75) at fixture line 11. The earlier equality operands produced no printed booleans because PrintT never received its completed argument. The following mixed-kind comparisons and the domain display were not observed."
+    },
+    "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+    "jdk": "Temurin 25.0.5.1+2",
+    "measured_utc": "2026-11-22T07:47:14.793097+00:00",
+    "results": [
+     {
+      "case": "value-equality",
+      "distinct": 0,
+      "error_lines": [
+       "Error: Attempted to check equality of record:",
+       "Error: The error occurred when TLC was evaluating the nested"
+      ],
+      "exact_diagnostic_block": "Error: Attempted to check equality of record:\n[a |-> 7, b |-> 8]\nwith non-record\n<<7, 8>>\nError: The error occurred when TLC was evaluating the nested\nexpressions at the following positions:\n0. Line 15, column 9 to line 16, column 19 in EvaluatorControl\n1. Line 15, column 12 to line 15, column 16 in EvaluatorControl\n2. Line 16, column 12 to line 16, column 19 in EvaluatorControl\n3. Line 10, column 3 to line 14, column 50 in EvaluatorControl\n4. Line 10, column 6 to line 12, column 60 in EvaluatorControl\n5. Line 10, column 13 to line 12, column 59 in EvaluatorControl\n6. Line 11, column 14 to line 11, column 33 in EvaluatorControl",
+      "generated": 0,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nRecordVal == [a |-> 7, b |-> 8]\nStringFcn == [k \\in {\"b\", \"a\"} |-> IF k = \"a\" THEN 7 ELSE 8]\nTupleVal == <<7, 8>>\nIntegerFcn == [i \\in {2, 1} |-> IF i = 1 THEN 7 ELSE 8]\nProbe(n) ==\n  /\\ PrintT(<<\"EQUALITY\", RecordVal = StringFcn, TupleVal = IntegerFcn,\n             RecordVal = TupleVal, RecordVal = IntegerFcn,\n             StringFcn = TupleVal, StringFcn = IntegerFcn>>)\n  /\\ PrintT(<<\"DOMAINS\", DOMAIN RecordVal, DOMAIN StringFcn,\n             DOMAIN TupleVal, DOMAIN IntegerFcn>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "ef63a3ed26ce934c92c2917d95c5e5046df6ea45c63329cb9822c2a2cac0e923",
+      "native_exit": 75,
+      "printed_lines": [],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e1403e1c637ef2d9f4c96609b4b759911be8137332d0868ce9e884aa1fac752b",
+      "terminal": true
+     },
+     {
+      "case": "choose-lookup-model-values",
+      "distinct": 1,
+      "error_lines": [],
+      "generated": 2,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nF == [k \\in {B, A} |-> IF k = A THEN 11 ELSE 22]\nProbe(n) ==\n  /\\ PrintT(<<\"CHOOSE\", CHOOSE i \\in {3, 2, 1} : i > 1,\n                        CHOOSE v \\in {B, A} : TRUE>>)\n  /\\ PrintT(<<\"LOOKUP\", F[A], F[B], DOMAIN F,\n                        CHOOSE k \\in {\"b\", \"a\"} : TRUE, {B, A}>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "fe1751bbb4c007422cdea6a90598d643b1e1283c456422093f08f1b31f036974",
+      "native_exit": 0,
+      "printed_lines": [
+       "<<\"CHOOSE\", 2, a>>",
+       "<<\"LOOKUP\", 11, 22, {a, b}, \"a\", {a, b}>>"
+      ],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "04c5418c956735ccc11248059de6f47f419f51cc44b4f0140b0b7073c8b09d46",
+      "terminal": true
+     },
+     {
+      "case": "if-skips",
+      "distinct": 1,
+      "error_lines": [],
+      "generated": 2,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nProbe(n) == PrintT(<<\"IF-SKIPS\", IF n = 0 THEN TRUE ELSE 1 \\div n = 0>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "6555dc0ab35d94a4d644f91d040b76091c3458e22c5d4df256b3a8dcb3627312",
+      "native_exit": 0,
+      "printed_lines": [
+       "<<\"IF-SKIPS\", TRUE>>"
+      ],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "38769e3ef0e352028c725f17e9175107c7d6bfe1d7857182e65892b9abfcf2f0",
+      "terminal": true
+     },
+     {
+      "case": "if-takes-error",
+      "distinct": 0,
+      "error_lines": [
+       "Error: The second argument of \\div is 0.",
+       "Error: The error occurred when TLC was evaluating the nested"
+      ],
+      "exact_diagnostic_block": "Error: The second argument of \\div is 0.\nError: The error occurred when TLC was evaluating the nested\nexpressions at the following positions:\n0. Line 6, column 9 to line 7, column 19 in EvaluatorControl\n1. Line 6, column 12 to line 6, column 16 in EvaluatorControl\n2. Line 7, column 12 to line 7, column 19 in EvaluatorControl\n3. Line 5, column 13 to line 5, column 72 in EvaluatorControl\n4. Line 5, column 20 to line 5, column 71 in EvaluatorControl\n5. Line 5, column 34 to line 5, column 69 in EvaluatorControl\n6. Line 5, column 48 to line 5, column 59 in EvaluatorControl\n7. Line 5, column 48 to line 5, column 55 in EvaluatorControl",
+      "generated": 0,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nProbe(n) == PrintT(<<\"IF-TAKES\", IF n = 0 THEN 1 \\div n = 0 ELSE TRUE>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "019cfbcf43734d3b0ce7d9cd876ab208a1d2a6218f54a4b389a437bbff99e615",
+      "native_exit": 75,
+      "printed_lines": [],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "66a55c1e7a21c513cdd2e4cdedf3780083e8478199aabaaabc358605acb38d36",
+      "terminal": true
+     },
+     {
+      "case": "implication-skips",
+      "distinct": 1,
+      "error_lines": [],
+      "generated": 2,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nProbe(n) == PrintT(<<\"IMPLIES\", n # 0 => 1 \\div n = 0>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "1f17f5dcb0fa2d44fcf41bb0f9475a44dbf0fa85225dd665ee26dd5a0a1d5808",
+      "native_exit": 0,
+      "printed_lines": [
+       "<<\"IMPLIES\", TRUE>>"
+      ],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "1f9ba43c2888be97632301e451d24ea74c8685dedf1754ce07fb24656ab9205b",
+      "terminal": true
+     },
+     {
+      "case": "and-skips",
+      "distinct": 1,
+      "error_lines": [],
+      "generated": 2,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nProbe(n) == PrintT(<<\"AND\", (n # 0) /\\ (1 \\div n = 0)>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "0bed66d20373e60bb4888c26a6700d521d04b2a24aaefcd981ed36f1d5388ebf",
+      "native_exit": 0,
+      "printed_lines": [
+       "<<\"AND\", FALSE>>"
+      ],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e60293e918acc55b72a4817b70677d68346e5d9637e27727b93fee907dbda038",
+      "terminal": true
+     },
+     {
+      "case": "and-evaluates-left",
+      "distinct": 0,
+      "error_lines": [
+       "Error: The second argument of \\div is 0.",
+       "Error: The error occurred when TLC was evaluating the nested"
+      ],
+      "exact_diagnostic_block": "Error: The second argument of \\div is 0.\nError: The error occurred when TLC was evaluating the nested\nexpressions at the following positions:\n0. Line 6, column 9 to line 7, column 19 in EvaluatorControl\n1. Line 6, column 12 to line 6, column 16 in EvaluatorControl\n2. Line 7, column 12 to line 7, column 19 in EvaluatorControl\n3. Line 5, column 13 to line 5, column 61 in EvaluatorControl\n4. Line 5, column 20 to line 5, column 60 in EvaluatorControl\n5. Line 5, column 34 to line 5, column 58 in EvaluatorControl\n6. Line 5, column 35 to line 5, column 46 in EvaluatorControl\n7. Line 5, column 35 to line 5, column 42 in EvaluatorControl",
+      "generated": 0,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nProbe(n) == PrintT(<<\"AND-LEFT\", (1 \\div n = 0) /\\ (n # 0)>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "058eecd3aad7d2e47bf162c59436194de027b15cd5fd25f30eb9869c85cf9a34",
+      "native_exit": 75,
+      "printed_lines": [],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "6bf6f482c304c87a0bc964f03c241cf4dec192b317a26953bbe0debfb8c04caa",
+      "terminal": true
+     },
+     {
+      "case": "print-and-assert-pass",
+      "distinct": 1,
+      "error_lines": [],
+      "generated": 2,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nProbe(n) ==\n   /\\ PrintT(<<\"PRINT-BEFORE\", n>>)\n   /\\ Assert(n = 0, \"synthetic assertion\")\n   /\\ PrintT(<<\"PRINT-AFTER\", n + 1>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "d03028a8c34fc96d628bf3dd66bc4a503220260ef1ab9ab28e499c56365cec06",
+      "native_exit": 0,
+      "printed_lines": [
+       "<<\"PRINT-BEFORE\", 0>>",
+       "<<\"PRINT-AFTER\", 1>>"
+      ],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3d8940d8f306ce335c0f26b987c265e9d595189f6cf6e0c44d7762428516aa81",
+      "terminal": true
+     },
+     {
+      "case": "print-and-assert-fail",
+      "distinct": 0,
+      "error_lines": [
+       "Error: The first argument of Assert evaluated to FALSE; the second argument was:",
+       "Error: The error occurred when TLC was evaluating the nested"
+      ],
+      "exact_diagnostic_block": "Error: The first argument of Assert evaluated to FALSE; the second argument was:\n\"synthetic assertion\"\n<<\"PRINT-BEFORE\", 0>>\nError: The error occurred when TLC was evaluating the nested\nexpressions at the following positions:\n0. Line 9, column 9 to line 10, column 19 in EvaluatorControl\n1. Line 9, column 12 to line 9, column 16 in EvaluatorControl\n2. Line 10, column 12 to line 10, column 19 in EvaluatorControl\n3. Line 6, column 4 to line 8, column 38 in EvaluatorControl\n4. Line 7, column 7 to line 7, column 42 in EvaluatorControl",
+      "generated": 0,
+      "module": "---- MODULE EvaluatorControl ----\nEXTENDS Integers, TLC\nCONSTANTS A, B\nVARIABLE x\nProbe(n) ==\n   /\\ PrintT(<<\"PRINT-BEFORE\", n>>)\n   /\\ Assert(n = 1, \"synthetic assertion\")\n   /\\ PrintT(<<\"PRINT-AFTER\", n + 1>>)\nInit == /\\ x = 0\n        /\\ Probe(x)\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n====\n",
+      "module_sha256": "1dd48a143420521538b81cc2d9ae2db77eb3dffdfeb86cd4280d9823d6409978",
+      "native_exit": 75,
+      "printed_lines": [
+       "<<\"PRINT-BEFORE\", 0>>",
+       "<<\"PRINT-BEFORE\", 0>>"
+      ],
+      "queued": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "47ef823ca9088f5078b8a8be784899cbbd501858c98cfc154ccba3d17c94161d",
+      "terminal": true
+     }
+    ],
+    "schema_version": 1,
+    "scope": "synthetic TLC evaluator controls outside native corpus and performance benchmark",
+    "settings": {
+     "cpu_affinity": [
+      12,
+      13,
+      14,
+      15
+     ],
+     "fp": 17,
+     "jvm_args": [
+      "-Xmx128m",
+      "-XX:+UseSerialGC",
+      "-Djava.io.tmpdir=java-tmp"
+     ],
+     "seed": 29437611,
+     "timeout_s": 12,
+     "tlc_args": [
+      "-deadlock",
+      "-workers",
+      "1",
+      "-seed",
+      "29437611",
+      "-fp",
+      "17",
+      "-metadir",
+      "states",
+      "-config",
+      "control.cfg",
+      "EvaluatorControl.tla"
+     ],
+     "workers": 1
+    },
+    "status_note": "Exit 75 here comes from evaluation during initial-state construction, including the failed Assert. Printed events are in stream order.",
+    "tlc_release": "1.7.4"
+   },
+   "source_sha256": "dd73216dfeb1ae68e8feb0c33f07bca0e3f533bd678cae46d118e59571970af6"
+  },
+  "fair_subcycles": {
+   "observations": {
+    "expected_controls_confirmed": true,
+    "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+    "jdk": "Temurin 25.0.5.1+2",
+    "measured_utc": "2026-11-22T07:49:48.840854+00:00",
+    "module": "---- MODULE FairnessTieBreak ----\nVARIABLE x\nInit == x = 0\nUp == /\\ x = 0 /\\ x' = 1\nDown == /\\ x = 1 /\\ x' = 0\nServe == /\\ x = 1 /\\ x' = 2\nDone == /\\ x = 2 /\\ UNCHANGED x\nBounce == Up \\/ Down\nNext == Bounce \\/ Serve \\/ Done\nCore == Init /\\ [][Next]_x\nServeStrong == Core /\\ SF_x(Serve)\nUpAndServeStrong == Core /\\ SF_x(Up) /\\ SF_x(Serve)\nBothWeak == Core /\\ WF_x(Bounce) /\\ WF_x(Serve)\nEventuallyServed == <>(x = 2)\n====\n",
+    "module_sha256": "903ea21779bde4d9d32b94366d9ba3a7001aeca462ebef22f09e34742e424d3f",
+    "results": [
+     {
+      "case": "serve-strong",
+      "config": "SPECIFICATION ServeStrong\nPROPERTY EventuallyServed\n",
+      "config_sha256": "2bbc599062e3761ef0a56062b9ed242f86ea9b674addd242d69df22092327064",
+      "depth": 3,
+      "distinct": 3,
+      "error_lines": [
+       "Error: Temporal properties were violated.",
+       "Error: The following behavior constitutes a counter-example:"
+      ],
+      "expected_exit": 13,
+      "generated": 5,
+      "model_check_pass": false,
+      "native_exit": 13,
+      "queued": 0,
+      "specification": "ServeStrong",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "46233169cdf9ae1cd2d0bd67ed4cc0eb7e19aeed614907c71886861fee3b21dc",
+      "temporal_complete_graph": true,
+      "temporal_violation": true,
+      "terminal": true,
+      "witness": {
+       "cycle": [
+        0
+       ],
+       "cycle_actions": [
+        "stuttering"
+       ],
+       "cycle_start_state_number": 1,
+       "path_actions": [],
+       "serve_enabled_cycle_values": [],
+       "stuttering": true,
+       "trace_sha256": "3700b508f4295d6a2e04da748d040520d98a9ad01ea90e6a8d73310c553a65c6",
+       "values": [
+        0
+       ]
+      }
+     },
+     {
+      "case": "up-and-serve-strong",
+      "config": "SPECIFICATION UpAndServeStrong\nPROPERTY EventuallyServed\n",
+      "config_sha256": "67b6e01acd69e2f1987ca80f5ad20213d94ead6bdbf9a9a37650a2e7f9e9b36d",
+      "depth": 3,
+      "distinct": 3,
+      "error_lines": [],
+      "expected_exit": 0,
+      "generated": 5,
+      "model_check_pass": true,
+      "native_exit": 0,
+      "queued": 0,
+      "specification": "UpAndServeStrong",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cc8967dff728aed116d7da63f56ffc31d80d4ec75e3a4bbaf1a18838a4c92841",
+      "temporal_complete_graph": true,
+      "temporal_violation": false,
+      "terminal": true
+     },
+     {
+      "case": "both-weak",
+      "config": "SPECIFICATION BothWeak\nPROPERTY EventuallyServed\n",
+      "config_sha256": "cb63e600217d630c467e7d016502f69ba1633005e2f999ad1bad613ad90b1204",
+      "depth": 3,
+      "distinct": 3,
+      "error_lines": [
+       "Error: Temporal properties were violated.",
+       "Error: The following behavior constitutes a counter-example:"
+      ],
+      "expected_exit": 13,
+      "generated": 5,
+      "model_check_pass": false,
+      "native_exit": 13,
+      "queued": 0,
+      "specification": "BothWeak",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "4a40db3a4d674bf0f18b3f0925c8d6df5ef5c8f60cc4e5e4cb40dbebdb24d846",
+      "temporal_complete_graph": true,
+      "temporal_violation": true,
+      "terminal": true,
+      "witness": {
+       "cycle": [
+        0,
+        1
+       ],
+       "cycle_actions": [
+        "Up",
+        "Down"
+       ],
+       "cycle_start_state_number": 1,
+       "path_actions": [
+        "Up"
+       ],
+       "serve_enabled_cycle_values": [
+        1
+       ],
+       "stuttering": false,
+       "trace_sha256": "662f15aa6e20fa288d456c47ec1de130c43b2b94a81f711502904102d9b4c2a0",
+       "values": [
+        0,
+        1
+       ]
+      }
+     }
+    ],
+    "schema_version": 1,
+    "scope": "synthetic native fairness tie-break outside the registered corpus",
+    "settings": {
+     "cpu_affinity": [
+      12,
+      13,
+      14,
+      15
+     ],
+     "fp": 17,
+     "jvm_args": [
+      "-Xmx128m",
+      "-XX:+UseSerialGC",
+      "-Djava.io.tmpdir=java-tmp"
+     ],
+     "seed": 29437611,
+     "timeout_s": 12,
+     "tlc_args": [
+      "-deadlock",
+      "-workers",
+      "1",
+      "-seed",
+      "29437611",
+      "-fp",
+      "17",
+      "-metadir",
+      "states",
+      "-config",
+      "control.cfg",
+      "FairnessTieBreak.tla"
+     ],
+     "workers": 1
+    },
+    "tlc_release": "1.7.4",
+    "transition_edges": [
+     [
+      0,
+      1,
+      "Up"
+     ],
+     [
+      1,
+      0,
+      "Down"
+     ],
+     [
+      1,
+      2,
+      "Serve"
+     ],
+     [
+      2,
+      2,
+      "Done"
+     ]
+    ]
+   },
+   "source_sha256": "c1d4cb501e4a5958818b830d5353d52e34c76a4e6b1db3d08f80f7ab5d136352"
+  },
+  "numbers": {
+   "observations": {
+    "cpus": [
+     12,
+     13,
+     14,
+     15
+    ],
+    "fp": 0,
+    "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "records": [
+     {
+      "config": "INIT Init\nNEXT Next\n",
+      "distinct": 1,
+      "exit": 0,
+      "expression": "2147483647",
+      "generated": 2,
+      "model": "---- MODULE Numbers ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == /\\ x = 0 /\\ PrintT(<<\"VALUE\", 2147483647>>)\nNext == x' = x\n====\n",
+      "name": "i32-max",
+      "observed": [
+       "<<\"VALUE\", 2147483647>>"
+      ],
+      "stdout_sha256": "4cc57efe2e3d56ea187b5e51ba02d46de23afa7dae1c7dc709ce589edf299b6d"
+     },
+     {
+      "config": "INIT Init\nNEXT Next\n",
+      "distinct": 0,
+      "exit": 75,
+      "expression": "2147483647 + 1",
+      "generated": 0,
+      "model": "---- MODULE Numbers ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == /\\ x = 0 /\\ PrintT(<<\"VALUE\", 2147483647 + 1>>)\nNext == x' = x\n====\n",
+      "name": "i32-add-overflow",
+      "observed": [
+       "Error: Overflow when computing 2147483647+1",
+       "Error: The error occurred when TLC was evaluating the nested",
+       "expressions at the following positions:",
+       "Error: The error occurred when TLC was evaluating the nested",
+       "expressions at the following positions:"
+      ],
+      "stdout_sha256": "d06b0b29ba98ff8f33e734bba4be344abaa4b6ad23ac86e9bd273f82bd52625b"
+     },
+     {
+      "config": "INIT Init\nNEXT Next\n",
+      "distinct": null,
+      "exit": 255,
+      "expression": "2147483648",
+      "generated": null,
+      "model": "---- MODULE Numbers ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == /\\ x = 0 /\\ PrintT(<<\"VALUE\", 2147483648>>)\nNext == x' = x\n====\n",
+      "name": "oversize-literal",
+      "observed": [
+       "Error: TLC can't handle a number this big.",
+       "2147483648",
+       "Finished in 00s at (2026-11-22 08:54:49)"
+      ],
+      "stdout_sha256": "d3d64aab54f5b8f4e89d886ce7a9195abacd3ac7dd6caef2fcca3fbc9cce3c35"
+     },
+     {
+      "config": "INIT Init\nNEXT Next\n",
+      "distinct": 1,
+      "exit": 0,
+      "expression": "<<(-7) \\div 2, (-7) % 2>>",
+      "generated": 2,
+      "model": "---- MODULE Numbers ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == /\\ x = 0 /\\ PrintT(<<\"VALUE\", <<(-7) \\div 2, (-7) % 2>>>>)\nNext == x' = x\n====\n",
+      "name": "negative-floor",
+      "observed": [
+       "<<\"VALUE\", <<-4, 1>>>>"
+      ],
+      "stdout_sha256": "5005d806f4bf064b2bb00631047695fe42ec21a0a89deb87000de1621b288df4"
+     },
+     {
+      "config": "INIT Init\nNEXT Next\n",
+      "distinct": 0,
+      "exit": 75,
+      "expression": "CHOOSE t \\in {} : TRUE",
+      "generated": 0,
+      "model": "---- MODULE Numbers ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == /\\ x = 0 /\\ PrintT(<<\"VALUE\", CHOOSE t \\in {} : TRUE>>)\nNext == x' = x\n====\n",
+      "name": "empty-choice",
+      "observed": [
+       "Error: Attempted to compute the value of an expression of form",
+       "CHOOSE x \\in S: P, but no element of S satisfied P.",
+       "Error: The error occurred when TLC was evaluating the nested",
+       "expressions at the following positions:"
+      ],
+      "stdout_sha256": "fbb32a5b57bbdf54ef74d3efbb154861fe6ae867beb1c051c6b617ef8d194126"
+     },
+     {
+      "config": "INIT Init\nNEXT Next\n",
+      "distinct": 0,
+      "exit": 75,
+      "expression": "TRUE = 1",
+      "generated": 0,
+      "model": "---- MODULE Numbers ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == /\\ x = 0 /\\ PrintT(<<\"VALUE\", TRUE = 1>>)\nNext == x' = x\n====\n",
+      "name": "bool-int-eq",
+      "observed": [
+       "Error: Attempted to compare equality of boolean TRUE with non-boolean:",
+       "1",
+       "Error: The error occurred when TLC was evaluating the nested",
+       "Error: The error occurred when TLC was evaluating the nested",
+       "expressions at the following positions:"
+      ],
+      "stdout_sha256": "b59e9ce0339b47ff8db5156fed6b6f248b5ce0e4963529e2262ee2a217a45d5c"
+     }
+    ],
+    "seed": "424277",
+    "workers": 1
+   },
+   "source_sha256": "6f77599fe482b4a59c3764d8016676e9373343eac0b2792578bb34e379e0f49a"
+  }
+ },
+ "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+ "scope": "Independent semantic decisions. Original schedule and benchmark denominators are separate.",
+ "tlc_release": "1.7.4"
+}

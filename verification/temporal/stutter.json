@@ -1,0 +1,253 @@
+{
+  "affinity": [
+    13
+  ],
+  "cases": {
+    "bare": {
+      "check_started": false,
+      "config": "SPECIFICATION Spec\nPROPERTY Recurring\n",
+      "diagnostics": [
+        "Error: Parsing or semantic analysis failed."
+      ],
+      "exit": 150,
+      "hashes": {
+        "Probe.cfg": "27cee930214bbb49c0e983e1db92d3d870fbd6aa29d20d68a8cf80de8fc68d2c",
+        "Probe.tla": "e0ecf2d918c489c83e925b8178375fb41a196c6cc8cef214594a8f4c017ec638",
+        "console.log": "a38567eb9aeefa0a94f66be92b71fa0a2a7b539aec75ff9fdb0ec8db011c1de2"
+      },
+      "lasso": null,
+      "property_name": "Recurring",
+      "sany_diagnostic": "[] followed by action not of form [A]_v.",
+      "source": "---- MODULE Probe ----\nEXTENDS Integers\nVARIABLES x\nInit == x = 0\nNext == x' = 1 - x\nDisabled == FALSE /\\ Next\nRecurring == []<>(x = 1)\nFairImpliesRecurring == WF_x(Next) => Recurring\nSpec == Init /\\ []Next\n====\n",
+      "wall_s": 1.9038190610008314,
+      "work": null
+    },
+    "bare-fair": {
+      "check_started": false,
+      "config": "SPECIFICATION Spec\nPROPERTY Recurring\n",
+      "diagnostics": [
+        "Error: Parsing or semantic analysis failed."
+      ],
+      "exit": 150,
+      "hashes": {
+        "Probe.cfg": "27cee930214bbb49c0e983e1db92d3d870fbd6aa29d20d68a8cf80de8fc68d2c",
+        "Probe.tla": "2d13382bbff3b0b9f7b55a88c407aca49cf4ef2828dcf1c61cde83b77b1ed03f",
+        "console.log": "2a3145b60507f9fd316ddac8da40515145e3e2812294e839f592c788f772202f"
+      },
+      "lasso": null,
+      "property_name": "Recurring",
+      "sany_diagnostic": "[] followed by action not of form [A]_v.",
+      "source": "---- MODULE Probe ----\nEXTENDS Integers\nVARIABLES x\nInit == x = 0\nNext == x' = 1 - x\nDisabled == FALSE /\\ Next\nRecurring == []<>(x = 1)\nFairImpliesRecurring == WF_x(Next) => Recurring\nSpec == Init /\\ []Next /\\ WF_x(Next)\n====\n",
+      "wall_s": 2.288189082988538,
+      "work": null
+    },
+    "init-next": {
+      "check_started": true,
+      "config": "INIT Init\nNEXT Next\nPROPERTY Recurring\n",
+      "diagnostics": [
+        "Finished computing initial states: 1 distinct state generated at 2026-11-22 14:59:28.",
+        "Progress(2) at 2026-11-22 14:59:28: 3 states generated, 2 distinct states found, 0 states left on queue.",
+        "Error: Temporal properties were violated.",
+        "Error: The following behavior constitutes a counter-example:",
+        "State 1: <Initial predicate>",
+        "State 2: Stuttering",
+        "3 states generated, 2 distinct states found, 0 states left on queue."
+      ],
+      "exit": 13,
+      "hashes": {
+        "Probe.cfg": "c3d1d59ccafa44946571e12d1baebc18c7073e75d70d7eb3208d2eb4de0deb77",
+        "Probe.tla": "323d2c7491fe18b6bd1864a1d0f23fefceaaab18ccccaf48ea5f17bd152ecb08",
+        "console.log": "a17097a1c4fcb87662fd84b70a72d83f98bccc6e7c500c05eff5a852d7dcd1b1"
+      },
+      "lasso": {
+        "implicit_exact_self_loop": true,
+        "initial": {
+          "x": 0
+        },
+        "raw_next_self_loop": false
+      },
+      "property_name": "Recurring",
+      "source": "---- MODULE Probe ----\nEXTENDS Integers\nVARIABLES x\nInit == x = 0\nNext == x' = 1 - x\nDisabled == FALSE /\\ Next\nRecurring == []<>(x = 1)\nFairImpliesRecurring == WF_x(Next) => Recurring\n\n====\n",
+      "wall_s": 12.799022974970285,
+      "work": {
+        "distinct": 2,
+        "generated": 3,
+        "queue": 0
+      }
+    },
+    "init-next-fair-property": {
+      "check_started": true,
+      "config": "INIT Init\nNEXT Next\nPROPERTY FairImpliesRecurring\n",
+      "diagnostics": [
+        "Finished computing initial states: 1 distinct state generated at 2026-11-22 14:59:36.",
+        "Progress(2) at 2026-11-22 14:59:36: 3 states generated, 2 distinct states found, 0 states left on queue.",
+        "Model checking completed. No error has been found.",
+        "3 states generated, 2 distinct states found, 0 states left on queue.",
+        "The depth of the complete state graph search is 2."
+      ],
+      "exit": 0,
+      "hashes": {
+        "Probe.cfg": "7d0d7fa9d6583f22942354ec45a97b2ba61bd5003a904ae0af05c276fc6557a4",
+        "Probe.tla": "323d2c7491fe18b6bd1864a1d0f23fefceaaab18ccccaf48ea5f17bd152ecb08",
+        "console.log": "4cc8ba945a2b9f2c527e2982f19d26db64aaef8573c43e8cbd3d8d2f38ef608c"
+      },
+      "lasso": null,
+      "property_name": "FairImpliesRecurring",
+      "source": "---- MODULE Probe ----\nEXTENDS Integers\nVARIABLES x\nInit == x = 0\nNext == x' = 1 - x\nDisabled == FALSE /\\ Next\nRecurring == []<>(x = 1)\nFairImpliesRecurring == WF_x(Next) => Recurring\n\n====\n",
+      "wall_s": 8.154906573006883,
+      "work": {
+        "distinct": 2,
+        "generated": 3,
+        "queue": 0
+      }
+    },
+    "partial-square": {
+      "check_started": true,
+      "config": "SPECIFICATION Spec\nPROPERTY Recurring\n",
+      "diagnostics": [
+        "Finished computing initial states: 1 distinct state generated at 2026-11-22 15:00:07.",
+        "Progress(2) at 2026-11-22 15:00:07: 3 states generated, 2 distinct states found, 0 states left on queue.",
+        "Error: Temporal properties were violated.",
+        "Error: The following behavior constitutes a counter-example:",
+        "State 1: <Initial predicate>",
+        "State 2: Stuttering",
+        "3 states generated, 2 distinct states found, 0 states left on queue."
+      ],
+      "exit": 13,
+      "hashes": {
+        "Probe.cfg": "27cee930214bbb49c0e983e1db92d3d870fbd6aa29d20d68a8cf80de8fc68d2c",
+        "Probe.tla": "81034a72762f662e09dc41403644629ca697832abb2978958b08bc54f90e0c10",
+        "console.log": "f1fb120a44aab61a615dcd98ff4c27a817298e6c386b6914af9911a25bc7e644"
+      },
+      "lasso": {
+        "implicit_exact_self_loop": true,
+        "initial": {
+          "x": 0,
+          "y": false
+        },
+        "raw_next_self_loop": false
+      },
+      "property_name": "Recurring",
+      "source": "---- MODULE Probe ----\nEXTENDS Integers\nVARIABLES x, y\nInit == x = 0 /\\ y = FALSE\nNext == x' = 1 - x /\\ y' = ~y\nDisabled == FALSE /\\ Next\nRecurring == []<>(x = 1)\nFairImpliesRecurring == WF_x(Next) => Recurring\nSpec == Init /\\ [][Next]_x\n====\n",
+      "wall_s": 5.48607607500162,
+      "work": {
+        "distinct": 2,
+        "generated": 3,
+        "queue": 0
+      }
+    },
+    "square": {
+      "check_started": true,
+      "config": "SPECIFICATION Spec\nPROPERTY Recurring\n",
+      "diagnostics": [
+        "Finished computing initial states: 1 distinct state generated at 2026-11-22 14:59:40.",
+        "Progress(2) at 2026-11-22 14:59:40: 3 states generated, 2 distinct states found, 0 states left on queue.",
+        "Error: Temporal properties were violated.",
+        "Error: The following behavior constitutes a counter-example:",
+        "State 1: <Initial predicate>",
+        "State 2: Stuttering",
+        "3 states generated, 2 distinct states found, 0 states left on queue."
+      ],
+      "exit": 13,
+      "hashes": {
+        "Probe.cfg": "27cee930214bbb49c0e983e1db92d3d870fbd6aa29d20d68a8cf80de8fc68d2c",
+        "Probe.tla": "499cbdfac3dd4f6a1085343b9a8edd03c383a74e55d87b86fa98620fe15bcde8",
+        "console.log": "cdf8025d7334b0d3f717ce6919b64bf13a361a2d6efbdca71e9ce0a8fb625f40"
+      },
+      "lasso": {
+        "implicit_exact_self_loop": true,
+        "initial": {
+          "x": 0
+        },
+        "raw_next_self_loop": false
+      },
+      "property_name": "Recurring",
+      "source": "---- MODULE Probe ----\nEXTENDS Integers\nVARIABLES x\nInit == x = 0\nNext == x' = 1 - x\nDisabled == FALSE /\\ Next\nRecurring == []<>(x = 1)\nFairImpliesRecurring == WF_x(Next) => Recurring\nSpec == Init /\\ [][Next]_x\n====\n",
+      "wall_s": 3.9439355849754065,
+      "work": {
+        "distinct": 2,
+        "generated": 3,
+        "queue": 0
+      }
+    },
+    "square-fair-disabled": {
+      "check_started": true,
+      "config": "SPECIFICATION Spec\nPROPERTY Recurring\n",
+      "diagnostics": [
+        "Finished computing initial states: 1 distinct state generated at 2026-11-22 14:59:57.",
+        "Progress(2) at 2026-11-22 14:59:57: 3 states generated, 2 distinct states found, 0 states left on queue.",
+        "Error: Temporal properties were violated.",
+        "Error: The following behavior constitutes a counter-example:",
+        "State 1: <Initial predicate>",
+        "State 2: Stuttering",
+        "3 states generated, 2 distinct states found, 0 states left on queue."
+      ],
+      "exit": 13,
+      "hashes": {
+        "Probe.cfg": "27cee930214bbb49c0e983e1db92d3d870fbd6aa29d20d68a8cf80de8fc68d2c",
+        "Probe.tla": "20a39166423478194c515be8e872542a5329ba30505dfe8aa1065176e7d60f0b",
+        "console.log": "3bd87029f2aad16d4986e52c2eac66b729aa53c49690a6ef7b0a47c9c83c7807"
+      },
+      "lasso": {
+        "implicit_exact_self_loop": true,
+        "initial": {
+          "x": 0
+        },
+        "raw_next_self_loop": false
+      },
+      "property_name": "Recurring",
+      "source": "---- MODULE Probe ----\nEXTENDS Integers\nVARIABLES x\nInit == x = 0\nNext == x' = 1 - x\nDisabled == FALSE /\\ Next\nRecurring == []<>(x = 1)\nFairImpliesRecurring == WF_x(Next) => Recurring\nSpec == Init /\\ [][Next]_x /\\ WF_x(Disabled)\n====\n",
+      "wall_s": 4.770565734012052,
+      "work": {
+        "distinct": 2,
+        "generated": 3,
+        "queue": 0
+      }
+    },
+    "square-fair-enabled": {
+      "check_started": true,
+      "config": "SPECIFICATION Spec\nPROPERTY Recurring\n",
+      "diagnostics": [
+        "Finished computing initial states: 1 distinct state generated at 2026-11-22 14:59:52.",
+        "Progress(2) at 2026-11-22 14:59:52: 3 states generated, 2 distinct states found, 0 states left on queue.",
+        "Model checking completed. No error has been found.",
+        "3 states generated, 2 distinct states found, 0 states left on queue.",
+        "The depth of the complete state graph search is 2."
+      ],
+      "exit": 0,
+      "hashes": {
+        "Probe.cfg": "27cee930214bbb49c0e983e1db92d3d870fbd6aa29d20d68a8cf80de8fc68d2c",
+        "Probe.tla": "0a0e730ee1259e2b8b212af4254d74acd24f5b49c5c91a76ee141c469613525d",
+        "console.log": "5c648f316f72db27dbdc19e061223171b1078d5159c4a640e6311ce407dc256a"
+      },
+      "lasso": null,
+      "property_name": "Recurring",
+      "source": "---- MODULE Probe ----\nEXTENDS Integers\nVARIABLES x\nInit == x = 0\nNext == x' = 1 - x\nDisabled == FALSE /\\ Next\nRecurring == []<>(x = 1)\nFairImpliesRecurring == WF_x(Next) => Recurring\nSpec == Init /\\ [][Next]_x /\\ WF_x(Next)\n====\n",
+      "wall_s": 12.051330949005205,
+      "work": {
+        "distinct": 2,
+        "generated": 3,
+        "queue": 0
+      }
+    }
+  },
+  "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+  "java_version": "openjdk version \"25.0.5.1\" 2026-11-17 LTS",
+  "jvm_flags": [
+    "-Xmx256m"
+  ],
+  "tlc_arguments": [
+    "-workers",
+    "1",
+    "-seed",
+    "101",
+    "-fp",
+    "0",
+    "-metadir",
+    "states",
+    "-config",
+    "Probe.cfg",
+    "Probe.tla"
+  ]
+}

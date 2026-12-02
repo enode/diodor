@@ -1,0 +1,107 @@
+{
+ "interpretation": "Distinct counts establish combined reduction in this example. The experiment alone does not identify evaluation order.",
+ "jar_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+ "java_sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+ "jdk": "Temurin 25.0.5.1+2",
+ "measured_utc": "2026-11-22T07:42:12.662583+00:00",
+ "module": "---- MODULE ViewSymmetryControl ----\nEXTENDS TLC\nCONSTANT Owners\nVARIABLES owner, hidden\nvars == <<owner, hidden>>\nInit == /\\ owner \\in Owners\n        /\\ hidden \\in BOOLEAN\nNext == /\\ owner' \\in Owners\n        /\\ hidden' \\in BOOLEAN\nSpec == Init /\\ [][Next]_vars\nOwnerView == owner\nOwnerSymmetry == Permutations(Owners)\n====\n",
+ "module_sha256": "dd067864b703db24284ea22d1d23346130803ba27026f333a826513c8f41b479",
+ "results": [
+  {
+   "arm": "neither",
+   "config": "SPECIFICATION Spec\nCONSTANT Owners = {a, b}\n",
+   "config_sha256": "0a329bf5055d284c489c66cf39c9ba672b62eadb82f8df5afd6506d02a3b1794",
+   "depth": 1,
+   "distinct": 4,
+   "generated": 20,
+   "native_exit": 0,
+   "pass_with_terminal_output": true,
+   "predicted_distinct": 4,
+   "queued": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "35d38cb81adc0b6296980873f3ef67ce089347deb825e815026eabd0754cd08a",
+   "wall_s": 1.31687
+  },
+  {
+   "arm": "view",
+   "config": "SPECIFICATION Spec\nCONSTANT Owners = {a, b}\nVIEW OwnerView\n",
+   "config_sha256": "b10a32db093b9c6e1c2bcf7456a078208db3567676b0e59f31f24e24b609df7c",
+   "depth": 1,
+   "distinct": 2,
+   "generated": 12,
+   "native_exit": 0,
+   "pass_with_terminal_output": true,
+   "predicted_distinct": 2,
+   "queued": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "dd7c1208cbf2c75c9cee820d825852001919ce5123aa8fa0a6910cf5dfc7cc56",
+   "wall_s": 1.166746
+  },
+  {
+   "arm": "symmetry",
+   "config": "SPECIFICATION Spec\nCONSTANT Owners = {a, b}\nSYMMETRY OwnerSymmetry\n",
+   "config_sha256": "153879d3a86fd4a4935250505dc60246dafe63f7d5f1cda353fb9bbb0e203789",
+   "depth": 1,
+   "distinct": 2,
+   "generated": 12,
+   "native_exit": 0,
+   "pass_with_terminal_output": true,
+   "predicted_distinct": 2,
+   "queued": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "25ab1aedb81ba3cfe55503e6507b8b5bed96b2a63bc794b6a333ff64bf7996a0",
+   "wall_s": 1.116715
+  },
+  {
+   "arm": "both",
+   "config": "SPECIFICATION Spec\nCONSTANT Owners = {a, b}\nVIEW OwnerView\nSYMMETRY OwnerSymmetry\n",
+   "config_sha256": "afa339b6a957d98768acaa0067d312f60e221004308b9194913b0d2cf98c9d04",
+   "depth": 1,
+   "distinct": 1,
+   "generated": 8,
+   "native_exit": 0,
+   "pass_with_terminal_output": true,
+   "predicted_distinct": 1,
+   "queued": 0,
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stdout_sha256": "cbe1e220bf17d405171666ed747752823bc3bb2806092df300b6740d6eb5d28c",
+   "wall_s": 1.11661
+  }
+ ],
+ "schema_version": 1,
+ "scope": "isolated generated black-box control outside the registered corpus and benchmark",
+ "settings": {
+  "cpu_affinity": [
+   12,
+   13,
+   14,
+   15
+  ],
+  "fp": 17,
+  "jvm_args": [
+   "-Xmx128m",
+   "-XX:+UseSerialGC",
+   "-Djava.io.tmpdir=java-tmp"
+  ],
+  "nice": 19,
+  "process_timeout_s": 12,
+  "seed": 29437611,
+  "tlc_args": [
+   "-deadlock",
+   "-workers",
+   "1",
+   "-seed",
+   "29437611",
+   "-fp",
+   "17",
+   "-metadir",
+   "states",
+   "-config",
+   "control.cfg",
+   "ViewSymmetryControl.tla"
+  ],
+  "workers": 1
+ },
+ "tlc_release": "1.7.4",
+ "total_wall_s": 4.722267
+}
