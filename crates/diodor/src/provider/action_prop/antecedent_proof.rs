@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tla_syntax::{Expr, ExprKind, OperatorKind};
+use diodor_syntax::{Expr, ExprKind, OperatorKind};
 
 use super::antecedent::{AntecedentCheck, MAX_EXPANSION_DEPTH, SAFE_INT_LIMIT, SlotPrecond};
 use super::antecedent_analyze::AntecedentAnalyzer;
@@ -684,13 +684,13 @@ impl<'m, 'p> AntecedentAnalyzer<'m, 'p, '_> {
     fn prove_array_except_total(
         &mut self,
         target: &'m Expr<'p>,
-        update: &'m tla_syntax::ExceptUpdate<'p>,
+        update: &'m diodor_syntax::ExceptUpdate<'p>,
     ) -> Option<Arc<str>> {
         let window = self.inv2.filter(|w| w.span_const > 0)?;
         let min_len = usize::try_from(window.span_const).ok()?;
         let [
-            tla_syntax::ExceptSelector::Field { name: field, .. },
-            tla_syntax::ExceptSelector::Index { arguments, .. },
+            diodor_syntax::ExceptSelector::Field { name: field, .. },
+            diodor_syntax::ExceptSelector::Index { arguments, .. },
         ] = update.selectors.as_slice()
         else {
             return None;

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use tla_syntax::{Expr, ExprKind, LocalDefinition, LocalDefinitionKind, OperatorKind};
+use diodor_syntax::{Expr, ExprKind, LocalDefinition, LocalDefinitionKind, OperatorKind};
 
 use super::ast::{
     ReadWalkCtx, WalkOut, collect_and_conjuncts, collect_unchanged_slots, op_name_str,
@@ -232,7 +232,7 @@ impl<'r, 'a> DecomposeAcc<'r, 'a> {
                 kind: OperatorKind::Or,
                 ..
             } | ExprKind::Binary {
-                operator: tla_syntax::Operator {
+                operator: diodor_syntax::Operator {
                     kind: OperatorKind::Or,
                     ..
                 },

@@ -10,7 +10,7 @@ mod tests;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use tla_values::Value;
+use diodor_values::Value;
 
 use super::State;
 use super::caches::hash_compact_slots;

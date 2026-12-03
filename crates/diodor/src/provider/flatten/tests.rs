@@ -84,13 +84,13 @@ fn assert_all_modes_parity(tla: &str, cfg: &str) -> (u8, String) {
 }
 
 fn inspect_plan_mappings(tla: &str, cfg: &str) -> Vec<(String, String)> {
-    let module = tla_syntax::module::parse_module(tla).expect("parse tla");
+    let module = diodor_syntax::module::parse_module(tla).expect("parse tla");
     let modules = vec![module];
-    let program = tla_model::Program::check("Spec", &modules).expect("check program");
+    let program = diodor_model::Program::check("Spec", &modules).expect("check program");
     let executable = program.lower().expect("lower program");
-    let parsed_cfg = tla_config::parse(cfg).expect("parse cfg");
+    let parsed_cfg = diodor_config::parse(cfg).expect("parse cfg");
     let model = executable.bind(&parsed_cfg).expect("bind model");
-    let native = tla_values::Native::utf16();
+    let native = diodor_values::Native::utf16();
     let provider = ConfiguredProvider::new(&model, native);
     assert!(is_flatten_eligible(&provider, false, false));
     let init_states = probe_init_states(
@@ -443,15 +443,16 @@ Bound == cnt[1] + cnt[2] + cnt[3] <= 3
 }
 
 fn inspect_plan_mappings_with_symmetry(tla: &str, cfg: &str) -> Vec<(String, String)> {
-    let module = tla_syntax::module::parse_module(tla).expect("parse tla");
+    let module = diodor_syntax::module::parse_module(tla).expect("parse tla");
     let modules = vec![module];
-    let program = tla_model::Program::check("Spec", &modules).expect("check program");
+    let program = diodor_model::Program::check("Spec", &modules).expect("check program");
     let executable = program.lower().expect("lower program");
-    let parsed_cfg = tla_config::parse(cfg).expect("parse cfg");
+    let parsed_cfg = diodor_config::parse(cfg).expect("parse cfg");
     let model = executable.bind(&parsed_cfg).expect("bind model");
-    let order =
-        tla_order::FreshOrder::compute(&parsed_cfg, "Spec", |name| (name == "Spec").then_some(tla))
-            .expect("order");
+    let order = diodor_order::FreshOrder::compute(&parsed_cfg, "Spec", |name| {
+        (name == "Spec").then_some(tla)
+    })
+    .expect("order");
     let provider = ConfiguredProvider::from_order(&model, &order);
     let native = provider.native;
     assert!(is_flatten_eligible(&provider, false, false));
@@ -642,19 +643,23 @@ Next == \E n \in Nodes : Bump(n)
     assert_eq!(code, 0);
 
     // IntervalFunction candidates must also be excluded under non-trivial symmetry.
-    let native = tla_values::Native::utf16();
-    let (a, b) = (tla_values::Value::model("a"), tla_values::Value::model("b"));
-    let swap = tla_values::Value::function([(a.clone(), b.clone()), (b, a)]).unwrap();
+    let native = diodor_values::Native::utf16();
+    let (a, b) = (
+        diodor_values::Value::model("a"),
+        diodor_values::Value::model("b"),
+    );
+    let swap = diodor_values::Value::function([(a.clone(), b.clone()), (b, a)]).unwrap();
     let group =
-        tla_values::SymmetryGroup::from_value(&tla_values::Value::set([swap]), native).unwrap();
-    let env = tla_eval::Environment::new(tla_eval::ValueFrame::new()).with_variables(["arr"]);
-    let iv = tla_values::Value::interval_function(
+        diodor_values::SymmetryGroup::from_value(&diodor_values::Value::set([swap]), native)
+            .unwrap();
+    let env = diodor_eval::Environment::new(diodor_eval::ValueFrame::new()).with_variables(["arr"]);
+    let iv = diodor_values::Value::interval_function(
         1,
         2,
-        [tla_values::Value::int(0), tla_values::Value::int(0)],
+        [diodor_values::Value::int(0), diodor_values::Value::int(0)],
     )
     .unwrap();
-    let mut frame = tla_eval::ValueFrame::new();
+    let mut frame = diodor_eval::ValueFrame::new();
     frame.insert("arr".to_owned(), iv);
     let mut cands = infer_candidates(&[frame], &env, native);
     assert_eq!(cands.len(), 1);

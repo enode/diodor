@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 
-use tla_eval::Environment;
-use tla_eval::relation::{CompiledNext, Invocation};
-use tla_syntax::Expr;
-use tla_values::Native;
+use diodor_eval::Environment;
+use diodor_eval::relation::{CompiledNext, Invocation};
+use diodor_syntax::Expr;
+use diodor_values::Native;
 
 use crate::invariant_plan::InvariantPlan;
 
@@ -399,12 +399,18 @@ fn compile_guard_vms<'r, 'a>(
     interned_guards: &[(GuardSpec, PlanExpr<'r, 'a>)],
     flat_env: &'r Environment<'r, 'a>,
     native: Native<'r>,
-) -> Vec<Option<tla_eval::vm::VmProgram>> {
-    let empty_scope = tla_eval::LexicalScope::default();
+) -> Vec<Option<diodor_eval::vm::VmProgram>> {
+    let empty_scope = diodor_eval::LexicalScope::default();
     interned_guards
         .iter()
         .map(|(_, expr)| {
-            tla_eval::vm::compile_predicate(expr.as_expr(), flat_env, &empty_scope, native, false)
+            diodor_eval::vm::compile_predicate(
+                expr.as_expr(),
+                flat_env,
+                &empty_scope,
+                native,
+                false,
+            )
         })
         .collect()
 }
@@ -414,14 +420,14 @@ fn compile_write_vms<'r, 'a>(
     write_count: usize,
     flat_env: &'r Environment<'r, 'a>,
     native: Native<'r>,
-) -> Vec<Option<tla_eval::vm::VmProgram>> {
-    let empty_scope = tla_eval::LexicalScope::default();
+) -> Vec<Option<diodor_eval::vm::VmProgram>> {
+    let empty_scope = diodor_eval::LexicalScope::default();
     let mut write_vms = Vec::with_capacity(write_count);
     write_vms.resize_with(write_count, || None);
     for action in actions {
         if let ActionBody::Decomposed { writes } = &action.body {
             for w in writes {
-                write_vms[w.cache_idx] = tla_eval::vm::compile_expr(
+                write_vms[w.cache_idx] = diodor_eval::vm::compile_expr(
                     w.expr.as_expr(),
                     flat_env,
                     &empty_scope,

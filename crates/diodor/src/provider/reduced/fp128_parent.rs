@@ -21,7 +21,7 @@ const PROVED_ACTION_TARGET_CAP: usize = 64;
 struct ProvedActionTarget {
     target_hash: u64,
     updated_mask: u64,
-    updates: Vec<(usize, tla_values::Value)>,
+    updates: Vec<(usize, diodor_values::Value)>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -44,10 +44,10 @@ pub(crate) struct SymmetryFp128Parent {
     env_to_loader: [u8; 64],
     parent_packed_env: [u32; 64],
     parent_packed_loader: [u32; 64],
-    pub(super) parent_sig: tla_values::ParentOrbitSig,
+    pub(super) parent_sig: diodor_values::ParentOrbitSig,
     proved_targets: Vec<ProvedActionTarget>,
     proved_targets_len: usize,
-    pub(super) last_delta_updates: Vec<(usize, tla_values::Value)>,
+    pub(super) last_delta_updates: Vec<(usize, diodor_values::Value)>,
     pub(super) last_delta_state: LastDeltaState,
     pub(super) stabilizer_perms: Vec<usize>,
 }
@@ -67,7 +67,7 @@ impl SymmetryFp128Parent {
             env_to_loader: [0; 64],
             parent_packed_env: [u32::MAX; 64],
             parent_packed_loader: [u32::MAX; 64],
-            parent_sig: tla_values::ParentOrbitSig::empty(),
+            parent_sig: diodor_values::ParentOrbitSig::empty(),
             proved_targets: Vec::new(),
             proved_targets_len: 0,
             last_delta_updates: Vec::new(),
@@ -88,7 +88,7 @@ impl SymmetryFp128Parent {
     }
 
     #[inline]
-    pub(super) fn matches_last_delta(&self, updates: &[(usize, tla_values::Value)]) -> bool {
+    pub(super) fn matches_last_delta(&self, updates: &[(usize, diodor_values::Value)]) -> bool {
         self.last_delta_state != LastDeltaState::None
             && self.last_delta_updates.len() == updates.len()
             && self
@@ -103,7 +103,7 @@ impl SymmetryFp128Parent {
     #[inline]
     pub(super) fn record_last_delta(
         &mut self,
-        updates: &[(usize, tla_values::Value)],
+        updates: &[(usize, diodor_values::Value)],
         confirmed_ok: bool,
     ) {
         self.last_delta_updates.clear();
@@ -125,7 +125,7 @@ impl SymmetryFp128Parent {
         &self,
         target_hash: u64,
         updated_mask: u64,
-        updates: &[(usize, tla_values::Value)],
+        updates: &[(usize, diodor_values::Value)],
     ) -> bool {
         self.proved_targets[..self.proved_targets_len]
             .iter()
@@ -144,7 +144,7 @@ impl SymmetryFp128Parent {
         &mut self,
         target_hash: u64,
         updated_mask: u64,
-        updates: &[(usize, tla_values::Value)],
+        updates: &[(usize, diodor_values::Value)],
     ) {
         if self.proved_targets_len >= PROVED_ACTION_TARGET_CAP {
             return;
@@ -167,7 +167,7 @@ impl SymmetryFp128Parent {
 
     pub(super) fn ensure_packed_parent(
         &mut self,
-        sink: &dyn tla_search::FastNextSink<State, Action, String>,
+        sink: &dyn diodor_search::FastNextSink<State, Action, String>,
     ) {
         if self.packed_ready {
             return;
@@ -188,10 +188,10 @@ impl SymmetryFp128Parent {
     pub(super) fn fill_child_packed_loader<'a>(
         &self,
         env_slots_len: usize,
-        parent_slots: &[Option<tla_values::Value>],
-        updates: &[(usize, tla_values::Value)],
+        parent_slots: &[Option<diodor_values::Value>],
+        updates: &[(usize, diodor_values::Value)],
         out: &'a mut [u32; 64],
-    ) -> Option<tla_values::PackedSlotIds<'a>> {
+    ) -> Option<diodor_values::PackedSlotIds<'a>> {
         if self.packer_id == 0 || env_slots_len > 64 {
             return None;
         }
@@ -208,7 +208,7 @@ impl SymmetryFp128Parent {
                 }
             }
         }
-        Some(tla_values::PackedSlotIds {
+        Some(diodor_values::PackedSlotIds {
             packer_id: self.packer_id,
             ids: &out[..env_slots_len],
         })
@@ -216,7 +216,7 @@ impl SymmetryFp128Parent {
 
     pub(super) fn ensure(
         &mut self,
-        parent_slots: &[Option<tla_values::Value>],
+        parent_slots: &[Option<diodor_values::Value>],
         cached_128: Option<(u64, &[u64], u64, &[u64])>,
     ) {
         if self.lo_ready && self.hi_ready {
@@ -239,7 +239,7 @@ impl SymmetryFp128Parent {
         let mut hi = 0_u64;
         for (slot, val) in parent_slots.iter().enumerate() {
             if let Some(v) = val {
-                let raw = tla_values::fast_hash_value(v);
+                let raw = diodor_values::fast_hash_value(v);
                 let mlo = mix_slot_hash(slot, raw);
                 let mhi = mix_slot_hash_hi(slot, mix_raw_hash_hi(raw));
                 if slot < 64 {
@@ -258,9 +258,9 @@ impl SymmetryFp128Parent {
 
     pub(super) fn ensure_orbit_sig(
         &mut self,
-        group: &tla_values::SymmetryGroup,
+        group: &diodor_values::SymmetryGroup,
         env_slots: &[usize],
-        parent_slots: &[Option<tla_values::Value>],
+        parent_slots: &[Option<diodor_values::Value>],
     ) {
         if self.sig_state != ParentSigState::Uninit {
             return;
@@ -285,7 +285,7 @@ impl SymmetryFp128Parent {
                 self.parent_packed_loader[loader_slot] = self.parent_packed_env[env_slot];
             }
         }
-        let packed = (self.packer_id != 0).then_some(tla_values::PackedSlotIds {
+        let packed = (self.packer_id != 0).then_some(diodor_values::PackedSlotIds {
             packer_id: self.packer_id,
             ids: &self.parent_packed_loader[..env_slots.len()],
         });
@@ -300,11 +300,11 @@ impl SymmetryFp128Parent {
 
     pub(super) fn delta_orbit_sig(
         &mut self,
-        group: &tla_values::SymmetryGroup,
+        group: &diodor_values::SymmetryGroup,
         env_slots: &[usize],
-        parent_slots: &[Option<tla_values::Value>],
-        updates: &[(usize, tla_values::Value)],
-        packed: Option<tla_values::PackedSlotIds<'_>>,
+        parent_slots: &[Option<diodor_values::Value>],
+        updates: &[(usize, diodor_values::Value)],
+        packed: Option<diodor_values::PackedSlotIds<'_>>,
         out_sig: &mut [u64; 64],
     ) -> Option<u64> {
         self.ensure_orbit_sig(group, env_slots, parent_slots);
@@ -321,7 +321,7 @@ impl SymmetryFp128Parent {
         let mut dirty_loader_mask = 0_u64;
         if updates.len() <= 16 {
             let mut changed = [(0_usize, &updates[0].1); 16];
-            let mut old_vals: [Option<&tla_values::Value>; 16] = [None; 16];
+            let mut old_vals: [Option<&diodor_values::Value>; 16] = [None; 16];
             let mut count = 0_usize;
             for (env_slot, val) in updates {
                 let slot = *env_slot;
@@ -364,8 +364,8 @@ impl SymmetryFp128Parent {
 
     pub(super) fn delta_raw_hash_lo(
         &mut self,
-        parent_slots: &[Option<tla_values::Value>],
-        updates: &[(usize, tla_values::Value)],
+        parent_slots: &[Option<diodor_values::Value>],
+        updates: &[(usize, diodor_values::Value)],
         cached_lo: Option<(u64, &[u64])>,
     ) -> u64 {
         if !self.lo_ready {
@@ -379,7 +379,7 @@ impl SymmetryFp128Parent {
                 let mut lo = 0_u64;
                 for (slot, val) in parent_slots.iter().enumerate() {
                     if let Some(v) = val {
-                        let mlo = mix_slot_hash(slot, tla_values::fast_hash_value(v));
+                        let mlo = mix_slot_hash(slot, diodor_values::fast_hash_value(v));
                         if slot < 64 {
                             self.slot_lo[slot] = mlo;
                         }
@@ -396,7 +396,7 @@ impl SymmetryFp128Parent {
             if val.is_arc_backed() && parent_slots[slot].as_ref().is_some_and(|p| p.ptr_eq(val)) {
                 continue;
             }
-            let raw = tla_values::fast_hash_value(val);
+            let raw = diodor_values::fast_hash_value(val);
             lo = lo
                 .wrapping_sub(self.slot_lo[slot])
                 .wrapping_add(mix_slot_hash(slot, raw));
@@ -406,8 +406,8 @@ impl SymmetryFp128Parent {
 
     pub(super) fn ensure_from_packed(
         &mut self,
-        parent_slots: &[Option<tla_values::Value>],
-        sink: &dyn tla_search::FastNextSink<State, Action, String>,
+        parent_slots: &[Option<diodor_values::Value>],
+        sink: &dyn diodor_search::FastNextSink<State, Action, String>,
     ) {
         if self.lo_ready && self.hi_ready {
             return;
@@ -428,7 +428,7 @@ impl SymmetryFp128Parent {
                     if let Some(v) = val {
                         let pid = self.parent_packed_env[slot];
                         let (mlo, mhi) = if pid == u32::MAX {
-                            let raw = tla_values::fast_hash_value(v);
+                            let raw = diodor_values::fast_hash_value(v);
                             (
                                 mix_slot_hash(slot, raw),
                                 mix_slot_hash_hi(slot, mix_raw_hash_hi(raw)),
@@ -454,9 +454,9 @@ impl SymmetryFp128Parent {
 
     pub(super) fn delta_raw_fp_with_sink(
         &mut self,
-        parent_slots: &[Option<tla_values::Value>],
-        updates: &[(usize, tla_values::Value)],
-        sink: &dyn tla_search::FastNextSink<State, Action, String>,
+        parent_slots: &[Option<diodor_values::Value>],
+        updates: &[(usize, diodor_values::Value)],
+        sink: &dyn diodor_search::FastNextSink<State, Action, String>,
     ) -> u128 {
         self.ensure_from_packed(parent_slots, sink);
         let mut lo = self.lo;
@@ -466,7 +466,7 @@ impl SymmetryFp128Parent {
             if val.is_arc_backed() && parent_slots[slot].as_ref().is_some_and(|p| p.ptr_eq(val)) {
                 continue;
             }
-            let raw = tla_values::fast_hash_value(val);
+            let raw = diodor_values::fast_hash_value(val);
             lo = lo
                 .wrapping_sub(self.slot_lo[slot])
                 .wrapping_add(mix_slot_hash(slot, raw));
@@ -479,8 +479,8 @@ impl SymmetryFp128Parent {
 
     pub(super) fn delta_raw_fp(
         &mut self,
-        parent_slots: &[Option<tla_values::Value>],
-        updates: &[(usize, tla_values::Value)],
+        parent_slots: &[Option<diodor_values::Value>],
+        updates: &[(usize, diodor_values::Value)],
         cached_128: Option<(u64, &[u64], u64, &[u64])>,
     ) -> u128 {
         self.ensure(parent_slots, cached_128);
@@ -491,7 +491,7 @@ impl SymmetryFp128Parent {
             if val.is_arc_backed() && parent_slots[slot].as_ref().is_some_and(|p| p.ptr_eq(val)) {
                 continue;
             }
-            let raw = tla_values::fast_hash_value(val);
+            let raw = diodor_values::fast_hash_value(val);
             lo = lo
                 .wrapping_sub(self.slot_lo[slot])
                 .wrapping_add(mix_slot_hash(slot, raw));
@@ -506,7 +506,7 @@ impl SymmetryFp128Parent {
     pub(super) fn sync_parent_sig_raw_hashes(
         &mut self,
         env_slots: &[usize],
-        parent_slots: &[Option<tla_values::Value>],
+        parent_slots: &[Option<diodor_values::Value>],
     ) {
         if self.sig_state == ParentSigState::Valid && self.lo_ready {
             self.parent_sig

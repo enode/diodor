@@ -8,7 +8,7 @@ use std::process::ExitCode;
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
-    tla_search::enable_process_exit_fast_drop();
+    diodor_search::enable_process_exit_fast_drop();
     diodor::run(
         std::env::args_os().skip(1),
         &mut io::stdout().lock(),

@@ -11,7 +11,7 @@ TLC allows the second behavior to stutter in its initial state. Its printed coun
 
 ## How the Rust search uses fairness
 
-The checker labels each reachable state with whether a fair action is enabled. It labels an edge when that action is taken with a change to its subscript. The temporal search tracks both the model state and the outstanding parts of the property. It looks for a reachable cycle whose repeated traversal satisfies the specification and violates the property. Two searches can visit the same model states and do very different amounts of temporal work. [Temporal compiler](../../crates/tla-model/src/temporal/compile.rs) · [Temporal graph search](../../crates/tla-temporal/src/lib.rs)
+The checker labels each reachable state with whether a fair action is enabled. It labels an edge when that action is taken with a change to its subscript. The temporal search tracks both the model state and the outstanding parts of the property. It looks for a reachable cycle whose repeated traversal satisfies the specification and violates the property. Two searches can visit the same model states and do very different amounts of temporal work. [Temporal compiler](../../crates/diodor-model/src/temporal/compile.rs) · [Temporal graph search](../../crates/diodor-temporal/src/lib.rs)
 
 Weak fairness allows an infinite behavior if the action is disabled infinitely often or taken infinitely often. In either case there are infinitely many positions where at least one of those events happens. Conversely, if each event happened only finitely often, their union would be finite. This equivalence holds starting at any point on the behavior. Rust can therefore track one recurrence for an embedded weak-fairness formula. Strong fairness keeps its separate rule for an action that is enabled intermittently.
 
@@ -39,7 +39,7 @@ Consider a request that starts in state 0. It can move up to state 1, return to 
 | Strong fairness for moving up and serving | Yes | It must leave 0. If it returns to 1 infinitely often, serving is enabled infinitely often and must occur. Waiting forever at 1 also enables serving continuously. |
 | Weak fairness for moving between 0 and 1 and for serving | No | It can alternate 0, 1, 0, 1 forever. Serving is enabled at 1 and disabled at 0. |
 
-TLC and the compiled Rust kernel agreed on all three answers. Each native run generated five states and found the same three distinct states. [Native model and measurements](../../baseline/design-controls.json) · [Corresponding Rust controls](../../crates/tla-temporal/tests/kernel.rs)
+TLC and the compiled Rust kernel agreed on all three answers. Each native run generated five states and found the same three distinct states. [Native model and measurements](../../baseline/design-controls.json) · [Corresponding Rust controls](../../crates/diodor-temporal/tests/kernel.rs)
 
 The same Rust test suite compared 179,712 decisions on deterministic three-state graphs with direct evaluation of each graph’s single infinite behavior. A separate check compared 4,096 decisions on branching two-state graphs with an independent enumeration of their recurring walks. These checks cover the formulas, label assignments and fairness settings recorded for those graphs. [Case counts and test names](bounded-kernel-checks.json)
 

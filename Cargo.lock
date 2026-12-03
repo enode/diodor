@@ -97,20 +97,80 @@ dependencies = [
 name = "diodor"
 version = "0.1.0"
 dependencies = [
+ "diodor-config",
+ "diodor-eval",
+ "diodor-model",
+ "diodor-order",
+ "diodor-search",
+ "diodor-syntax",
+ "diodor-temporal",
+ "diodor-values",
  "mimalloc",
  "rayon",
  "serde",
  "serde_json",
  "tempfile",
- "tla-config",
- "tla-eval",
- "tla-model",
- "tla-order",
- "tla-search",
- "tla-syntax",
- "tla-temporal",
- "tla-values",
 ]
+
+[[package]]
+name = "diodor-config"
+version = "0.1.0"
+
+[[package]]
+name = "diodor-eval"
+version = "0.1.0"
+dependencies = [
+ "diodor-syntax",
+ "diodor-values",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "diodor-model"
+version = "0.1.0"
+dependencies = [
+ "diodor-config",
+ "diodor-eval",
+ "diodor-search",
+ "diodor-syntax",
+ "diodor-temporal",
+ "diodor-values",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "diodor-order"
+version = "0.1.0"
+dependencies = [
+ "diodor-config",
+ "diodor-eval",
+ "diodor-syntax",
+ "diodor-values",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "diodor-search"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
+name = "diodor-syntax"
+version = "0.1.0"
+
+[[package]]
+name = "diodor-temporal"
+version = "0.1.0"
+
+[[package]]
+name = "diodor-values"
+version = "0.1.0"
 
 [[package]]
 name = "either"
@@ -348,66 +408,6 @@ dependencies = [
  "rustix",
  "windows-sys",
 ]
-
-[[package]]
-name = "tla-config"
-version = "0.1.0"
-
-[[package]]
-name = "tla-eval"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tla-syntax",
- "tla-values",
-]
-
-[[package]]
-name = "tla-model"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tla-config",
- "tla-eval",
- "tla-search",
- "tla-syntax",
- "tla-temporal",
- "tla-values",
-]
-
-[[package]]
-name = "tla-order"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tla-config",
- "tla-eval",
- "tla-syntax",
- "tla-values",
-]
-
-[[package]]
-name = "tla-search"
-version = "0.1.0"
-dependencies = [
- "rayon",
- "serde_json",
-]
-
-[[package]]
-name = "tla-syntax"
-version = "0.1.0"
-
-[[package]]
-name = "tla-temporal"
-version = "0.1.0"
-
-[[package]]
-name = "tla-values"
-version = "0.1.0"
 
 [[package]]
 name = "typenum"

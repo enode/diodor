@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
-use tla_eval::relation;
-use tla_search::{Generation, Transition, TransitionProvider as _};
+use diodor_eval::relation;
+use diodor_search::{Generation, Transition, TransitionProvider as _};
 
 use crate::packed::{FramePacker, FusedPackOutcome, HybridFrontierChunk, PackPtrEntry};
 
@@ -23,37 +23,37 @@ pub(super) trait FastProvider<'m, 'p>: Sync
 where
     'p: 'm,
 {
-    fn env(&self) -> &'m tla_eval::Environment<'m, 'p>;
-    fn native(&self) -> tla_values::Native<'m>;
+    fn env(&self) -> &'m diodor_eval::Environment<'m, 'p>;
+    fn native(&self) -> diodor_values::Native<'m>;
     fn invariant_plan(&self) -> &crate::invariant_plan::InvariantPlan<'m, 'p>;
     fn constraint_plan(&self) -> &crate::invariant_plan::InvariantPlan<'m, 'p>;
     fn is_reference(&self) -> bool;
     fn has_action_props(&self) -> bool;
-    fn next_owner(&self) -> tla_model::DeclarationId;
+    fn next_owner(&self) -> diodor_model::DeclarationId;
     fn resolve_action(&self, raw: relation::Action<'_>) -> Action;
     fn format_effect(
         &self,
         effect: relation::Effect<'_>,
-        owner: tla_model::DeclarationId,
+        owner: diodor_model::DeclarationId,
     ) -> String;
     fn format_site(
         &self,
-        owner: tla_model::DeclarationId,
-        span: tla_syntax::Span,
-    ) -> tla_model::Location;
+        owner: diodor_model::DeclarationId,
+        span: diodor_syntax::Span,
+    ) -> diodor_model::Location;
     fn map_next_failure(
         &self,
         failure: relation::Failure<'_>,
-    ) -> tla_search::ProviderError<Diagnostic>;
+    ) -> diodor_search::ProviderError<Diagnostic>;
 }
 
 impl<'m, 'p> FastProvider<'m, 'p> for ConfiguredProvider<'m, '_, 'p, '_, '_> {
     #[inline]
-    fn env(&self) -> &'m tla_eval::Environment<'m, 'p> {
+    fn env(&self) -> &'m diodor_eval::Environment<'m, 'p> {
         self.model.environment()
     }
     #[inline]
-    fn native(&self) -> tla_values::Native<'m> {
+    fn native(&self) -> diodor_values::Native<'m> {
         self.native
     }
     #[inline]
@@ -73,7 +73,7 @@ impl<'m, 'p> FastProvider<'m, 'p> for ConfiguredProvider<'m, '_, 'p, '_, '_> {
         self.has_action_properties()
     }
     #[inline]
-    fn next_owner(&self) -> tla_model::DeclarationId {
+    fn next_owner(&self) -> diodor_model::DeclarationId {
         self.next_owner
     }
     #[inline]
@@ -84,23 +84,23 @@ impl<'m, 'p> FastProvider<'m, 'p> for ConfiguredProvider<'m, '_, 'p, '_, '_> {
     fn format_effect(
         &self,
         effect: relation::Effect<'_>,
-        owner: tla_model::DeclarationId,
+        owner: diodor_model::DeclarationId,
     ) -> String {
         self.effect(effect, owner)
     }
     #[inline]
     fn format_site(
         &self,
-        owner: tla_model::DeclarationId,
-        span: tla_syntax::Span,
-    ) -> tla_model::Location {
+        owner: diodor_model::DeclarationId,
+        span: diodor_syntax::Span,
+    ) -> diodor_model::Location {
         self.site(owner, span)
     }
     #[inline]
     fn map_next_failure(
         &self,
         failure: relation::Failure<'_>,
-    ) -> tla_search::ProviderError<Diagnostic> {
+    ) -> diodor_search::ProviderError<Diagnostic> {
         self.next_failure(failure)
     }
 }
@@ -109,17 +109,17 @@ pub(super) enum HoistedPackedParent<'a> {
     None,
     Fp128(
         &'a FramePacker,
-        tla_search::StateId,
-        tla_search::ParentSlotHashes128<'a>,
+        diodor_search::StateId,
+        diodor_search::ParentSlotHashes128<'a>,
     ),
-    Exact(&'a FramePacker, tla_search::StateId, u64, &'a [u64]),
+    Exact(&'a FramePacker, diodor_search::StateId, u64, &'a [u64]),
 }
 
 pub(super) struct FastNextCtx<'a, P> {
     pub(super) provider: &'a P,
     pub(super) actions: &'a [Option<Action>],
     pub(super) state: &'a State,
-    pub(super) parent_slots: &'a [Option<tla_values::Value>],
+    pub(super) parent_slots: &'a [Option<diodor_values::Value>],
     pub(super) packed_row: Option<(u64, &'a [u8])>,
     pub(super) hoisted_packer: HoistedPackedParent<'a>,
     pub(super) needs_prior_action: bool,
@@ -158,7 +158,7 @@ pub(super) struct FastNextRunState {
     pub(super) parent_cache: Option<Box<ParentHashCache>>,
     pub(super) fp_hi_cache: Option<Box<ParentHashCache>>,
     pub(super) scratch: Option<State>,
-    pub(super) swap_buf: Vec<(usize, tla_values::Value)>,
+    pub(super) swap_buf: Vec<(usize, diodor_values::Value)>,
     pub(super) row_buf_u8: [u8; 64],
     pub(super) row_buf_u32: [u32; 64],
     pub(super) fair_cleared: bool,
@@ -171,7 +171,7 @@ pub(super) fn handle_direct_event<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     event: relation::DirectEvent<'_, '_>,
     run: &mut FastNextRunState,
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<()> {
     match event {
         relation::DirectEvent::GroupBegin {
@@ -213,7 +213,7 @@ pub(super) fn handle_direct_event<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
             }
             invalidate_online_if_fair(ctx.online, candidate.action.ordinal);
             let resolved = resolve_compiled_action(ctx.provider, ctx.actions, candidate.action);
-            sink.emit(tla_search::FastNextEvent::Candidate(Transition {
+            sink.emit(diodor_search::FastNextEvent::Candidate(Transition {
                 target: candidate.state.clone(),
                 action: resolved,
             }))
@@ -222,7 +222,7 @@ pub(super) fn handle_direct_event<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
             if let Some(g) = &mut run.active_group {
                 g.all_known_prior = false;
             }
-            sink.emit(tla_search::FastNextEvent::Effect(
+            sink.emit(diodor_search::FastNextEvent::Effect(
                 ctx.provider
                     .format_effect(effect, ctx.provider.next_owner()),
             ))
@@ -233,9 +233,9 @@ pub(super) fn handle_direct_event<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 #[inline]
 pub(super) fn swap_with_updates(
     buf: &mut State,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     dirty_mask: Option<u64>,
-    swap_buf: &mut Vec<(usize, tla_values::Value)>,
+    swap_buf: &mut Vec<(usize, diodor_values::Value)>,
 ) -> bool {
     let restoring = !swap_buf.is_empty();
     if !restoring {
@@ -255,12 +255,12 @@ pub(super) fn swap_with_updates(
 fn try_packed_delta_dedup<P>(
     ctx: &FastNextCtx<'_, P>,
     action: relation::Action<'_>,
-    updates: &[(usize, tla_values::Value)],
-    swap_buf: &mut Vec<(usize, tla_values::Value)>,
+    updates: &[(usize, diodor_values::Value)],
+    swap_buf: &mut Vec<(usize, diodor_values::Value)>,
     (hash, dirty_mask, dirty_hashes): (u64, u64, &[u64]),
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
-) -> tla_search::PackedDeltaOutcome {
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
+) -> diodor_search::PackedDeltaOutcome {
     let action_ordinal = ctx
         .actions
         .get(action.ordinal)
@@ -268,29 +268,26 @@ fn try_packed_delta_dedup<P>(
         .and_then(|_| u32::try_from(action.ordinal).ok());
     let outcome =
         sink.try_dedup_same_layer_packed(hash, dirty_mask, action_ordinal, &mut |op| match op {
-            tla_search::PackedDeltaOp::PackRow(packer_any, parent_id, row_buf) => {
+            diodor_search::PackedDeltaOp::PackRow(packer_any, parent_id, row_buf) => {
                 packer_any.downcast_ref::<FramePacker>().is_some_and(|p| {
                     p.try_pack_updates(parent_id, updates, dirty_hashes, row_buf, pack_ptr_cache)
                 })
             }
-            tla_search::PackedDeltaOp::PackRowU8(packer_any, parent_id, row_buf, actual_dirty) => {
-                packer_any
-                    .downcast_ref::<FramePacker>()
-                    .and_then(|p| {
-                        p.try_pack_updates_u8(
-                            parent_id,
-                            updates,
-                            dirty_hashes,
-                            row_buf,
-                            pack_ptr_cache,
-                        )
-                    })
-                    .is_some_and(|mask| {
-                        *actual_dirty = mask;
-                        true
-                    })
-            }
-            tla_search::PackedDeltaOp::Swap(buf) => {
+            diodor_search::PackedDeltaOp::PackRowU8(
+                packer_any,
+                parent_id,
+                row_buf,
+                actual_dirty,
+            ) => packer_any
+                .downcast_ref::<FramePacker>()
+                .and_then(|p| {
+                    p.try_pack_updates_u8(parent_id, updates, dirty_hashes, row_buf, pack_ptr_cache)
+                })
+                .is_some_and(|mask| {
+                    *actual_dirty = mask;
+                    true
+                }),
+            diodor_search::PackedDeltaOp::Swap(buf) => {
                 swap_with_updates(buf, updates, Some(dirty_mask), swap_buf)
             }
         });
@@ -300,11 +297,11 @@ fn try_packed_delta_dedup<P>(
 
 #[inline]
 fn compute_delta_hash(
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     dirty_hashes: &mut [u64; UPDATE_HASH_CAP],
     run: &mut FastNextRunState,
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> (u64, u64) {
     if let Some((parent_hash, cached)) = sink.parent_slot_hashes()
         && cached.len() == parent_slots.len()
@@ -320,29 +317,29 @@ fn compute_delta_hash(
 
 #[inline]
 const fn handle_packed_delta_outcome(
-    outcome: tla_search::PackedDeltaOutcome,
+    outcome: diodor_search::PackedDeltaOutcome,
     active_group: &mut Option<ActivePriorGroup>,
 ) -> Option<ControlFlow<()>> {
     match outcome {
-        tla_search::PackedDeltaOutcome::KnownPrior => {
+        diodor_search::PackedDeltaOutcome::KnownPrior => {
             if let Some(g) = active_group {
                 g.count += 1;
             }
             Some(ControlFlow::Continue(()))
         }
-        tla_search::PackedDeltaOutcome::HandledOther => {
+        diodor_search::PackedDeltaOutcome::HandledOther => {
             if let Some(g) = active_group {
                 g.all_known_prior = false;
             }
             Some(ControlFlow::Continue(()))
         }
-        tla_search::PackedDeltaOutcome::Stop => {
+        diodor_search::PackedDeltaOutcome::Stop => {
             if let Some(g) = active_group {
                 g.all_known_prior = false;
             }
             Some(ControlFlow::Break(()))
         }
-        tla_search::PackedDeltaOutcome::NotHandled => None,
+        diodor_search::PackedDeltaOutcome::NotHandled => None,
     }
 }
 
@@ -361,10 +358,10 @@ enum FusedPackedResult {
 #[inline]
 fn pack_fused_delta_row<P>(
     ctx: &FastNextCtx<'_, P>,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     run: &mut FastNextRunState,
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> (bool, FusedPackOutcome) {
     let (packer, parent_id, parent_hash, slot_hashes) =
         if let HoistedPackedParent::Exact(packer, parent_id, parent_hash, slot_hashes) =
@@ -412,11 +409,11 @@ fn pack_fused_delta_row<P>(
 #[inline]
 fn try_fused_packed_delta<P>(
     ctx: &FastNextCtx<'_, P>,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     action: relation::Action<'_>,
     run: &mut FastNextRunState,
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> FusedPackedResult {
     let (is_u8, outcome) = pack_fused_delta_row(ctx, updates, run, pack_ptr_cache, sink);
     let (hash, changed_mask, row_len) = match outcome {
@@ -434,7 +431,9 @@ fn try_fused_packed_delta<P>(
         if let Some(g) = &mut run.active_group {
             g.count += 1;
         }
-        return FusedPackedResult::Handled(sink.emit(tla_search::FastNextEvent::KnownPriorCount));
+        return FusedPackedResult::Handled(
+            sink.emit(diodor_search::FastNextEvent::KnownPriorCount),
+        );
     }
     let action_ordinal = ctx
         .actions
@@ -472,8 +471,8 @@ fn try_fused_packed_delta<P>(
 
 pub(super) fn prove_delta_invariants_cached<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     provider: &P,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     updated_mask: u64,
 ) -> bool {
     let plan = provider.invariant_plan();
@@ -530,8 +529,8 @@ pub(super) fn prove_delta_invariants_cached<'m, 'p: 'm, P: FastProvider<'m, 'p>>
 
 pub(super) fn prove_delta_invariants<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     provider: &P,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     updated_mask: u64,
 ) -> bool {
     let plan = provider.invariant_plan();
@@ -581,10 +580,10 @@ pub(super) fn prove_delta_invariants<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 
 fn try_emit_delta_constraint_candidate<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     ctx: &FastNextCtx<'_, P>,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     action: relation::Action<'_>,
     active_group: &mut Option<ActivePriorGroup>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     if ctx.constraint_read_mask == 0 {
         return None;
@@ -614,17 +613,19 @@ fn try_emit_delta_constraint_candidate<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
         && prove_delta_invariants(ctx.provider, ctx.parent_slots, updates, updated_mask)
     {
         let event = if sink.is_fingerprint_mode() {
-            tla_search::FastNextEvent::ConstraintRejected
+            diodor_search::FastNextEvent::ConstraintRejected
         } else {
-            tla_search::FastNextEvent::KnownPriorCount
+            diodor_search::FastNextEvent::KnownPriorCount
         };
         return Some(sink.emit(event));
     }
     let target = ctx.state.clone_with_updates_masked(updates, updated_mask);
-    Some(sink.emit(tla_search::FastNextEvent::Candidate(Transition {
-        target,
-        action: resolve_compiled_action(ctx.provider, ctx.actions, action),
-    })))
+    Some(
+        sink.emit(diodor_search::FastNextEvent::Candidate(Transition {
+            target,
+            action: resolve_compiled_action(ctx.provider, ctx.actions, action),
+        })),
+    )
 }
 
 #[inline]
@@ -632,12 +633,12 @@ fn slot_old_fp128(
     slot: usize,
     slot_lo: &[u64],
     slot_hi: &[u64],
-    parent_slots: &[Option<tla_values::Value>],
+    parent_slots: &[Option<diodor_values::Value>],
 ) -> (u64, u64) {
     if let (Some(&clo), Some(&chi)) = (slot_lo.get(slot), slot_hi.get(slot)) {
         (clo, chi)
     } else if let Some(old_val) = parent_slots[slot].as_ref() {
-        let old_raw = tla_values::fast_hash_value(old_val);
+        let old_raw = diodor_values::fast_hash_value(old_val);
         (
             mix_slot_hash(slot, old_raw),
             mix_slot_hash_hi(slot, mix_raw_hash_hi(old_raw)),
@@ -651,9 +652,9 @@ fn slot_old_fp128(
 fn apply_fp128_slot_update(
     (lo, hi): &mut (u64, u64),
     (slot_lo, slot_hi): (&[u64], &[u64]),
-    parent_slots: &[Option<tla_values::Value>],
+    parent_slots: &[Option<diodor_values::Value>],
     slot: usize,
-    new_val: &tla_values::Value,
+    new_val: &diodor_values::Value,
 ) -> Option<u64> {
     if let Some(prev) = parent_slots[slot].as_ref()
         && (if new_val.is_arc_backed() {
@@ -664,7 +665,7 @@ fn apply_fp128_slot_update(
     {
         return None;
     }
-    let raw = tla_values::fast_hash_value(new_val);
+    let raw = diodor_values::fast_hash_value(new_val);
     let (old_lo, old_hi) = slot_old_fp128(slot, slot_lo, slot_hi, parent_slots);
     let new_lo = mix_slot_hash(slot, raw);
     let new_hi = mix_slot_hash_hi(slot, mix_raw_hash_hi(raw));
@@ -679,8 +680,8 @@ fn apply_fp128_slot_update(
 #[inline]
 fn delta_fp128_from_slices(
     (parent_lo, slot_lo, parent_hi, slot_hi): (u64, &[u64], u64, &[u64]),
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
 ) -> (u64, u64, u64, (usize, u64)) {
     let small_frame = parent_slots.len() < 64;
     let mut acc = (parent_lo, parent_hi);
@@ -713,7 +714,7 @@ fn delta_fp128_from_slices(
     (acc.0, acc.1, dirty_mask, last)
 }
 
-fn ensure_fp128_caches(parent_slots: &[Option<tla_values::Value>], run: &mut FastNextRunState) {
+fn ensure_fp128_caches(parent_slots: &[Option<diodor_values::Value>], run: &mut FastNextRunState) {
     if run.parent_cache.is_some() && run.fp_hi_cache.is_some() {
         return;
     }
@@ -724,7 +725,7 @@ fn ensure_fp128_caches(parent_slots: &[Option<tla_values::Value>], run: &mut Fas
     let cached_len = parent_slots.len().min(INLINE_SLOT_HASH_CAP);
     for (slot, val) in parent_slots.iter().enumerate() {
         if let Some(v) = val {
-            let raw = tla_values::fast_hash_value(v);
+            let raw = diodor_values::fast_hash_value(v);
             let mlo = mix_slot_hash(slot, raw);
             let mhi = mix_slot_hash_hi(slot, mix_raw_hash_hi(raw));
             if slot < INLINE_SLOT_HASH_CAP {
@@ -751,11 +752,11 @@ fn prepare_hybrid_fp128_with_packer<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     provider: &P,
     (packer, parent_id, parent_view): (
         &FramePacker,
-        tla_search::StateId,
+        diodor_search::StateId,
         Option<crate::packed::FrontierParentRow<'_>>,
     ),
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     last_raw: (usize, u64),
     (row_buf_u8, row_buf_u32, pack_ptr_cache): (
         &mut [u8; 64],
@@ -810,14 +811,14 @@ fn prepare_hybrid_fp128_with_packer<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 
 pub(super) fn prepare_hybrid_fp128_admission<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     provider: &P,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     (row_buf_u8, row_buf_u32, pack_ptr_cache): (
         &mut [u8; 64],
         &mut [u32; 64],
         &mut Vec<Option<PackPtrEntry>>,
     ),
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<(u64, usize, bool, bool)> {
     let (packer_any, parent_id, _) = sink.packed_parent_hashes128()?;
     let packer = packer_any.downcast_ref::<FramePacker>()?;
@@ -835,15 +836,15 @@ pub(super) fn prepare_hybrid_fp128_admission<'m, 'p: 'm, P: FastProvider<'m, 'p>
 fn commit_hybrid_fp128_with_packer(
     hoisted: Option<(
         &FramePacker,
-        tla_search::StateId,
+        diodor_search::StateId,
         Option<crate::packed::FrontierParentRow<'_>>,
     )>,
     (changed_mask, row_len, is_u16, has_raw): (u64, usize, bool, bool),
     (row_buf_u8, row_buf_u32): (&[u8; 64], &[u32; 64]),
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
-    hash_for: impl FnMut(usize, &tla_values::Value) -> u64 + Copy,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
+    hash_for: impl FnMut(usize, &diodor_values::Value) -> u64 + Copy,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<()> {
     if is_u16 {
         let row_slice = &row_buf_u32[..row_len];
@@ -902,21 +903,21 @@ fn commit_hybrid_fp128_with_packer(
 pub(super) fn commit_hybrid_fp128_admission(
     meta: (u64, usize, bool, bool),
     row_bufs: (&[u8; 64], &[u32; 64]),
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
-    hash_for: impl FnMut(usize, &tla_values::Value) -> u64 + Copy,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
+    hash_for: impl FnMut(usize, &diodor_values::Value) -> u64 + Copy,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<()> {
     commit_hybrid_fp128_with_packer(None, meta, row_bufs, parent_slots, updates, hash_for, sink)
 }
 
 fn try_admit_fp128_hybrid<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     ctx: &FastNextCtx<'_, P>,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     last_raw: (usize, u64),
     run: &mut FastNextRunState,
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     let hoisted = match ctx.hoisted_packer {
         HoistedPackedParent::Fp128(p, pid, _) => Some((p, pid, p.frontier_parent_row(pid))),
@@ -940,11 +941,11 @@ fn try_admit_fp128_hybrid<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
             sink,
         )?
     };
-    let hash_for = move |slot: usize, val: &tla_values::Value| {
+    let hash_for = move |slot: usize, val: &diodor_values::Value| {
         if slot == last_raw.0 {
             last_raw.1
         } else {
-            tla_values::fast_hash_value(val)
+            diodor_values::fast_hash_value(val)
         }
     };
     Some(commit_hybrid_fp128_with_packer(
@@ -959,11 +960,11 @@ fn try_admit_fp128_hybrid<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 }
 
 pub(super) fn try_admit_fp128_sparse(
-    hoisted: Option<(&FramePacker, tla_search::StateId)>,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    hoisted: Option<(&FramePacker, diodor_search::StateId)>,
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     last_raw: (usize, u64),
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     let eligible = if let Some((p, pid)) = hoisted {
         p.is_u8_or_hybrid() && u32::try_from(pid.index()).is_ok()
@@ -993,11 +994,11 @@ pub(super) fn try_admit_fp128_sparse(
 
 fn admit_fp128_unseen_delta<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     ctx: &FastNextCtx<'_, P>,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     (dirty_mask, last_raw): (u64, (usize, u64)),
     run: &mut FastNextRunState,
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<()> {
     if let Some(g) = &mut run.active_group {
         g.all_known_prior = false;
@@ -1006,7 +1007,7 @@ fn admit_fp128_unseen_delta<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
         return flow;
     }
     let inv_proved = !ctx.provider.is_reference()
-        && tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::Check
+        && diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::Check
         && prove_delta_invariants_cached(ctx.provider, ctx.parent_slots, updates, dirty_mask);
     if inv_proved {
         let hoisted = match ctx.hoisted_packer {
@@ -1025,11 +1026,11 @@ fn admit_fp128_unseen_delta<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 
 fn try_fp128_delta<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     ctx: &FastNextCtx<'_, P>,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     _action: relation::Action<'_>,
     run: &mut FastNextRunState,
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     if !sink.is_fingerprint_mode() || ctx.provider.has_action_props() {
         return None;
@@ -1062,7 +1063,7 @@ fn try_fp128_delta<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
         if let Some(g) = &mut run.active_group {
             g.count += 1;
         }
-        return Some(sink.emit(tla_search::FastNextEvent::KnownPriorCount));
+        return Some(sink.emit(diodor_search::FastNextEvent::KnownPriorCount));
     }
     let fp = (u128::from(hi) << 64) | u128::from(lo);
     if sink.probe_fp128_or_count(fp)? {
@@ -1083,11 +1084,11 @@ fn try_fp128_delta<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 
 pub(super) fn handle_delta_event<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     ctx: &FastNextCtx<'_, P>,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     action: relation::Action<'_>,
     run: &mut FastNextRunState,
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<()> {
     if let Some(flow) =
         try_emit_delta_constraint_candidate(ctx, updates, action, &mut run.active_group, sink)
@@ -1123,7 +1124,7 @@ pub(super) fn handle_delta_event<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
         g.all_known_prior = false;
     }
     let target = ctx.state.clone_with_updates_masked(updates, dirty_mask);
-    sink.emit(tla_search::FastNextEvent::UnseenDirect {
+    sink.emit(diodor_search::FastNextEvent::UnseenDirect {
         edge: Transition {
             target,
             action: resolve_compiled_action(ctx.provider, ctx.actions, action),
@@ -1134,11 +1135,11 @@ pub(super) fn handle_delta_event<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 
 fn resolve_delta_hash_and_packed<P>(
     ctx: &FastNextCtx<'_, P>,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     action: relation::Action<'_>,
     run: &mut FastNextRunState,
     pack_ptr_cache: &mut Vec<Option<PackPtrEntry>>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<ControlFlow<()>, (u64, u64)> {
     if ctx.needs_prior_action {
         let mut dirty_hashes = [0_u64; UPDATE_HASH_CAP];
@@ -1179,32 +1180,32 @@ fn resolve_delta_hash_and_packed<P>(
 fn emit_known_prior_delta<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     ctx: &FastNextCtx<'_, P>,
     action: relation::Action<'_>,
-    id: tla_search::StateId,
+    id: diodor_search::StateId,
     active_group: &mut Option<ActivePriorGroup>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<()> {
     if let Some(g) = active_group {
         g.count += 1;
     }
     sink.emit(if ctx.needs_prior_action {
-        tla_search::FastNextEvent::KnownPrior {
+        diodor_search::FastNextEvent::KnownPrior {
             id,
             action: resolve_compiled_action(ctx.provider, ctx.actions, action),
         }
     } else {
-        tla_search::FastNextEvent::KnownPriorCount
+        diodor_search::FastNextEvent::KnownPriorCount
     })
 }
 
 fn probe_delta_prior(
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
     (hash, dirty_mask): (u64, u64),
     parent: &State,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     scratch: &mut Option<State>,
-    swap_buf: &mut Vec<(usize, tla_values::Value)>,
-) -> Option<tla_search::StateId> {
+    swap_buf: &mut Vec<(usize, diodor_values::Value)>,
+) -> Option<diodor_search::StateId> {
     if let Some(hit) = sink.probe_prior_dense(hash, &mut |canonical| {
         slots_equal_delta(parent_slots, updates, canonical)
     }) {
@@ -1235,8 +1236,8 @@ fn probe_delta_prior(
 
 #[inline]
 fn slots_equal_delta(
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     canonical: &State,
 ) -> bool {
     let Some(canon_slots) = canonical.compact_slots() else {
@@ -1253,7 +1254,7 @@ fn slots_equal_delta(
         let Some(c_val) = canon_slots.get(slot).and_then(Option::as_ref) else {
             return false;
         };
-        if !tla_values::equal_value(new_val, c_val) {
+        if !diodor_values::equal_value(new_val, c_val) {
             return false;
         }
     }
@@ -1264,7 +1265,7 @@ fn slots_equal_delta(
             continue;
         }
         match (p_val, c_val) {
-            (Some(a), Some(b)) if tla_values::equal_value(a, b) => {}
+            (Some(a), Some(b)) if diodor_values::equal_value(a, b) => {}
             (None, None) => {}
             _ => return false,
         }
@@ -1285,13 +1286,13 @@ pub(super) fn can_fast_next(
 #[inline]
 pub(super) fn online_p_holds(
     online: Option<&OnlineEdgelessState>,
-    parent_slots: &[Option<tla_values::Value>],
+    parent_slots: &[Option<diodor_values::Value>],
 ) -> Option<bool> {
     let o = online?;
     parent_slots
         .get(o.p_slot)
         .and_then(Option::as_ref)
-        .and_then(tla_values::Value::as_bool)
+        .and_then(diodor_values::Value::as_bool)
 }
 
 #[inline]
@@ -1299,7 +1300,7 @@ pub(super) fn check_online_delta(
     online: Option<&OnlineEdgelessState>,
     p_holds: Option<bool>,
     ordinal: usize,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
     fair_cleared: &mut bool,
     active_group: &mut Option<ActivePriorGroup>,
 ) {
@@ -1377,15 +1378,15 @@ pub(super) fn finish_online_parent<E>(
 pub(super) fn next_fast_fallback(
     provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
     state: &State,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Result<()> {
     if let Some(o) = provider.online_edgeless.get() {
         o.still_valid
             .store(false, std::sync::atomic::Ordering::Relaxed);
     }
     provider.next(state, &mut |event| match event {
-        Generation::Candidate(edge) => sink.emit(tla_search::FastNextEvent::Candidate(edge)),
-        Generation::Effect(effect) => sink.emit(tla_search::FastNextEvent::Effect(effect)),
+        Generation::Candidate(edge) => sink.emit(diodor_search::FastNextEvent::Candidate(edge)),
+        Generation::Effect(effect) => sink.emit(diodor_search::FastNextEvent::Effect(effect)),
     })
 }
 

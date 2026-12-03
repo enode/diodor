@@ -1,6 +1,6 @@
 use super::*;
 use crate::temporal::{self, ConcreteGraph};
-use tla_temporal::EdgeKind::{Step, Stutter};
+use diodor_temporal::EdgeKind::{Step, Stutter};
 
 const TWO_STATES: &str = r"---- MODULE TwoStates ----
 EXTENDS Naturals
@@ -263,7 +263,7 @@ fn validates_tags_concrete_endpoints_and_existing_limits() {
         }
         for (kinds, edge) in [([Stutter, Stutter], 0), ([Step, Stutter], 1)] {
             assert!(
-                matches!(typed(model, &path, &kinds, 0), Err(Error::TemporalKernel(tla_temporal::Error::InvalidStutter(id))) if id == EdgeId(edge))
+                matches!(typed(model, &path, &kinds, 0), Err(Error::TemporalKernel(diodor_temporal::Error::InvalidStutter(id))) if id == EdgeId(edge))
             );
         }
         assert!(matches!(
@@ -302,9 +302,9 @@ fn validates_tags_concrete_endpoints_and_existing_limits() {
         limits.temporal.max_witness_edges = 2;
         assert!(matches!(
             check(limits),
-            Err(Error::TemporalKernel(tla_temporal::Error::LimitExceeded(
-                tla_temporal::Resource::WitnessEdges
-            )))
+            Err(Error::TemporalKernel(
+                diodor_temporal::Error::LimitExceeded(diodor_temporal::Resource::WitnessEdges)
+            ))
         ));
     });
     with_model(COUNTER, "INIT Init NEXT Next VIEW View", |model| {

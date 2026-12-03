@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tla_values::{Kind, ModelType, Native, Value};
+use diodor_values::{Kind, ModelType, Native, Value};
 
 pub(super) const SAFE_INT_LIMIT: i32 = 1_000_000;
 pub(super) const MAX_DOMAIN_ELEMS: usize = 256;

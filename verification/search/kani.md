@@ -2,7 +2,7 @@
 
 The harness checks the production decision that supplies a newly discovered node's parent ID and one-based depth. One initial state and four independent edges (`0→1`, `0→2`, `1→2`, `1→0`) give 16 three-state graphs with state 2 as the goal. The independent calculation lists the only simple paths to the goal. It expects depth 2 for the direct edge, depth 3 for the two-edge path, and no predecessor for an unreachable goal. The two-edge path cannot replace the direct predecessor when both edges to the goal are committed, and a return to Init supplies no predecessor.
 
-Serial and parallel parent expansion both call `next_event`, which routes candidates to `successor`. After `visit` classifies a candidate, `successor` uses `first_predecessor` to decide whether to append a node and what parent ID and depth to store. The harness supplies the ordered callbacks and their first-visit decisions. Its theorem ends at the metadata decision, before node storage and witness reconstruction. The existing TLA+ checks independently cover scheduler order and minimal witnesses on the fixed coordinator fixture. [Production call site](../../crates/tla-search/src/bfs.rs#L485) · [Harness](../../crates/tla-search/src/bfs/kani_proofs.rs) · [Coordinator verification](README.md)
+Serial and parallel parent expansion both call `next_event`, which routes candidates to `successor`. After `visit` classifies a candidate, `successor` uses `first_predecessor` to decide whether to append a node and what parent ID and depth to store. The harness supplies the ordered callbacks and their first-visit decisions. Its theorem ends at the metadata decision, before node storage and witness reconstruction. The existing TLA+ checks independently cover scheduler order and minimal witnesses on the fixed coordinator fixture. [Production call site](../../crates/diodor-search/src/bfs.rs#L485) · [Harness](../../crates/diodor-search/src/bfs/kani_proofs.rs) · [Coordinator verification](README.md)
 
 ## Reproduce
 
@@ -11,7 +11,7 @@ The runs used Kani 0.68.0, CBMC 6.11.0, CaDiCaL 3.0.0, and Kani's `nightly-2026-
 ```sh
 export CARGO_TARGET_DIR="$(mktemp -d /dev/shm/diodor-kani.XXXXXXXX)"
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true
-timeout --kill-after=5s 240s /usr/bin/time -p cargo kani -p tla-search --lib \
+timeout --kill-after=5s 240s /usr/bin/time -p cargo kani -p diodor-search --lib \
   --exact --harness bfs::kani_proofs::first_predecessor_matches_bounded_paths \
   --solver cadical -Z valid-value-checks --output-format regular \
   -Z concrete-playback --concrete-playback print

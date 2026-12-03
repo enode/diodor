@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
-use tla_search::{Generation, Transition};
-use tla_syntax::Position;
-use tla_syntax::module::parse_module;
+use diodor_search::{Generation, Transition};
+use diodor_syntax::Position;
+use diodor_syntax::module::parse_module;
 
 use super::*;
 
@@ -60,13 +60,13 @@ fn action_property_short_circuits_pure_stutter_and_detects_violation() {
         return;
     };
     let modules = [module];
-    let Ok(program) = tla_model::Program::check("ActionPropFastPath", &modules) else {
+    let Ok(program) = diodor_model::Program::check("ActionPropFastPath", &modules) else {
         return;
     };
     let Ok(executable) = program.lower() else {
         return;
     };
-    let Ok(cfg) = tla_config::parse("INIT Init NEXT Next PROPERTY PureFalse") else {
+    let Ok(cfg) = diodor_config::parse("INIT Init NEXT Next PROPERTY PureFalse") else {
         return;
     };
     let Ok(model) = executable.bind(&cfg) else {
@@ -77,7 +77,7 @@ fn action_property_short_circuits_pure_stutter_and_detects_violation() {
     let Some(s0) = first_init_state(&provider) else {
         return;
     };
-    let s1 = s0.clone_with_updates(&[(0, tla_values::Value::int(1))]);
+    let s1 = s0.clone_with_updates(&[(0, diodor_values::Value::int(1))]);
     let mut effects = Vec::new();
     let stutter = Transition {
         target: s0.clone(),
@@ -104,13 +104,13 @@ fn action_property_preserves_impure_errors_and_effects_on_stutter() {
         return;
     };
     let modules = [module];
-    let Ok(program) = tla_model::Program::check("ActionPropFastPath", &modules) else {
+    let Ok(program) = diodor_model::Program::check("ActionPropFastPath", &modules) else {
         return;
     };
     let Ok(executable) = program.lower() else {
         return;
     };
-    let Ok(cfg_div) = tla_config::parse("INIT Init NEXT Next PROPERTY DivZeroAction") else {
+    let Ok(cfg_div) = diodor_config::parse("INIT Init NEXT Next PROPERTY DivZeroAction") else {
         return;
     };
     let Ok(model_div) = executable.bind(&cfg_div) else {
@@ -131,7 +131,7 @@ fn action_property_preserves_impure_errors_and_effects_on_stutter() {
         Err(ProviderError::Evaluation(_))
     ));
 
-    let Ok(cfg_print) = tla_config::parse("INIT Init NEXT Next PROPERTY PrintAction") else {
+    let Ok(cfg_print) = diodor_config::parse("INIT Init NEXT Next PROPERTY PrintAction") else {
         return;
     };
     let Ok(model_print) = executable.bind(&cfg_print) else {
@@ -167,13 +167,13 @@ Consistency == [][decision = \"none\"]_<<decision>>
         return;
     };
     let modules = [module];
-    let Ok(program) = tla_model::Program::check("FastBoxAction", &modules) else {
+    let Ok(program) = diodor_model::Program::check("FastBoxAction", &modules) else {
         return;
     };
     let Ok(executable) = program.lower() else {
         return;
     };
-    let Ok(cfg) = tla_config::parse("INIT Init NEXT Next PROPERTY Consistency") else {
+    let Ok(cfg) = diodor_config::parse("INIT Init NEXT Next PROPERTY Consistency") else {
         return;
     };
     let Ok(model) = executable.bind(&cfg) else {
@@ -185,8 +185,8 @@ Consistency == [][decision = \"none\"]_<<decision>>
     let Some(s_none) = first_init_state(&provider) else {
         return;
     };
-    let s_v1 = s_none.clone_with_updates(&[(0, tla_values::Value::string("v1"))]);
-    let s_v2 = s_none.clone_with_updates(&[(0, tla_values::Value::string("v2"))]);
+    let s_v1 = s_none.clone_with_updates(&[(0, diodor_values::Value::string("v1"))]);
+    let s_v2 = s_none.clone_with_updates(&[(0, diodor_values::Value::string("v2"))]);
     let mut effects = Vec::new();
     let t_ok = Transition {
         target: s_v1.clone(),
@@ -221,14 +221,14 @@ fn action_property_per_parent_cache_skips_dup_and_preserves_violations_and_effec
         return;
     };
     let modules = [module];
-    let Ok(program) = tla_model::Program::check("ActionPropFastPath", &modules) else {
+    let Ok(program) = diodor_model::Program::check("ActionPropFastPath", &modules) else {
         return;
     };
     let Ok(executable) = program.lower() else {
         return;
     };
     // 1. Effectful action property must NOT be cached: duplicate edge must still emit effect.
-    let Ok(cfg_print) = tla_config::parse("INIT Init NEXT Next PROPERTY PrintAction") else {
+    let Ok(cfg_print) = diodor_config::parse("INIT Init NEXT Next PROPERTY PrintAction") else {
         return;
     };
     let Ok(model_print) = executable.bind(&cfg_print) else {
@@ -239,11 +239,11 @@ fn action_property_per_parent_cache_skips_dup_and_preserves_violations_and_effec
         return;
     };
     let step1 = Transition {
-        target: s0.clone_with_updates(&[(0, tla_values::Value::int(0))]),
+        target: s0.clone_with_updates(&[(0, diodor_values::Value::int(0))]),
         action: dummy_action(),
     };
     let step2 = Transition {
-        target: s0.clone_with_updates(&[(0, tla_values::Value::int(0))]),
+        target: s0.clone_with_updates(&[(0, diodor_values::Value::int(0))]),
         action: dummy_action(),
     };
     let mut effects = Vec::new();
@@ -258,7 +258,7 @@ fn action_property_per_parent_cache_skips_dup_and_preserves_violations_and_effec
     assert_eq!(effects.len(), 2);
 
     // 2. Violation must NEVER be cached as Ok(None): repeated edge must report violation again.
-    let Ok(cfg_false) = tla_config::parse("INIT Init NEXT Next PROPERTY PureFalse") else {
+    let Ok(cfg_false) = diodor_config::parse("INIT Init NEXT Next PROPERTY PureFalse") else {
         return;
     };
     let Ok(model_false) = executable.bind(&cfg_false) else {
@@ -269,11 +269,11 @@ fn action_property_per_parent_cache_skips_dup_and_preserves_violations_and_effec
         return;
     };
     let f1 = Transition {
-        target: f0.clone_with_updates(&[(0, tla_values::Value::int(1))]),
+        target: f0.clone_with_updates(&[(0, diodor_values::Value::int(1))]),
         action: dummy_action(),
     };
     let f2 = Transition {
-        target: f0.clone_with_updates(&[(0, tla_values::Value::int(1))]),
+        target: f0.clone_with_updates(&[(0, diodor_values::Value::int(1))]),
         action: dummy_action(),
     };
     assert!(matches!(
@@ -301,13 +301,13 @@ fn guarded_grow_only_consequent_catches_preexisting_violation_when_guard_becomes
         return;
     };
     let modules = [module];
-    let Ok(program) = tla_model::Program::check("GuardedGrowInv", &modules) else {
+    let Ok(program) = diodor_model::Program::check("GuardedGrowInv", &modules) else {
         return;
     };
     let Ok(executable) = program.lower() else {
         return;
     };
-    let Ok(cfg) = tla_config::parse("INIT Init NEXT Next INVARIANT Inv") else {
+    let Ok(cfg) = diodor_config::parse("INIT Init NEXT Next INVARIANT Inv") else {
         return;
     };
     let Ok(model) = executable.bind(&cfg) else {
@@ -323,11 +323,11 @@ fn guarded_grow_only_consequent_catches_preexisting_violation_when_guard_becomes
         .and_then(|slots| slots.get(1))
         .and_then(Option::as_ref)
         .cloned()
-        .unwrap_or_else(|| tla_values::Value::set([tla_values::Value::int(99)]));
+        .unwrap_or_else(|| diodor_values::Value::set([diodor_values::Value::int(99)]));
     let child_s = parent_s
-        .set_insert(tla_values::Value::int(1))
+        .set_insert(diodor_values::Value::int(1))
         .unwrap_or(parent_s);
-    let child = parent.clone_with_updates(&[(0, tla_values::Value::bool(true)), (1, child_s)]);
+    let child = parent.clone_with_updates(&[(0, diodor_values::Value::bool(true)), (1, child_s)]);
     assert!(matches!(
         provider.invariant_from_parent(&parent, &child, &mut |_| {}),
         Ok(Some(name)) if name == "Inv"
@@ -354,10 +354,10 @@ PropEffectPrefix == [][(PrintT(\"hit\") /\\ UNCHANGED other) => FALSE]_vars
 fn antecedent_prefilter_short_circuits_and_preserves_nontotal_prefix_errors_and_effects() {
     let module = parse_module(ANTECEDENT_PREFILTER_SPEC).expect("parse");
     let modules = [module];
-    let program = tla_model::Program::check("AntecedentPrefilterTest", &modules).expect("check");
+    let program = diodor_model::Program::check("AntecedentPrefilterTest", &modules).expect("check");
     let executable = program.lower().expect("lower");
     let parse_cfg = |prop: &str| {
-        tla_config::parse(&format!("INIT Init\nNEXT Next\nPROPERTY {prop}\n")).expect("config")
+        diodor_config::parse(&format!("INIT Init\nNEXT Next\nPROPERTY {prop}\n")).expect("config")
     };
 
     let cfg_ok = parse_cfg("PropShortCircuit");
@@ -370,9 +370,9 @@ fn antecedent_prefilter_short_circuits_and_preserves_nontotal_prefix_errors_and_
     );
     let s0 = first_init_state(&provider_ok).expect("init");
     let s1 = s0.clone_with_updates(&[
-        (0, tla_values::Value::int(1)),
-        (1, tla_values::Value::bool(true)),
-        (2, tla_values::Value::int(1)),
+        (0, diodor_values::Value::int(1)),
+        (1, diodor_values::Value::bool(true)),
+        (2, diodor_values::Value::int(1)),
     ]);
     let step = Transition {
         target: s1,
@@ -384,8 +384,8 @@ fn antecedent_prefilter_short_circuits_and_preserves_nontotal_prefix_errors_and_
         Ok(None)
     ));
     // When antecedent actually holds, violation is still detected!
-    let s_dirty = s0.clone_with_updates(&[(1, tla_values::Value::bool(true))]);
-    let s_match = s_dirty.clone_with_updates(&[(0, tla_values::Value::int(1))]);
+    let s_dirty = s0.clone_with_updates(&[(1, diodor_values::Value::bool(true))]);
+    let s_match = s_dirty.clone_with_updates(&[(0, diodor_values::Value::int(1))]);
     let matching = Transition {
         target: s_match,
         action: dummy_action(),
@@ -439,12 +439,13 @@ Sym == Permutations(S)
 ";
     let module = parse_module(spec).expect("parse");
     let modules = [module];
-    let program = tla_model::Program::check("SymOverlayTest", &modules).expect("check");
+    let program = diodor_model::Program::check("SymOverlayTest", &modules).expect("check");
     let executable = program.lower().expect("lower");
-    let cfg = tla_config::parse("INIT Init\nNEXT Next\nCONSTANT S = {s1, s2, s3}\nSYMMETRY Sym\n")
-        .expect("cfg");
+    let cfg =
+        diodor_config::parse("INIT Init\nNEXT Next\nCONSTANT S = {s1, s2, s3}\nSYMMETRY Sym\n")
+            .expect("cfg");
     let model = executable.bind(&cfg).expect("bind");
-    let order = tla_order::FreshOrder::compute(&cfg, "SymOverlayTest", |name| {
+    let order = diodor_order::FreshOrder::compute(&cfg, "SymOverlayTest", |name| {
         (name == "SymOverlayTest").then_some(spec)
     })
     .expect("order");
@@ -461,8 +462,8 @@ Sym == Permutations(S)
 
     let s0 = first_init_state(&provider).expect("init");
     let s1 = s0.clone_with_updates(&[
-        (0, tla_values::Value::model("s3")),
-        (1, tla_values::Value::model("s2")),
+        (0, diodor_values::Value::model("s3")),
+        (1, diodor_values::Value::model("s2")),
     ]);
     let key = provider.visited_key(&s1, &mut |_| {}).expect("key");
     let ExactKey::Frame {
@@ -473,7 +474,7 @@ Sym == Permutations(S)
         panic!("expected ExactKey::Frame");
     };
     let slots = s1.compact_slots().unwrap();
-    let ordered: Vec<&tla_values::Value> = env_slots
+    let ordered: Vec<&diodor_values::Value> = env_slots
         .iter()
         .map(|&es| slots[es].as_ref().unwrap())
         .collect();
@@ -521,13 +522,13 @@ PropB == [][x' = x => Abstract' = Abstract]_<<x, y, z>>
         return;
     };
     let modules = [module];
-    let Ok(program) = tla_model::Program::check("MidIfMemberAndUnchanged", &modules) else {
+    let Ok(program) = diodor_model::Program::check("MidIfMemberAndUnchanged", &modules) else {
         return;
     };
     let Ok(executable) = program.lower() else {
         return;
     };
-    let Ok(cfg) = tla_config::parse("INIT Init NEXT Next PROPERTY PropA PROPERTY PropB") else {
+    let Ok(cfg) = diodor_config::parse("INIT Init NEXT Next PROPERTY PropA PROPERTY PropB") else {
         return;
     };
     let Ok(model) = executable.bind(&cfg) else {

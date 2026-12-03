@@ -1,8 +1,12 @@
 use std::collections::HashSet;
 
-use tla_eval::{Context, Evaluator};
-use tla_model::{DeclarationId, DeclarationKind, Model, Predicate, ReductionError, StateReduction};
-use tla_syntax::{Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind, Span};
+use diodor_eval::{Context, Evaluator};
+use diodor_model::{
+    DeclarationId, DeclarationKind, Model, Predicate, ReductionError, StateReduction,
+};
+use diodor_syntax::{
+    Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind, Span,
+};
 
 use super::caches::hash_compact_slots;
 use super::reduced::{
@@ -53,7 +57,7 @@ impl<'m, 'c, 'p> ConfiguredProvider<'m, 'c, 'p, '_, '_> {
         &self,
         reduction: &StateReduction<'m, 'c, 'p>,
         state: &State,
-        compact: Option<&[Option<tla_values::Value>]>,
+        compact: Option<&[Option<diodor_values::Value>]>,
         emit: &mut Emit<'_>,
     ) -> Result<ExactKey> {
         if self.model.view.is_some() {
@@ -92,7 +96,7 @@ impl<'m, 'c, 'p> ConfiguredProvider<'m, 'c, 'p, '_, '_> {
         reduction: &StateReduction<'m, 'c, 'p>,
         env_slots: &[usize],
         state: &State,
-        slots: &[Option<tla_values::Value>],
+        slots: &[Option<diodor_values::Value>],
     ) -> Result<ExactKey> {
         let representative = if !env_slots.is_empty() && env_slots.len() <= 64 {
             let first = slots
@@ -148,7 +152,7 @@ impl<'m, 'c, 'p> ConfiguredProvider<'m, 'c, 'p, '_, '_> {
         plan: &ViewPlan<'m, 'p>,
         env_slots: &[usize],
         state: &State,
-        slots: &[Option<tla_values::Value>],
+        slots: &[Option<diodor_values::Value>],
         emit: &mut Emit<'_>,
     ) -> Result<ExactKey> {
         let mut ordered = Vec::with_capacity(env_slots.len());
@@ -182,7 +186,7 @@ impl<'m, 'c, 'p> ConfiguredProvider<'m, 'c, 'p, '_, '_> {
                 emit,
             )?);
         }
-        if let Ok(tuple) = tla_values::Value::tuple(out) {
+        if let Ok(tuple) = diodor_values::Value::tuple(out) {
             return Ok(ExactKey::from_view(tuple));
         }
         let mut fallback_eval = Evaluator::new(self.native);
@@ -201,12 +205,12 @@ impl<'m, 'c, 'p> ConfiguredProvider<'m, 'c, 'p, '_, '_> {
         view_span: Span,
         ctx: (
             &State,
-            &[Option<tla_values::Value>],
+            &[Option<diodor_values::Value>],
             &mut Option<State>,
             &mut Option<Evaluator<'m>>,
         ),
         emit: &mut Emit<'_>,
-    ) -> Result<tla_values::Value> {
+    ) -> Result<diodor_values::Value> {
         match elem {
             ViewElem::DirectSlot(slot) => ctx
                 .1
@@ -228,12 +232,12 @@ impl<'m, 'c, 'p> ConfiguredProvider<'m, 'c, 'p, '_, '_> {
         (cache_id, expr, read_slots, view_span): (u64, &'m Expr<'p>, &[usize], Span),
         (state, projected_slots, projected_frame, evaluator): (
             &State,
-            &[Option<tla_values::Value>],
+            &[Option<diodor_values::Value>],
             &mut Option<State>,
             &mut Option<Evaluator<'m>>,
         ),
         emit: &mut Emit<'_>,
-    ) -> Result<tla_values::Value> {
+    ) -> Result<diodor_values::Value> {
         let key_hash = hash_view_elem_inputs(cache_id, read_slots, projected_slots);
         if let Some(h) = key_hash
             && let Some(cached) = lookup_view_elem_cache(cache_id, h, read_slots, projected_slots)
@@ -256,12 +260,12 @@ impl<'m, 'c, 'p> ConfiguredProvider<'m, 'c, 'p, '_, '_> {
         (expr, view_span): (&'m Expr<'p>, Span),
         (state, projected_slots, projected_frame, evaluator): (
             &State,
-            &[Option<tla_values::Value>],
+            &[Option<diodor_values::Value>],
             &mut Option<State>,
             &mut Option<Evaluator<'m>>,
         ),
         emit: &mut Emit<'_>,
-    ) -> Result<(tla_values::Value, bool)> {
+    ) -> Result<(diodor_values::Value, bool)> {
         let frame = projected_frame
             .get_or_insert_with(|| state.with_compact_slots(projected_slots.iter().cloned()));
         let eval = evaluator.get_or_insert_with(|| Evaluator::new(self.native));
@@ -350,7 +354,7 @@ fn strip_view_group<'m, 'p>(mut expr: &'m Expr<'p>) -> &'m Expr<'p> {
 pub(super) struct ViewMaskAnalyzer<'m, 'c, 'p, 'ast, 'src> {
     model: &'m Model<'c, 'p, 'ast, 'src>,
     has_symbolic_override: bool,
-    decl_cache: tla_values::FastHashMap<DeclarationId, Option<u64>>,
+    decl_cache: diodor_values::FastHashMap<DeclarationId, Option<u64>>,
 }
 
 impl<'m, 'c, 'p, 'ast, 'src> ViewMaskAnalyzer<'m, 'c, 'p, 'ast, 'src> {
@@ -372,7 +376,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ViewMaskAnalyzer<'m, 'c, 'p, 'ast, 'src> {
         Self {
             model,
             has_symbolic_override,
-            decl_cache: tla_values::FastHashMap::default(),
+            decl_cache: diodor_values::FastHashMap::default(),
         }
     }
 
@@ -638,7 +642,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ViewMaskAnalyzer<'m, 'c, 'p, 'ast, 'src> {
 
     fn bounds_mask(
         &mut self,
-        bounds: &'m [tla_syntax::Bound<'p>],
+        bounds: &'m [diodor_syntax::Bound<'p>],
         body: &'m Expr<'p>,
         locals: &mut HashSet<&'p str>,
         visiting: &mut HashSet<DeclarationId>,

@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use diodor::provider::{Action, State};
 use diodor::{Command as CliCommand, InputFile, RunError, execute, parse_args};
-use tla_search::Edge;
-use tla_values::Native;
+use diodor_search::Edge;
+use diodor_values::Native;
 
 fn invoke(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_diodor"))
@@ -801,11 +801,11 @@ Allowed == x \in {0, 1, 2}
 #[test]
 fn mapped_next_materializes_images_before_binding() {
     use diodor::provider::ConfiguredProvider;
-    use tla_model::Program;
-    use tla_search::{
+    use diodor_model::Program;
+    use diodor_search::{
         NativeErrorKind, Observer, Outcome, Phase, ProviderError, Violation, Workers,
     };
-    use tla_syntax::module::parse_module;
+    use diodor_syntax::module::parse_module;
 
     #[derive(Default)]
     struct Effects(Vec<String>);
@@ -859,7 +859,7 @@ Check == IF Mode = "first-stop" THEN x = 0 ELSE TRUE
         let cfg = format!(
             "INIT Init\nNEXT Next\nCONSTANT Mode = \"{mode}\"\nINVARIANT Check\nCHECK_DEADLOCK FALSE\n"
         );
-        let config = tla_config::parse(&cfg).unwrap();
+        let config = diodor_config::parse(&cfg).unwrap();
         let model = executable.bind(&config).unwrap();
         let provider = ConfiguredProvider::new(&model, Native::utf16());
         let mut effects = Effects::default();
@@ -1113,16 +1113,16 @@ fn configured_state_reductions_match_the_four_native_searches() {
 #[test]
 fn raw_callbacks_replay_the_concrete_bfs_witness() {
     use diodor::provider::ConfiguredProvider;
+    use diodor_model::Program;
+    use diodor_search::{Generation, Outcome, TransitionProvider as _, Violation, Workers};
+    use diodor_syntax::module::parse_module;
+    use diodor_values::Native;
     use std::ops::ControlFlow;
-    use tla_model::Program;
-    use tla_search::{Generation, Outcome, TransitionProvider as _, Violation, Workers};
-    use tla_syntax::module::parse_module;
-    use tla_values::Native;
 
     let modules = [parse_module(MODEL).unwrap()];
     let program = Program::check("Model", &modules).unwrap();
     let executable = program.lower().unwrap();
-    let config = tla_config::parse("INIT Init NEXT Branching INVARIANT Safe").unwrap();
+    let config = diodor_config::parse("INIT Init NEXT Branching INVARIANT Safe").unwrap();
     let model = executable.bind(&config).unwrap();
     let provider = ConfiguredProvider::new(&model, Native::utf16());
 
@@ -1485,9 +1485,9 @@ impl Drop for Fixture {
 #[test]
 fn retained_action_sharing_preserves_concrete_search() {
     use diodor::provider::ConfiguredProvider;
-    use tla_model::Program;
-    use tla_search::{Observer, Options, StateId, Transition, Workers};
-    use tla_syntax::module::parse_module;
+    use diodor_model::Program;
+    use diodor_search::{Observer, Options, StateId, Transition, Workers};
+    use diodor_syntax::module::parse_module;
 
     #[derive(Debug, PartialEq, Eq)]
     enum Event {
@@ -1536,12 +1536,12 @@ Broken == Next \/ Crash
         ("INIT Init NEXT Broken", 14),
         ("INIT Init NEXT Next ACTION_CONSTRAINT Admit", 0),
     ] {
-        let config = tla_config::parse(configuration).unwrap();
+        let config = diodor_config::parse(configuration).unwrap();
         let model = executable.bind(&config).unwrap();
         let native = Native::utf16();
         let provider = ConfiguredProvider::new(&model, native);
         let mut original_log = Log::default();
-        let original = tla_search::search(
+        let original = diodor_search::search(
             &provider,
             Options {
                 retain_edges: true,

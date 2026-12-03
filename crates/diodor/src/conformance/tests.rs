@@ -1,8 +1,8 @@
 use super::*;
-use tla_model::{Model, Program};
-use tla_search::{Outcome, Workers};
-use tla_syntax::module::parse_module;
-use tla_values::Value;
+use diodor_model::{Model, Program};
+use diodor_search::{Outcome, Workers};
+use diodor_syntax::module::parse_module;
+use diodor_values::Value;
 
 mod typed;
 
@@ -56,7 +56,7 @@ fn with_model<T>(source: &str, config: &str, run: impl FnOnce(&Model<'_, '_, '_,
     let modules = [parse_module(source).unwrap()];
     let program = Program::check(modules[0].name.text, &modules).unwrap();
     let executable = program.lower().unwrap();
-    let config = tla_config::parse(config).unwrap();
+    let config = diodor_config::parse(config).unwrap();
     run(&executable.bind(&config).unwrap())
 }
 
@@ -375,7 +375,7 @@ fn a_false_constant_constraint_remains_a_preprocessing_failure() {
                     position: 0,
                     phase: Phase::Preprocess,
                     error: ProviderError::Native {
-                        kind: tla_search::NativeErrorKind::FalseConstraint,
+                        kind: diodor_search::NativeErrorKind::FalseConstraint,
                         diagnostic: Diagnostic::FalseConstraint(name),
                     },
                 }) if name == "Reject"
@@ -479,9 +479,9 @@ fn an_exact_tail_stutter_can_close_a_lasso_at_a_raw_deadlock() {
         limits.temporal.max_witness_edges -= 1;
         assert!(matches!(
             verify(model, Native::utf16(), &path, Ending::Stutter, limits),
-            Err(Error::TemporalKernel(tla_temporal::Error::LimitExceeded(
-                tla_temporal::Resource::WitnessEdges
-            )))
+            Err(Error::TemporalKernel(
+                diodor_temporal::Error::LimitExceeded(diodor_temporal::Resource::WitnessEdges)
+            ))
         ));
         assert!(matches!(
             replay(model, &path, Ending::Loop(1)),

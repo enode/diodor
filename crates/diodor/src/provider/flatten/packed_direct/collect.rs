@@ -2,9 +2,9 @@
 
 use std::ops::ControlFlow;
 
-use tla_eval::Context;
-use tla_eval::relation::{CompiledNext, DirectEvent, Relation};
-use tla_search::TransitionProvider as _;
+use diodor_eval::Context;
+use diodor_eval::relation::{CompiledNext, DirectEvent, Relation};
+use diodor_search::TransitionProvider as _;
 
 use super::super::super::State;
 use super::caches::{

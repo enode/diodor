@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use diodor_search::{Node, StateId, StatePacker, TraceStep, Witness};
 use rayon::prelude::*;
-use tla_search::{Node, StateId, StatePacker, TraceStep, Witness};
 
 use crate::provider::{Action, State};
 
@@ -63,7 +63,7 @@ impl StatePacker<State, Action> for FramePacker {
         &mut self,
         count: usize,
         depth: usize,
-        fill_row: &tla_search::FillPackedU8Row<'_>,
+        fill_row: &diodor_search::FillPackedU8Row<'_>,
     ) -> bool {
         if count == 0 || self.num_slots == 0 {
             return true;
@@ -394,7 +394,7 @@ impl StatePacker<State, Action> for FramePacker {
         for (i, (dict, &b)) in self.dicts.iter().zip(row.iter()).enumerate() {
             let a = self.rows.get(start + i);
             let b32 = u32::from(b);
-            if a != b32 && !tla_values::equal_value(dict.get(a), dict.get(b32)) {
+            if a != b32 && !diodor_values::equal_value(dict.get(a), dict.get(b32)) {
                 return false;
             }
         }
@@ -414,7 +414,7 @@ impl StatePacker<State, Action> for FramePacker {
         }
         for (i, (dict, &b)) in self.dicts.iter().zip(row.iter()).enumerate() {
             let a = self.rows.get(start + i);
-            if a != b && !tla_values::equal_value(dict.get(a), dict.get(b)) {
+            if a != b && !diodor_values::equal_value(dict.get(a), dict.get(b)) {
                 return false;
             }
         }
@@ -586,7 +586,7 @@ impl StatePacker<State, Action> for FramePacker {
             let Some(value) = slot else {
                 return false;
             };
-            if !tla_values::equal_value(value, dict.get(self.rows.get(start + i))) {
+            if !diodor_values::equal_value(value, dict.get(self.rows.get(start + i))) {
                 return false;
             }
         }
@@ -624,7 +624,7 @@ impl StatePacker<State, Action> for FramePacker {
                 let p_id = self.rows.get(p_start + i);
                 if val_id != p_id
                     && (!self.has_alias
-                        || !tla_values::equal_value(dict.get(p_id), dict.get(val_id)))
+                        || !diodor_values::equal_value(dict.get(p_id), dict.get(val_id)))
                 {
                     return false;
                 }
@@ -635,7 +635,7 @@ impl StatePacker<State, Action> for FramePacker {
                 let Some(value) = &slots[i] else {
                     return false;
                 };
-                if !tla_values::equal_value(value, dict.get(self.rows.get(start + i))) {
+                if !diodor_values::equal_value(value, dict.get(self.rows.get(start + i))) {
                     return false;
                 }
             }
@@ -670,7 +670,7 @@ impl StatePacker<State, Action> for FramePacker {
             .unwrap_or_else(|| std::mem::take(&mut self.spare_u16_rows))
     }
 
-    fn take_spare_hybrid_chunk(&mut self) -> tla_search::HybridChunkSlot {
+    fn take_spare_hybrid_chunk(&mut self) -> diodor_search::HybridChunkSlot {
         if let Some(chunk) = self.spare_hybrid_chunks.pop() {
             return Some(Box::new(chunk));
         }

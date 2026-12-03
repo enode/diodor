@@ -1,6 +1,6 @@
+use diodor_search::StateId;
+use diodor_values::Value;
 use rayon::prelude::*;
-use tla_search::StateId;
-use tla_values::Value;
 
 use crate::provider::State;
 

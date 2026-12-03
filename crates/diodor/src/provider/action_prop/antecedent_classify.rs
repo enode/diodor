@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use tla_eval::{Context, Evaluator};
-use tla_model::{DeclarationId, DeclarationKind, Model, Predicate};
-use tla_syntax::{Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
-use tla_values::{Enumeration, Kind, ModelType, Native, Value};
+use diodor_eval::{Context, Evaluator};
+use diodor_model::{DeclarationId, DeclarationKind, Model, Predicate};
+use diodor_syntax::{Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
+use diodor_values::{Enumeration, Kind, ModelType, Native, Value};
 
 use super::super::State;
 use super::antecedent::{
@@ -44,7 +44,7 @@ pub(super) fn same_param_ident<'p>(a: &Expr<'p>, b: &Expr<'p>) -> bool {
 
 pub(super) fn as_binary<'a, 'p>(
     expr: &'a Expr<'p>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<(&'a Expr<'p>, OperatorKind, &'a Expr<'p>)> {
     match &expr.kind {
         ExprKind::Binary {
@@ -84,7 +84,7 @@ pub(super) fn resolve_user_operator<'m, 'p>(
     expected_arity: usize,
 ) -> Option<(
     DeclarationId,
-    &'m [tla_syntax::module::Signature<'p>],
+    &'m [diodor_syntax::module::Signature<'p>],
     &'m Expr<'p>,
 )> {
     let executable = model.executable();

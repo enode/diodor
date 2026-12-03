@@ -1,4 +1,4 @@
-use tla_values::Native;
+use diodor_values::Native;
 
 use super::super::ConfiguredProvider;
 use super::*;
@@ -29,12 +29,12 @@ Safety == Abs!Spec
 
     #[test]
     fn extracts_refinement_projection_plan_for_instance_with_mapping() {
-        let modules = tla_syntax::module::parse_modules(REFINEMENT_SPEC).expect("parse");
-        let program = tla_model::Program::check("ConcreteProj", &modules).expect("check");
+        let modules = diodor_syntax::module::parse_modules(REFINEMENT_SPEC).expect("parse");
+        let program = diodor_model::Program::check("ConcreteProj", &modules).expect("check");
         let executable = program.lower().expect("lower");
-        let cfg = tla_config::parse("SPECIFICATION Init /\\ [][Next]_vars\nPROPERTY Safety")
+        let cfg = diodor_config::parse("SPECIFICATION Init /\\ [][Next]_vars\nPROPERTY Safety")
             .unwrap_or_else(|_| {
-                tla_config::parse("INIT Init\nNEXT Next\nPROPERTY Safety").expect("cfg")
+                diodor_config::parse("INIT Init\nNEXT Next\nPROPERTY Safety").expect("cfg")
             });
         let model = executable.bind(&cfg).expect("bind");
         let plan = build_action_property_plan(&model, Native::utf16());
@@ -63,11 +63,12 @@ PropFormal == [][Inc(x) /\ UNCHANGED y]_vars
 PropLet == [][LET u == x IN u' = u + 1 /\ UNCHANGED y]_vars
 ====
 ";
-        let modules = tla_syntax::module::parse_modules(src).expect("parse");
-        let program = tla_model::Program::check("PrimedAliasProj", &modules).expect("check");
+        let modules = diodor_syntax::module::parse_modules(src).expect("parse");
+        let program = diodor_model::Program::check("PrimedAliasProj", &modules).expect("check");
         let executable = program.lower().expect("lower");
-        let cfg = tla_config::parse("INIT Init\nNEXT Next\nPROPERTY PropFormal\nPROPERTY PropLet")
-            .expect("cfg");
+        let cfg =
+            diodor_config::parse("INIT Init\nNEXT Next\nPROPERTY PropFormal\nPROPERTY PropLet")
+                .expect("cfg");
         let model = executable.bind(&cfg).expect("bind");
         let provider = ConfiguredProvider::new(&model, Native::utf16());
         assert_eq!(provider.action_properties.len(), 2);
@@ -128,10 +129,10 @@ Next == x' = x /\ z' = z /\ (y' = {1, 2} \/ y' = {1, 3})
 Prop == [][x' = x + 1 /\ UNCHANGED z]_vars
 ====
 ";
-        let modules = tla_syntax::module::parse_modules(src).expect("parse");
-        let program = tla_model::Program::check("SubscriptExtEqProj", &modules).expect("check");
+        let modules = diodor_syntax::module::parse_modules(src).expect("parse");
+        let program = diodor_model::Program::check("SubscriptExtEqProj", &modules).expect("check");
         let executable = program.lower().expect("lower");
-        let cfg = tla_config::parse("INIT Init\nNEXT Next\nPROPERTY Prop").expect("cfg");
+        let cfg = diodor_config::parse("INIT Init\nNEXT Next\nPROPERTY Prop").expect("cfg");
         let model = executable.bind(&cfg).expect("bind");
         let provider = ConfiguredProvider::new(&model, Native::utf16());
         assert_eq!(provider.action_properties.len(), 1);
@@ -236,10 +237,10 @@ Next == a' = a /\ b' = b /\ noise' = noise
 Prop == [][\E n \in 1..2 : \E d \in Arr(n) : Sum' = Sum /\ d[1] \in {0, 1}]_<<Sum>>
 ====
 ";
-        let modules = tla_syntax::module::parse_modules(src).expect("parse");
-        let program = tla_model::Program::check("SelfShadowProj", &modules).expect("check");
+        let modules = diodor_syntax::module::parse_modules(src).expect("parse");
+        let program = diodor_model::Program::check("SelfShadowProj", &modules).expect("check");
         let executable = program.lower().expect("lower");
-        let cfg = tla_config::parse("INIT Init\nNEXT Next\nPROPERTY Prop").expect("cfg");
+        let cfg = diodor_config::parse("INIT Init\nNEXT Next\nPROPERTY Prop").expect("cfg");
         let model = executable.bind(&cfg).expect("bind");
         let plan = build_action_property_plan(&model, Native::utf16());
         assert_eq!(plan.len(), 1);
@@ -253,10 +254,10 @@ Prop == [][\E n \in 1..2 : \E d \in Arr(n) : Sum' = Sum /\ d[1] \in {0, 1}]_<<Su
 
     #[test]
     fn borrowed_delta_action_prop_prover_hits_cache_and_falls_back_cleanly() {
-        let modules = tla_syntax::module::parse_modules(REFINEMENT_SPEC).expect("parse");
-        let program = tla_model::Program::check("ConcreteProj", &modules).expect("check");
+        let modules = diodor_syntax::module::parse_modules(REFINEMENT_SPEC).expect("parse");
+        let program = diodor_model::Program::check("ConcreteProj", &modules).expect("check");
         let executable = program.lower().expect("lower");
-        let cfg = tla_config::parse("INIT Init\nNEXT Next\nPROPERTY Safety").expect("cfg");
+        let cfg = diodor_config::parse("INIT Init\nNEXT Next\nPROPERTY Safety").expect("cfg");
         let model = executable.bind(&cfg).expect("bind");
         let provider = ConfiguredProvider::new(&model, Native::utf16());
         assert_eq!(provider.action_properties.len(), 1);
@@ -310,10 +311,10 @@ Prop == [][\E n \in 1..2 : \E d \in Arr(n) : Sum' = Sum /\ d[1] \in {0, 1}]_<<Su
 
     #[test]
     fn borrowed_delta_action_prop_prover_runs_vm_on_cache_miss_and_unchanged() {
-        let modules = tla_syntax::module::parse_modules(REFINEMENT_SPEC).expect("parse");
-        let program = tla_model::Program::check("ConcreteProj", &modules).expect("check");
+        let modules = diodor_syntax::module::parse_modules(REFINEMENT_SPEC).expect("parse");
+        let program = diodor_model::Program::check("ConcreteProj", &modules).expect("check");
         let executable = program.lower().expect("lower");
-        let cfg = tla_config::parse("INIT Init\nNEXT Next\nPROPERTY Safety").expect("cfg");
+        let cfg = diodor_config::parse("INIT Init\nNEXT Next\nPROPERTY Safety").expect("cfg");
         let model = executable.bind(&cfg).expect("bind");
         let provider = ConfiguredProvider::new(&model, Native::utf16());
         assert_eq!(provider.action_properties.len(), 1);

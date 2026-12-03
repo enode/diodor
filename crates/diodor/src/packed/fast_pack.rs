@@ -1,5 +1,5 @@
-use tla_search::StateId;
-use tla_values::Value;
+use diodor_search::StateId;
+use diodor_values::Value;
 
 use super::FramePacker;
 use super::dict::{

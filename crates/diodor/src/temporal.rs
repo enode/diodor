@@ -1,8 +1,8 @@
 use std::fmt;
 
-use tla_eval::{AngleWitness, ErrorKind, EvalError};
-use tla_model::temporal::{CompiledTemporal, HashedWitness, PropertyClass, hash_frame};
-use tla_temporal::{
+use diodor_eval::{AngleWitness, ErrorKind, EvalError};
+use diodor_model::temporal::{CompiledTemporal, HashedWitness, PropertyClass, hash_frame};
+use diodor_temporal::{
     Completeness, Edge, EdgeId, EdgeKind, Fairness, Formula, Graph, GraphInput, Lasso, Limits,
     Resource, StateId, Verdict,
 };
@@ -12,13 +12,13 @@ use crate::provider::{Action, State};
 #[cfg(test)]
 mod tests;
 
-pub(crate) type ConcreteGraph = tla_search::Graph<State, Action>;
+pub(crate) type ConcreteGraph = diodor_search::Graph<State, Action>;
 
 #[derive(Debug)]
 pub(crate) enum Error {
     StateLabel(StateId, EvalError),
     EdgeLabel(EdgeId, EvalError),
-    Kernel(tla_temporal::Error),
+    Kernel(diodor_temporal::Error),
     MissingEdges,
     InvalidWitness,
 }
@@ -27,9 +27,9 @@ impl Error {
     pub(crate) const fn status(&self) -> u8 {
         match self {
             Self::Kernel(
-                tla_temporal::Error::AllocationFailed
-                | tla_temporal::Error::GraphSizeOverflow
-                | tla_temporal::Error::LimitExceeded(_),
+                diodor_temporal::Error::AllocationFailed
+                | diodor_temporal::Error::GraphSizeOverflow
+                | diodor_temporal::Error::LimitExceeded(_),
             ) => 4,
             Self::StateLabel(_, error) | Self::EdgeLabel(_, error) => match error.kind {
                 ErrorKind::DepthLimit | ErrorKind::WorkLimit => 4,
@@ -58,8 +58,8 @@ impl fmt::Display for Error {
     }
 }
 
-impl From<tla_temporal::Error> for Error {
-    fn from(error: tla_temporal::Error) -> Self {
+impl From<diodor_temporal::Error> for Error {
+    fn from(error: diodor_temporal::Error) -> Self {
         Self::Kernel(error)
     }
 }
@@ -73,7 +73,7 @@ pub(crate) fn check<'m>(
 }
 
 fn can_try_edgeless(
-    model: &tla_model::Model<'_, '_, '_, '_>,
+    model: &diodor_model::Model<'_, '_, '_, '_>,
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
 ) -> bool {
     if model.view.is_some()
@@ -99,9 +99,9 @@ fn can_try_edgeless(
 }
 
 pub(crate) fn plan_online_edgeless(
-    model: &tla_model::Model<'_, '_, '_, '_>,
+    model: &diodor_model::Model<'_, '_, '_, '_>,
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    compiled_next: &tla_eval::relation::CompiledNext<'_, '_>,
+    compiled_next: &diodor_eval::relation::CompiledNext<'_, '_>,
 ) -> Option<(usize, usize)> {
     if !can_try_edgeless(model, compiled) {
         return None;
@@ -171,7 +171,7 @@ pub(crate) fn try_check_edgeless(
 
 fn check_edgeless_node(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    node: &tla_search::Node<State, Action>,
+    node: &diodor_search::Node<State, Action>,
     sid: StateId,
     (p_idx, q_idx, act_idx): (usize, Option<usize>, usize),
 ) -> Result<bool, Error> {
@@ -218,7 +218,7 @@ fn stream_edgeless_clause(
     workers: usize,
 ) -> Result<bool, Error> {
     let check_chunk =
-        |start: usize, chunk: &[tla_search::Node<State, Action>]| -> Result<bool, Error> {
+        |start: usize, chunk: &[diodor_search::Node<State, Action>]| -> Result<bool, Error> {
             for (offset, node) in chunk.iter().enumerate() {
                 let sid = StateId(u64::try_from(start + offset).unwrap_or(u64::MAX));
                 if !check_edgeless_node(compiled, node, sid, (p_idx, q_idx, act_idx))? {
@@ -285,7 +285,7 @@ fn cli_limits() -> Limits {
 /// the final complete-graph check.
 #[derive(Default)]
 pub(crate) struct TemporalStateCache {
-    states: Vec<tla_temporal::State>,
+    states: Vec<diodor_temporal::State>,
     witnesses: Vec<Vec<HashedWitness>>,
     state_hashes: Vec<Option<u64>>,
 }
@@ -302,8 +302,8 @@ impl TemporalStateCache {
     fn extend_to(
         &mut self,
         compiled: &CompiledTemporal<'_, '_, '_, '_>,
-        source_states: &[tla_search::Node<State, Action>],
-        steps: &[tla_search::Edge<State, Action>],
+        source_states: &[diodor_search::Node<State, Action>],
+        steps: &[diodor_search::Edge<State, Action>],
         workers: usize,
     ) -> Result<(), Error> {
         let start = self.states.len();
@@ -313,13 +313,13 @@ impl TemporalStateCache {
         let delta = source_states.len() - start;
         self.states
             .try_reserve(delta)
-            .map_err(|_| tla_temporal::Error::LimitExceeded(Resource::Memory))?;
+            .map_err(|_| diodor_temporal::Error::LimitExceeded(Resource::Memory))?;
         self.witnesses
             .try_reserve(delta)
-            .map_err(|_| tla_temporal::Error::LimitExceeded(Resource::Memory))?;
+            .map_err(|_| diodor_temporal::Error::LimitExceeded(Resource::Memory))?;
         self.state_hashes
             .try_reserve(delta)
-            .map_err(|_| tla_temporal::Error::LimitExceeded(Resource::Memory))?;
+            .map_err(|_| diodor_temporal::Error::LimitExceeded(Resource::Memory))?;
         let bfs_witnesses = build_bfs_fairness_table(compiled, start, source_states.len(), steps);
         let base_hashes_len = self.state_hashes.len();
         compute_state_hashes_range(&source_states[start..], &mut self.state_hashes, workers);
@@ -328,10 +328,10 @@ impl TemporalStateCache {
         let mut new_witnesses = Vec::new();
         new_states
             .try_reserve(delta)
-            .map_err(|_| tla_temporal::Error::LimitExceeded(Resource::Memory))?;
+            .map_err(|_| diodor_temporal::Error::LimitExceeded(Resource::Memory))?;
         new_witnesses
             .try_reserve(delta)
-            .map_err(|_| tla_temporal::Error::LimitExceeded(Resource::Memory))?;
+            .map_err(|_| diodor_temporal::Error::LimitExceeded(Resource::Memory))?;
         label_states_range(
             compiled,
             source_states,
@@ -401,8 +401,8 @@ pub(crate) fn check_with_workers_cached<'m>(
 /// checkpoints (and the final check) are never re-labeled.
 pub(crate) fn check_prefix_with_workers<'m>(
     compiled: &CompiledTemporal<'m, '_, '_, '_>,
-    expanded_states: &[tla_search::Node<State, Action>],
-    all_edges: &[tla_search::Edge<State, Action>],
+    expanded_states: &[diodor_search::Node<State, Action>],
+    all_edges: &[diodor_search::Edge<State, Action>],
     workers: usize,
     cache: &mut TemporalStateCache,
 ) -> Result<Option<(&'m str, Lasso)>, Error> {
@@ -415,7 +415,7 @@ pub(crate) fn check_prefix_with_workers<'m>(
     let states = cache.states[..expanded_states.len()].to_vec();
     let witnesses = &cache.witnesses[..expanded_states.len()];
     let state_hashes = &cache.state_hashes[..expanded_states.len()];
-    let kept: Vec<(usize, &tla_search::Edge<State, Action>)> = all_edges
+    let kept: Vec<(usize, &diodor_search::Edge<State, Action>)> = all_edges
         .iter()
         .enumerate()
         .filter(|(_, edge)| {
@@ -425,7 +425,7 @@ pub(crate) fn check_prefix_with_workers<'m>(
     let edge_count = kept
         .len()
         .checked_add(expanded_states.len())
-        .ok_or(tla_temporal::Error::GraphSizeOverflow)?;
+        .ok_or(diodor_temporal::Error::GraphSizeOverflow)?;
     let initial_count = expanded_states
         .iter()
         .take_while(|node| node.depth == 1)
@@ -464,8 +464,8 @@ pub(crate) fn check_prefix_with_workers<'m>(
 
 fn label_prefix_step_chunk(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    expanded_states: &[tla_search::Node<State, Action>],
-    kept: &[(usize, &tla_search::Edge<State, Action>)],
+    expanded_states: &[diodor_search::Node<State, Action>],
+    kept: &[(usize, &diodor_search::Edge<State, Action>)],
     (witnesses, state_hashes): (&[Vec<HashedWitness>], &[Option<u64>]),
     edges: &mut Vec<Edge>,
 ) -> Result<(), Error> {
@@ -494,8 +494,8 @@ fn label_prefix_step_chunk(
 
 fn label_prefix_edges(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    expanded_states: &[tla_search::Node<State, Action>],
-    kept: &[(usize, &tla_search::Edge<State, Action>)],
+    expanded_states: &[diodor_search::Node<State, Action>],
+    kept: &[(usize, &diodor_search::Edge<State, Action>)],
     (witnesses, state_hashes): (&[Vec<HashedWitness>], &[Option<u64>]),
     (stutter_offset, workers): (usize, usize),
     edges: &mut Vec<Edge>,
@@ -559,7 +559,7 @@ fn label_prefix_edges(
 
 fn label_stutters_parallel(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    source_states: &[tla_search::Node<State, Action>],
+    source_states: &[diodor_search::Node<State, Action>],
     witnesses: &[Vec<HashedWitness>],
     base_id: usize,
     workers: usize,
@@ -622,8 +622,8 @@ fn check_properties<'m>(
 }
 
 enum LeadsToShape {
-    NotSelf(tla_temporal::StateAtomId),
-    Pair(tla_temporal::StateAtomId, tla_temporal::StateAtomId),
+    NotSelf(diodor_temporal::StateAtomId),
+    Pair(diodor_temporal::StateAtomId, diodor_temporal::StateAtomId),
 }
 
 fn leads_to_shape(mut formula: &Formula) -> Option<LeadsToShape> {
@@ -648,8 +648,8 @@ fn leads_to_shape(mut formula: &Formula) -> Option<LeadsToShape> {
 
 fn try_fast_leads_to_not_self(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    steps: &[tla_search::Edge<State, Action>],
-    states: &[tla_temporal::State],
+    steps: &[diodor_search::Edge<State, Action>],
+    states: &[diodor_temporal::State],
     witnesses: &[Vec<HashedWitness>],
     workers: usize,
 ) -> bool {
@@ -693,7 +693,7 @@ fn try_fast_leads_to_not_self(
 
 fn collect_leads_to_not_self_atoms(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    states: &[tla_temporal::State],
+    states: &[diodor_temporal::State],
 ) -> Option<Vec<usize>> {
     let atom_index = |id| compiled.state_atoms().iter().position(|atom| atom.id == id);
     let mut required_atoms = Vec::new();
@@ -723,14 +723,14 @@ fn collect_leads_to_not_self_atoms(
 
 fn steps_clear_atom(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    steps: &[tla_search::Edge<State, Action>],
-    states: &[tla_temporal::State],
+    steps: &[diodor_search::Edge<State, Action>],
+    states: &[diodor_temporal::State],
     witnesses: &[Vec<HashedWitness>],
     atom_idx: usize,
     act_idx: usize,
     workers: usize,
 ) -> bool {
-    let check_chunk = |chunk: &[tla_search::Edge<State, Action>]| -> bool {
+    let check_chunk = |chunk: &[diodor_search::Edge<State, Action>]| -> bool {
         for step in chunk {
             let from = step.from.index();
             let to = step.to.index();
@@ -822,14 +822,14 @@ fn check_goal_with_workers(
         && let Some((antecedent, parts)) = split_temporal_conjunction(goal, has_spec_assumptions)
     {
         match check_conjunction_parallel(graph, antecedent, parts, fairness, limits, workers) {
-            Err(tla_temporal::Error::LimitExceeded(Resource::Memory)) => {
+            Err(diodor_temporal::Error::LimitExceeded(Resource::Memory)) => {
                 retry_conjunction(graph, goal, fairness, limits, has_spec_assumptions)?
             }
             result => result?,
         }
     } else {
-        match tla_temporal::check(graph, goal, fairness, limits) {
-            Err(tla_temporal::Error::LimitExceeded(Resource::Memory))
+        match diodor_temporal::check(graph, goal, fairness, limits) {
+            Err(diodor_temporal::Error::LimitExceeded(Resource::Memory))
                 if limits_allow_conjunction_split(limits) =>
             {
                 retry_conjunction(graph, goal, fairness, limits, has_spec_assumptions)?
@@ -838,7 +838,7 @@ fn check_goal_with_workers(
         }
     };
     if let Verdict::Violated(lasso) = &verdict
-        && !tla_temporal::verify_lasso(graph, goal, fairness, lasso, limits)?.is_counterexample()
+        && !diodor_temporal::verify_lasso(graph, goal, fairness, lasso, limits)?.is_counterexample()
     {
         return Err(Error::InvalidWitness);
     }
@@ -852,10 +852,10 @@ fn check_conjunction_parallel(
     fairness: &[Fairness],
     limits: Limits,
     workers: usize,
-) -> Result<Verdict, tla_temporal::Error> {
+) -> Result<Verdict, diodor_temporal::Error> {
     let threads = workers.min(parts.len());
     let chunk_size = parts.len().div_ceil(threads);
-    let results: Vec<Result<Verdict, tla_temporal::Error>> = std::thread::scope(|scope| {
+    let results: Vec<Result<Verdict, diodor_temporal::Error>> = std::thread::scope(|scope| {
         let handles: Vec<_> = parts
             .chunks(chunk_size)
             .map(|chunk| {
@@ -864,7 +864,7 @@ fn check_conjunction_parallel(
                         let wrapped = antecedent.map(|spec| {
                             Formula::Implies(Box::new(spec.clone()), Box::new(part.clone()))
                         });
-                        if let verdict @ Verdict::Violated(_) = tla_temporal::check(
+                        if let verdict @ Verdict::Violated(_) = diodor_temporal::check(
                             graph,
                             wrapped.as_ref().unwrap_or(part),
                             fairness,
@@ -900,8 +900,8 @@ fn retry_conjunction(
     fairness: &[Fairness],
     limits: Limits,
     has_spec_assumptions: bool,
-) -> Result<Verdict, tla_temporal::Error> {
-    let memory = tla_temporal::Error::LimitExceeded(Resource::Memory);
+) -> Result<Verdict, diodor_temporal::Error> {
+    let memory = diodor_temporal::Error::LimitExceeded(Resource::Memory);
     let Some((antecedent, parts)) = split_temporal_conjunction(goal, has_spec_assumptions) else {
         return Err(memory);
     };
@@ -911,7 +911,7 @@ fn retry_conjunction(
         let wrapped =
             antecedent.map(|spec| Formula::Implies(Box::new(spec.clone()), Box::new(part.clone())));
         if let verdict @ Verdict::Violated(_) =
-            tla_temporal::check(graph, wrapped.as_ref().unwrap_or(part), fairness, limits)?
+            diodor_temporal::check(graph, wrapped.as_ref().unwrap_or(part), fairness, limits)?
         {
             return Ok(verdict);
         }
@@ -953,10 +953,10 @@ fn labeled_graph(
 
 fn build_labeled_graph(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    source_states: &[tla_search::Node<State, Action>],
-    steps: &[tla_search::Edge<State, Action>],
+    source_states: &[diodor_search::Node<State, Action>],
+    steps: &[diodor_search::Edge<State, Action>],
     (states, witnesses, state_hashes): (
-        Vec<tla_temporal::State>,
+        Vec<diodor_temporal::State>,
         Vec<Vec<HashedWitness>>,
         Vec<Option<u64>>,
     ),
@@ -966,7 +966,7 @@ fn build_labeled_graph(
     let edge_count = steps
         .len()
         .checked_add(source_states.len())
-        .ok_or(tla_temporal::Error::GraphSizeOverflow)?;
+        .ok_or(diodor_temporal::Error::GraphSizeOverflow)?;
     let initial_count = source_states
         .iter()
         .take_while(|node| node.depth == 1)
@@ -1006,7 +1006,7 @@ fn build_labeled_graph(
     )?)
 }
 
-type StateChunkResult = Result<(Vec<tla_temporal::State>, Vec<Vec<HashedWitness>>), Error>;
+type StateChunkResult = Result<(Vec<diodor_temporal::State>, Vec<Vec<HashedWitness>>), Error>;
 
 const BFS_SMALL_WITNESS_CAP: usize = 4;
 
@@ -1048,7 +1048,7 @@ impl BfsWitnessAcc {
 
     fn to_hashed_witness(
         &self,
-        source_states: &[tla_search::Node<State, Action>],
+        source_states: &[diodor_search::Node<State, Action>],
         state_hashes: &[Option<u64>],
     ) -> Option<HashedWitness> {
         let resolve = |to: usize, fallback: &Option<State>| -> Option<(State, Option<u64>)> {
@@ -1098,7 +1098,7 @@ fn build_bfs_fairness_table(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
     start: usize,
     end: usize,
-    steps: &[tla_search::Edge<State, Action>],
+    steps: &[diodor_search::Edge<State, Action>],
 ) -> Option<BfsFairnessTable> {
     let ordinals = compiled.fairness_next_ordinals();
     let max_ord = ordinals.iter().flatten().map(|&(ord, _)| ord).max()?;
@@ -1107,7 +1107,7 @@ fn build_bfs_fairness_table(
     if state_count == 0 || fairness_len == 0 {
         return None;
     }
-    let mut ord_to_fair: Vec<Vec<(usize, tla_syntax::Span)>> = vec![Vec::new(); max_ord + 1];
+    let mut ord_to_fair: Vec<Vec<(usize, diodor_syntax::Span)>> = vec![Vec::new(); max_ord + 1];
     for (fair_idx, slot) in ordinals.iter().enumerate() {
         if let Some((ord, span)) = *slot {
             ord_to_fair[ord].push((fair_idx, span));
@@ -1154,7 +1154,7 @@ fn build_bfs_fairness_table(
 }
 
 fn compute_state_hashes_range(
-    slice: &[tla_search::Node<State, Action>],
+    slice: &[diodor_search::Node<State, Action>],
     out: &mut Vec<Option<u64>>,
     workers: usize,
 ) {
@@ -1191,11 +1191,14 @@ fn compute_state_hashes_range(
 
 fn label_states_chunk(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    source_states: &[tla_search::Node<State, Action>],
-    chunk: &[tla_search::Node<State, Action>],
+    source_states: &[diodor_search::Node<State, Action>],
+    chunk: &[diodor_search::Node<State, Action>],
     start: usize,
     (bfs_witnesses, state_hashes): (Option<&BfsFairnessTable>, &[Option<u64>]),
-    (states, witnesses): (&mut Vec<tla_temporal::State>, &mut Vec<Vec<HashedWitness>>),
+    (states, witnesses): (
+        &mut Vec<diodor_temporal::State>,
+        &mut Vec<Vec<HashedWitness>>,
+    ),
 ) -> Result<(), Error> {
     let mut prefilled_buf: Vec<Option<HashedWitness>> = Vec::new();
     for (offset, node) in chunk.iter().enumerate() {
@@ -1209,14 +1212,14 @@ fn label_states_chunk(
                     .iter()
                     .map(|acc| acc.to_hashed_witness(source_states, state_hashes)),
             );
-            tla_eval::vm::with_action_prop_memo_epochs(None, || {
+            diodor_eval::vm::with_action_prop_memo_epochs(None, || {
                 compiled
                     .evaluate_state_with_prefilled_hashed_witnesses(id, &node.state, &prefilled_buf)
                     .map_err(|error| Error::StateLabel(id, error))
             })?
         } else {
             let (state, state_witnesses) =
-                tla_eval::vm::with_action_prop_memo_epochs(None, || {
+                diodor_eval::vm::with_action_prop_memo_epochs(None, || {
                     compiled
                         .evaluate_state_with_witnesses(id, &node.state)
                         .map_err(|error| Error::StateLabel(id, error))
@@ -1235,10 +1238,13 @@ fn label_states_chunk(
 
 fn label_states_range(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    source_states: &[tla_search::Node<State, Action>],
+    source_states: &[diodor_search::Node<State, Action>],
     base_index: usize,
     (bfs_witnesses, state_hashes): (Option<&BfsFairnessTable>, &[Option<u64>]),
-    (states, witnesses): (&mut Vec<tla_temporal::State>, &mut Vec<Vec<HashedWitness>>),
+    (states, witnesses): (
+        &mut Vec<diodor_temporal::State>,
+        &mut Vec<Vec<HashedWitness>>,
+    ),
     workers: usize,
 ) -> Result<(), Error> {
     let slice = &source_states[base_index..];
@@ -1293,8 +1299,8 @@ fn label_states_range(
 
 fn label_edges(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    source_states: &[tla_search::Node<State, Action>],
-    steps: &[tla_search::Edge<State, Action>],
+    source_states: &[diodor_search::Node<State, Action>],
+    steps: &[diodor_search::Edge<State, Action>],
     (witnesses, state_hashes): (&[Vec<HashedWitness>], &[Option<u64>]),
     edges: &mut Vec<Edge>,
     workers: usize,
@@ -1356,8 +1362,8 @@ fn label_edges(
 
 fn label_step_chunk(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    source_states: &[tla_search::Node<State, Action>],
-    chunk: &[tla_search::Edge<State, Action>],
+    source_states: &[diodor_search::Node<State, Action>],
+    chunk: &[diodor_search::Edge<State, Action>],
     (witnesses, state_hashes): (&[Vec<HashedWitness>], &[Option<u64>]),
     start: usize,
     out: &mut Vec<Edge>,
@@ -1387,7 +1393,7 @@ fn label_step_chunk(
 
 fn label_stutter_chunk(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
-    chunk: &[tla_search::Node<State, Action>],
+    chunk: &[diodor_search::Node<State, Action>],
     witnesses: &[Vec<HashedWitness>],
     start: usize,
     base_id: usize,
@@ -1431,14 +1437,14 @@ fn label_stutter_chunk(
     Ok(())
 }
 
-fn graph_index(index: usize) -> Result<u64, tla_temporal::Error> {
-    u64::try_from(index).map_err(|_| tla_temporal::Error::GraphSizeOverflow)
+fn graph_index(index: usize) -> Result<u64, diodor_temporal::Error> {
+    u64::try_from(index).map_err(|_| diodor_temporal::Error::GraphSizeOverflow)
 }
 
 fn reserved<T>(capacity: usize) -> Result<Vec<T>, Error> {
     let mut values = Vec::new();
     values
         .try_reserve_exact(capacity)
-        .map_err(|_| tla_temporal::Error::LimitExceeded(Resource::Memory))?;
+        .map_err(|_| diodor_temporal::Error::LimitExceeded(Resource::Memory))?;
     Ok(values)
 }

@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
-use tla_eval::Context;
-use tla_eval::relation::{self, Relation};
+use diodor_eval::Context;
+use diodor_eval::relation::{self, Relation};
 
 use super::super::caches::FAMILY_PRIOR_U8_CAP;
 use super::super::{Action, Result, State};
@@ -13,9 +13,9 @@ use super::driver::{
 use super::fp128_parent::SymmetryFp128Parent;
 
 fn compute_parent_stabilizer(
-    group: &tla_values::SymmetryGroup,
+    group: &diodor_values::SymmetryGroup,
     env_slots: &[usize],
-    parent_slots: &[Option<tla_values::Value>],
+    parent_slots: &[Option<diodor_values::Value>],
     fp_parent: &mut SymmetryFp128Parent,
 ) -> bool {
     fp_parent.stabilizer_perms.clear();
@@ -47,10 +47,10 @@ fn eval_pruned_member<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     (provider, relation): (&P, &Relation<'m>),
     (compiled, actions): (&relation::CompiledNext<'m, 'p>, &[Option<Action>]),
     context: Context<'_, '_, '_>,
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     delta_cfg: &ReducedDeltaConfig<'_>,
     (fp_parent, pending_priors): (&mut SymmetryFp128Parent, &mut usize),
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Result<(ControlFlow<()>, usize, bool)> {
     let mut member_count = 0_usize;
     let mut had_effect = false;
@@ -89,7 +89,7 @@ fn eval_pruned_member<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
                 if flush_pending_priors(pending_priors, sink).is_break() {
                     return ControlFlow::Break(());
                 }
-                sink.emit(tla_search::FastNextEvent::Effect(
+                sink.emit(diodor_search::FastNextEvent::Effect(
                     provider.format_effect(effect, provider.next_owner()),
                 ))
             }
@@ -104,10 +104,10 @@ fn eval_pruned_family<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     (provider, relation): (&P, &Relation<'m>),
     (members, perm_table, n): (&[CompiledActionMember<'m, 'p>], &[u16], usize),
     context: Context<'_, '_, '_>,
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     delta_cfg: &ReducedDeltaConfig<'_>,
     (fp_parent, pending_priors): (&mut SymmetryFp128Parent, &mut usize),
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Result<ControlFlow<()>> {
     let mut rep_of_inline = [u16::MAX; 64];
     let mut rep_count_inline = [0_usize; 64];
@@ -156,10 +156,10 @@ fn eval_pruned_groups<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     (provider, relation): (&P, &Relation<'m>),
     groups: &[super::super::flatten::sym_prune::SymActionGroup<'m, 'p>],
     context: Context<'_, '_, '_>,
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     delta_cfg: &ReducedDeltaConfig<'_>,
     (fp_parent, pending_priors): (&mut SymmetryFp128Parent, &mut usize),
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Result<ControlFlow<()>> {
     for group in groups {
         let flow = match group {
@@ -207,8 +207,8 @@ pub(in crate::provider) fn next_fast_reduced_pruned<'m, 'p: 'm, P: ReducedFastPr
     (full_compiled, full_actions): (&relation::CompiledNext<'m, 'p>, &[Option<Action>]),
     plan: &super::super::flatten::sym_prune::SymActionPlan<'m, 'p>,
     state: &State,
-    parent_slots: &[Option<tla_values::Value>],
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    parent_slots: &[Option<diodor_values::Value>],
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Result<()> {
     provider.clear_online_edgeless();
     provider.require_uncaptured_next()?;

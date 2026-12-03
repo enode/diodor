@@ -10,7 +10,7 @@ In this fixture, state 0 discovers states 1 and 2. Expanding 1 discovers 3. The 
 
 Workers enumerate each parent’s possible steps into its own FIFO channel. One coordinator reads the channels in parent order. It can process a step while its worker is still producing. A momentarily empty channel can still receive more steps. Only a closed and drained channel lets the coordinator finish that parent. The search succeeds once all admitted states have been expanded and all required safety checks have run.
 
-Each callback counts as generated, including duplicates and steps rejected by a constraint. A new admitted state gets a predecessor before its checks run. It becomes eligible for expansion after they pass. The checker can report a violation on a rejected state, or an action violation on a step that returns to a known state. These cases affect counters and the last state of a trace. [Production coordinator](../../crates/tla-search/src/bfs.rs)
+Each callback counts as generated, including duplicates and steps rejected by a constraint. A new admitted state gets a predecessor before its checks run. It becomes eligible for expansion after they pass. The checker can report a violation on a rejected state, or an action violation on a step that returns to a known state. These cases affect counters and the last state of a trace. [Production coordinator](../../crates/diodor-search/src/bfs.rs)
 
 ## What TLC verified
 
@@ -36,7 +36,7 @@ TLC passed five scenarios at each of one and eight modeled producers. For the cl
 
 ## How the Rust implementation compares
 
-The production scheduler ran the same fixture at one and eight requested workers. Both reproduced the ordered raw callbacks and effects, concrete witness, predecessor and edge lists, exit code, counts and depth. A further synchronized Rust run made the second parent send first, and made the first parent wait for its own callback to be committed before closing. The shortest trace stayed `0 → 1 → 5` in the tied-failure scenario. [Rust conformance tests](../../crates/tla-search/tests/coordinator.rs) · [Independent fixture expectations](golden.json)
+The production scheduler ran the same fixture at one and eight requested workers. Both reproduced the ordered raw callbacks and effects, concrete witness, predecessor and edge lists, exit code, counts and depth. A further synchronized Rust run made the second parent send first, and made the first parent wait for its own callback to be committed before closing. The shortest trace stayed `0 → 1 → 5` in the tied-failure scenario. [Rust conformance tests](../../crates/diodor-search/tests/coordinator.rs) · [Independent fixture expectations](golden.json)
 
 | Scenario | Generated / distinct / queued | Rust exit | Trace |
 | --- | ---: | ---: | --- |
@@ -46,9 +46,9 @@ The production scheduler ran the same fixture at one and eight requested workers
 | Rejected target violates invariant | 5 / 3 / 2 | 12 | 0 → 8 |
 | Step to known state violates action property | 11 / 7 / 4 | 13 | 0 → 2 → 1 |
 
-The model corresponds to the production coordinator in `crates/tla-search/src/bfs.rs`. Its longest stream of four fits inside the Rust channel capacity of 32, and at most four parents in this graph can run together. The concrete tests observe events on the public Rust API. Channel occupancy and the coordinator’s private queue positions are internal. The model assumes total, terminating producer evaluations and abstracts away operating-system scheduling, memory limits, provider errors, reductions, the TLA+ evaluator and the checker’s algorithm for temporal properties.
+The model corresponds to the production coordinator in `crates/diodor-search/src/bfs.rs`. Its longest stream of four fits inside the Rust channel capacity of 32, and at most four parents in this graph can run together. The concrete tests observe events on the public Rust API. Channel occupancy and the coordinator’s private queue positions are internal. The model assumes total, terminating producer evaluations and abstracts away operating-system scheduling, memory limits, provider errors, reductions, the TLA+ evaluator and the checker’s algorithm for temporal properties.
 
-A second model checks what happens when the younger parent's channel fills. Four TLC runs at capacities one and two verified bounded occupancy, ordered commitment and settlement under weak fairness. At the Rust capacity of 32, a passing test drained all 40 callbacks from the younger parent. In the failing case, Rust reported the earlier parent’s invariant violation, accepted 32 speculative sends and committed none of them. Callback 33 received the stop signal. The handshake establishes send and commit order. Operating-system thread parking remains unobserved. [Mailbox model](Mailboxes.tla) · [TLC and Rust measurements](mailbox-results.json) · [Production capacity test](../../crates/tla-search/tests/mailbox.rs)
+A second model checks what happens when the younger parent's channel fills. Four TLC runs at capacities one and two verified bounded occupancy, ordered commitment and settlement under weak fairness. At the Rust capacity of 32, a passing test drained all 40 callbacks from the younger parent. In the failing case, Rust reported the earlier parent’s invariant violation, accepted 32 speculative sends and committed none of them. Callback 33 received the stop signal. The handshake establishes send and commit order. Operating-system thread parking remains unobserved. [Mailbox model](Mailboxes.tla) · [TLC and Rust measurements](mailbox-results.json) · [Production capacity test](../../crates/diodor-search/tests/mailbox.rs)
 
 The checker adopts a passing reference config plus deliberate mutants that must produce a named violation.
 
@@ -58,9 +58,9 @@ Using Kani 0.68.0 in a three-state proof, both a direct edge and a route through
 
 ## Exhaustive Rust safety check
 
-The Rust integration test calls `tla_search::search` on all 512 directed graphs on vertices 0, 1, and 2, including self-edges, crossed with all eight state invariant masks. Init yields 0, identities are exact, Next yields targets in ascending order, and deadlock checks are disabled. Each requested width, one and eight, runs all 4,096 systems.
+The Rust integration test calls `diodor_search::search` on all 512 directed graphs on vertices 0, 1, and 2, including self-edges, crossed with all eight state invariant masks. Init yields 0, identities are exact, Next yields targets in ascending order, and deadlock checks are disabled. Each requested width, one and eight, runs all 4,096 systems.
 
-The reference filters the five possible simple paths from 0 by edge membership. Their endpoints give the reachable set. The first violation is the minimum path to a bad endpoint, ordered by edge count and then lexicographically by vertex sequence, which matches ascending callback order at each branch. The test compares pass or violation, exact reachable states and completed expansions on passes, and the violation kind, concrete edges, distance, and tie-break on failures. At each width there are 1,024 passes and 3,072 violations, with 2,048 at distance zero, 896 at distance one, and 128 at distance two. [Finite sweep](../../crates/tla-search/tests/finite_state_sweep.rs)
+The reference filters the five possible simple paths from 0 by edge membership. Their endpoints give the reachable set. The first violation is the minimum path to a bad endpoint, ordered by edge count and then lexicographically by vertex sequence, which matches ascending callback order at each branch. The test compares pass or violation, exact reachable states and completed expansions on passes, and the violation kind, concrete edges, distance, and tie-break on failures. At each width there are 1,024 passes and 3,072 violations, with 2,048 at distance zero, 896 at distance one, and 128 at distance two. [Finite sweep](../../crates/diodor-search/tests/finite_state_sweep.rs)
 
 There are 128 width-eight cases eligible for a two-parent parallel window. Each has both edges from 0 to the other vertices and an empty violation mask. The synchronized coordinator fixture checks concurrent production during a tied failure and contains the diamond `0 → {1, 2} → 5`, which requires four vertices. The crate's existing tests cover duplicate events and deadlock options. The exhaustive result applies to the stated finite family and options.
 
@@ -69,14 +69,14 @@ The negative control changes `trace_through` in a separate source copy to prepen
 With the locked Cargo dependencies cached, run the sweep and synchronized fixture directly from the repository root. This command needs only the Rust toolchain.
 
 ```sh
-cargo test --offline --locked -j 1 -p tla-search --test finite_state_sweep --test coordinator -- --test-threads=1
+cargo test --offline --locked -j 1 -p diodor-search --test finite_state_sweep --test coordinator -- --test-threads=1
 ```
 
 ## When two states have the same VIEW
 
 Suppose `Next` emits `x=1` and then `x=2` from `x=0`. With `View == IF x = 0 THEN 0 ELSE 1`, both successors have the same visited key. TLC expands the first, `x=1`. The invariant `x # 2` passes. Reverse the two choices and TLC finds the invariant violation at `x=2`. With the original order, an action property that forbids stepping to 2 still fails. It sees the concrete transition `0 → 2`, even though the key was already visited.
 
-The Rust test exhausts four ways to give the three states fewer than three distinct keys. Across 512 directed graphs, eight invariant masks and two requested worker counts, it compares the search with an independent reference in 32,768 cases. It checks which state represents each visited key, which concrete transition was recorded, and the finite outcome and witness. A deliberate change that stored the representative instead of the concrete destination failed at both worker counts. These small projected graphs have at most one expandable parent per level. The mailbox and diamond tests above exercise competing parents. [Rust sweep](../../crates/tla-search/tests/finite_state_sweep.rs)
+The Rust test exhausts four ways to give the three states fewer than three distinct keys. Across 512 directed graphs, eight invariant masks and two requested worker counts, it compares the search with an independent reference in 32,768 cases. It checks which state represents each visited key, which concrete transition was recorded, and the finite outcome and witness. A deliberate change that stored the representative instead of the concrete destination failed at both worker counts. These small projected graphs have at most one expandable parent per level. The mailbox and diamond tests above exercise competing parents. [Rust sweep](../../crates/diodor-search/tests/finite_state_sweep.rs)
 
 A second example makes every state safe. At zero, the checker can reach either 1 or 2. The VIEW gives them the same key. State 1 leads to 3, while state 2 leads to 4 or 5. The first state admitted for a key determines which of those successors the checker sees.
 
@@ -98,7 +98,7 @@ From the repository root, set `JAVA` to the Java executable path and `TLA_TOOLS_
 ```sh
 python3 -B verification/search/verify.py --java "$JAVA" --jar "$TLA_TOOLS_JAR"
 python3 -B verification/search/verify_mailboxes.py --java "$JAVA" --jar "$TLA_TOOLS_JAR" --out "$fresh_dir"
-cargo test --locked -p tla-search --test coordinator --test mailbox
+cargo test --locked -p diodor-search --test coordinator --test mailbox
 ```
 
 The captured TLC runs used Temurin 25.0.5.1, one TLC worker and a Linux CPU mask of 8–11. The Rust conformance test uses concurrent producers on machines with at least two available CPUs. The native JSON records exact configs, hashes, arguments and projected traces. To regenerate it, pass the capture directory to `verification/search/evidence.py` with `--out`. [Model inputs and sample config](SearchCoordinator.cfg)

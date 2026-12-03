@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use tla_model::{DeclarationKind, Model};
-use tla_syntax::{Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
-use tla_values::{Native, Value};
+use diodor_model::{DeclarationKind, Model};
+use diodor_syntax::{Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
+use diodor_values::{Native, Value};
 
 use super::const_set::{
     MAX_CONST_FINITE_ELEMS, compile_const_set_spec, const_int, const_small_set, const_value,
@@ -22,7 +22,7 @@ use super::{
 
 pub(super) fn as_binary<'a, 'src>(
     expr: &'a Expr<'src>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<(&'a Expr<'src>, OperatorKind, &'a Expr<'src>)> {
     match &expr.kind {
         ExprKind::Binary {
@@ -50,7 +50,7 @@ pub(crate) fn compile_fast_inv_check(
 pub(crate) fn compile_fast_inv_check_in_env(
     expr: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FastInvCheck> {
     let expr = strip_group(expr);
@@ -112,10 +112,10 @@ pub(crate) fn compile_fast_inv_check_in_env(
 }
 
 fn compile_flattened_forall_pair_not_both(
-    bounds: &[tla_syntax::Bound<'_>],
+    bounds: &[diodor_syntax::Bound<'_>],
     body: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FastInvCheck> {
     let [bound] = bounds else { return None };
@@ -155,7 +155,7 @@ fn match_flat_chain_eq_const(
     expr: &Expr<'_>,
     var: &str,
     domain: &[Value],
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<(Vec<usize>, Value)> {
     let (lhs, OperatorKind::Equal, rhs) = as_binary(expr, env)? else {
@@ -199,7 +199,7 @@ fn match_flat_chain_eq_const(
     Some((ordered_slots, val))
 }
 
-fn const_literal_in_env(expr: &Expr<'_>, env: &tla_eval::Environment<'_, '_>) -> Option<Value> {
+fn const_literal_in_env(expr: &Expr<'_>, env: &diodor_eval::Environment<'_, '_>) -> Option<Value> {
     match &expr.kind {
         ExprKind::Boolean(b) => Some(Value::bool(*b)),
         ExprKind::Int(n) => Some(Value::int(*n)),
@@ -453,7 +453,7 @@ fn compile_subset_check(
 fn match_indexed_le_slot(
     expr: &Expr<'_>,
     var: &str,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<(usize, usize)> {
     let (left, op, right) = as_binary(expr, env)?;
     if op != OperatorKind::LessEqual {
@@ -620,10 +620,10 @@ pub(super) fn merge_record_set_union(
 }
 
 fn compile_forall_check(
-    bounds: &[tla_syntax::Bound<'_>],
+    bounds: &[diodor_syntax::Bound<'_>],
     body: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FastInvCheck> {
     let [bound] = bounds else {
@@ -718,7 +718,7 @@ fn compile_forall_double(
     dom_expr: &Expr<'_>,
     body: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FastInvCheck> {
     if let ExprKind::StateRead { slot, .. } = &dom_expr.kind {
@@ -961,7 +961,7 @@ type FilteredSetDomain = (usize, Option<(Arc<str>, Value)>);
 fn match_flat_pair_disjunct(
     expr: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FlatPairDisjunct> {
     let ExprKind::Junction {
@@ -1004,7 +1004,7 @@ fn match_flat_pair_disjunct(
 fn compile_flat_not_exists_pair(
     operand: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FastInvCheck> {
     let ExprKind::Junction {
@@ -1067,7 +1067,7 @@ fn match_record_field_of<'a>(expr: &'a Expr<'_>, var: &str) -> Option<&'a str> {
 fn resolve_filtered_set_domain(
     dom: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<FilteredSetDomain> {
     let dom = strip_group(dom);
     if let ExprKind::StateRead { slot, .. } = &dom.kind {
@@ -1108,7 +1108,7 @@ fn match_exists_rec_body(
     body: &Expr<'_>,
     (mvar, slot): (&str, usize),
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<(Arc<str>, Arc<str>, Vec<Value>)> {
     let (c0, c1) = match &strip_group(body).kind {
@@ -1145,7 +1145,7 @@ fn compile_slot_eq_const_or_exists_rec(
     first: &Expr<'_>,
     second: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FastInvCheck> {
     let (eq_l, OperatorKind::Equal, eq_r) = as_binary(first, env)? else {
@@ -1195,7 +1195,7 @@ fn compile_forall_pair_body(
     domain: Vec<Value>,
     body: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<FastInvCheck> {
     // Pattern 1: ~(slot[v1] = c1 /\ slot[v2] = c2)
     if let ExprKind::Prefix { operator, operand } = &body.kind

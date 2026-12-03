@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use tla_model::{DeclarationId, Model};
-use tla_syntax::{Expr, ExprKind, LocalDefinitionKind, OperatorKind};
-use tla_values::Native;
+use diodor_model::{DeclarationId, Model};
+use diodor_syntax::{Expr, ExprKind, LocalDefinitionKind, OperatorKind};
+use diodor_values::Native;
 
 use super::antecedent::{
     AntecedentCheck, GuardedAntecedentCheck, MAX_EXPANSION_DEPTH, SAFE_INT_LIMIT, SlotPrecond,
@@ -170,14 +170,14 @@ impl<'m, 'p, 'a> AntecedentAnalyzer<'m, 'p, 'a> {
 
     fn analyze_let(
         &mut self,
-        definitions: &'m [tla_syntax::LocalDefinition<'p>],
+        definitions: &'m [diodor_syntax::LocalDefinition<'p>],
         body: &'m Expr<'p>,
         depth: usize,
     ) {
         let saved = self.local_defs.clone();
         for def in definitions {
             let LocalDefinitionKind::Operator {
-                name: tla_syntax::OperatorName::Named(name),
+                name: diodor_syntax::OperatorName::Named(name),
                 parameters,
                 body: def_body,
                 ..
@@ -354,7 +354,7 @@ impl<'m, 'p, 'a> AntecedentAnalyzer<'m, 'p, 'a> {
 
     fn prove_let_branch_total(
         &mut self,
-        definitions: &'m [tla_syntax::LocalDefinition<'p>],
+        definitions: &'m [diodor_syntax::LocalDefinition<'p>],
         body: &'m Expr<'p>,
         cond: &'m Expr<'p>,
         depth: usize,
@@ -362,7 +362,7 @@ impl<'m, 'p, 'a> AntecedentAnalyzer<'m, 'p, 'a> {
         let saved = self.local_defs.clone();
         for def in definitions {
             let LocalDefinitionKind::Operator {
-                name: tla_syntax::OperatorName::Named(name),
+                name: diodor_syntax::OperatorName::Named(name),
                 parameters,
                 body: def_body,
                 ..

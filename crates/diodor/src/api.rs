@@ -4,13 +4,13 @@ use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
-use tla_model::temporal::{CompiledTemporal, PropertyClass};
-use tla_model::{BindError, DeclarationKind, DiagnosticKind, Level, Program, StartupError};
-use tla_order::FreshOrder;
-use tla_search::{Observer, Outcome, ProviderError, Violation, Witness};
-use tla_syntax::module::{Module, parse_module};
-use tla_temporal::{EdgeId, Lasso};
-use tla_values::Native;
+use diodor_model::temporal::{CompiledTemporal, PropertyClass};
+use diodor_model::{BindError, DeclarationKind, DiagnosticKind, Level, Program, StartupError};
+use diodor_order::FreshOrder;
+use diodor_search::{Observer, Outcome, ProviderError, Violation, Witness};
+use diodor_syntax::module::{Module, parse_module};
+use diodor_temporal::{EdgeId, Lasso};
+use diodor_values::Native;
 
 use crate::args::{CheckOptions, LivenessSchedule, Workers};
 use crate::provider::{Action, CheckReport as SearchReport, ConfiguredProvider, Diagnostic, State};
@@ -58,7 +58,7 @@ pub fn check(
         ));
     }
     let config =
-        tla_config::parse(cfg_text).map_err(|error| CheckError::Config(error.to_string()))?;
+        diodor_config::parse(cfg_text).map_err(|error| CheckError::Config(error.to_string()))?;
     let modules = parse_source_modules(sources)?;
     let program = Program::check(sources.root(), &modules).map_err(|e| map_bind_error(&e))?;
     let executable = program.lower().map_err(|e| map_bind_error(&e))?;
@@ -114,11 +114,11 @@ fn parse_source_modules(sources: &Sources) -> Result<Vec<Module<'_>>, CheckError
         .iter()
         .map(|(name, text)| {
             parse_module(text).map_err(|diagnostic| match diagnostic.kind {
-                tla_syntax::DiagnosticKind::UnsupportedSyntax
-                | tla_syntax::DiagnosticKind::UnknownOperator => {
+                diodor_syntax::DiagnosticKind::UnsupportedSyntax
+                | diodor_syntax::DiagnosticKind::UnknownOperator => {
                     CheckError::Unsupported(format!("{name}: {diagnostic}"))
                 }
-                tla_syntax::DiagnosticKind::ExpressionDepth => {
+                diodor_syntax::DiagnosticKind::ExpressionDepth => {
                     CheckError::ResourceLimit(format!("{name}: {diagnostic}"))
                 }
                 _ => CheckError::Syntax(format!("{name}: {diagnostic}")),
@@ -265,8 +265,8 @@ impl Observer<ConfiguredProvider<'_, '_, '_, '_, '_>> for ApiObserver<'_, '_, '_
     fn after_layer(
         &mut self,
         expanded_count: usize,
-        states: &[tla_search::Node<State, Action>],
-        edges: &[tla_search::Edge<State, Action>],
+        states: &[diodor_search::Node<State, Action>],
+        edges: &[diodor_search::Edge<State, Action>],
     ) -> ControlFlow<()> {
         let Some(live) = self.liveness.as_mut() else {
             return ControlFlow::Continue(());
@@ -319,12 +319,12 @@ impl<'m, 'c, 'p, 'ast, 'src> RunCtx<'_, 'm, 'c, 'p, 'ast, 'src> {
         temporal: Option<&CompiledTemporal<'_, '_, '_, '_>>,
     ) -> Result<CheckReport, CheckError> {
         let workers = match self.options.workers {
-            None => tla_search::Workers::Serial,
-            Some(Workers::Count(count)) => tla_search::Workers::Count(count),
-            Some(Workers::Auto) => tla_search::Workers::Auto,
+            None => diodor_search::Workers::Serial,
+            Some(Workers::Count(count)) => diodor_search::Workers::Count(count),
+            Some(Workers::Auto) => diodor_search::Workers::Auto,
         };
-        let parallel = matches!(workers, tla_search::Workers::Auto)
-            || matches!(workers, tla_search::Workers::Count(count) if count.get() > 1);
+        let parallel = matches!(workers, diodor_search::Workers::Auto)
+            || matches!(workers, diodor_search::Workers::Count(count) if count.get() > 1);
         let online = self.enable_online_edgeless(temporal, parallel);
         let retain = temporal.is_some() && !online;
         let (effective_workers, report, early) =
@@ -354,11 +354,11 @@ impl<'m, 'c, 'p, 'ast, 'src> RunCtx<'_, 'm, 'c, 'p, 'ast, 'src> {
     fn execute_search<'t>(
         &self,
         temporal: Option<&CompiledTemporal<'t, '_, '_, '_>>,
-        workers: tla_search::Workers,
+        workers: diodor_search::Workers,
         parallel: bool,
         retain: bool,
     ) -> (
-        tla_search::Workers,
+        diodor_search::Workers,
         SearchReport<'m, 'c, 'p, 'ast, 'src>,
         EarlyTemporal<'t>,
     ) {
@@ -390,14 +390,14 @@ impl<'m, 'c, 'p, 'ast, 'src> RunCtx<'_, 'm, 'c, 'p, 'ast, 'src> {
                     .map(|c| PeriodicPrefix::new(c, 1)),
             };
             let retry = self.provider.check_with_state_retention(
-                tla_search::Workers::Serial,
+                diodor_search::Workers::Serial,
                 self.options.disable_deadlock,
                 temporal.is_some(),
                 temporal.is_some(),
                 &mut retry_obs,
             );
             return (
-                tla_search::Workers::Serial,
+                diodor_search::Workers::Serial,
                 retry,
                 retry_obs.take_temporal(),
             );
@@ -408,7 +408,7 @@ impl<'m, 'c, 'p, 'ast, 'src> RunCtx<'_, 'm, 'c, 'p, 'ast, 'src> {
     fn build_report<'t>(
         &self,
         temporal: Option<&CompiledTemporal<'t, '_, '_, '_>>,
-        workers: tla_search::Workers,
+        workers: diodor_search::Workers,
         report: &SearchReport<'_, '_, '_, '_, '_>,
         early: EarlyTemporal<'t>,
     ) -> Result<CheckReport, CheckError> {
@@ -462,7 +462,7 @@ impl<'m, 'c, 'p, 'ast, 'src> RunCtx<'_, 'm, 'c, 'p, 'ast, 'src> {
         report: &SearchReport<'_, '_, '_, '_, '_>,
         depth: Option<usize>,
     ) -> Result<CheckStatus, CheckError> {
-        let stats = tla_eval::TlcStats {
+        let stats = diodor_eval::TlcStats {
             generated: report
                 .counters
                 .map_or(0, |c| i32::try_from(c.generated).unwrap_or(i32::MAX)),
@@ -489,7 +489,7 @@ impl<'m, 'c, 'p, 'ast, 'src> RunCtx<'_, 'm, 'c, 'p, 'ast, 'src> {
         &self,
         compiled: &CompiledTemporal<'t, '_, '_, '_>,
         report: &SearchReport<'_, '_, '_, '_, '_>,
-        workers: tla_search::Workers,
+        workers: diodor_search::Workers,
         early: EarlyTemporal<'t>,
     ) -> Result<Option<Counterexample>, CheckError> {
         let mut state_cache = early.cache;
@@ -555,15 +555,15 @@ impl<'m, 'c, 'p, 'ast, 'src> RunCtx<'_, 'm, 'c, 'p, 'ast, 'src> {
         }
     }
 
-    fn temporal_worker_count(&self, workers: tla_search::Workers) -> usize {
+    fn temporal_worker_count(&self, workers: diodor_search::Workers) -> usize {
         if self.provider.requires_serial_evaluation() {
             return 1;
         }
         let hardware = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
         match workers {
-            tla_search::Workers::Serial => 1,
-            tla_search::Workers::Count(count) => count.get().min(hardware),
-            tla_search::Workers::Auto => hardware,
+            diodor_search::Workers::Serial => 1,
+            diodor_search::Workers::Count(count) => count.get().min(hardware),
+            diodor_search::Workers::Auto => hardware,
         }
     }
 
@@ -686,7 +686,7 @@ impl<'m, 'c, 'p, 'ast, 'src> RunCtx<'_, 'm, 'c, 'p, 'ast, 'src> {
         next: Option<&State>,
     ) -> Result<Vec<(String, String)>, CheckError> {
         if let Ok(Some(alias)) = self.provider.evaluate_alias(state, next)
-            && alias.kind() == tla_values::Kind::Record
+            && alias.kind() == diodor_values::Kind::Record
             && let Ok(entries) = alias.entries()
         {
             return entries
@@ -721,7 +721,7 @@ fn is_unordered_runtime_string<S, A, P>(outcome: &Outcome<S, A, P, Diagnostic>) 
             ..
         } if matches!(
             error.kind,
-            tla_eval::ErrorKind::Value(tla_values::ValueError::UnorderedRuntimeString)
+            diodor_eval::ErrorKind::Value(diodor_values::ValueError::UnorderedRuntimeString)
         )
     )
 }

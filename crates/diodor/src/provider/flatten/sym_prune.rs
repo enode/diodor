@@ -13,14 +13,14 @@
 
 use std::collections::HashSet;
 
-use tla_eval::relation::CompiledNext;
-use tla_eval::{Environment, Parameter};
-use tla_model::{Model, Predicate, PropertyCheck};
-use tla_syntax::{
+use diodor_eval::relation::CompiledNext;
+use diodor_eval::{Environment, Parameter};
+use diodor_model::{Model, Predicate, PropertyCheck};
+use diodor_syntax::{
     Binder, Bound, ExceptSelector, Expr, ExprKind, LocalDefinitionKind, OperatorKind, OperatorName,
     QuantifierBindings, QuantifierKind,
 };
-use tla_values::{SymmetryGroup, Value};
+use diodor_values::{SymmetryGroup, Value};
 
 use super::super::Action;
 
@@ -433,7 +433,7 @@ fn walk_bounds<'src>(
 }
 
 fn walk_let<'src>(
-    definitions: &[tla_syntax::LocalDefinition<'src>],
+    definitions: &[diodor_syntax::LocalDefinition<'src>],
     body: &Expr<'src>,
     env: &Environment<'_, 'src>,
     group: &SymmetryGroup,

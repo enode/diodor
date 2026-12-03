@@ -1,4 +1,4 @@
-use tla_values::{Value, fast_hash_value, repr_hash_value};
+use diodor_values::{Value, fast_hash_value, repr_hash_value};
 
 pub(super) const PACK_PTR_CACHE_MIN_SIZE: usize = 4096;
 pub(super) const PACK_PTR_CACHE_MAX_SIZE: usize = 16384;
@@ -251,13 +251,13 @@ impl SlotDict {
                 if existing.same_representation(value) {
                     return id;
                 }
-                if !self.uses_repr_hash && tla_values::equal_value(existing, value) {
+                if !self.uses_repr_hash && diodor_values::equal_value(existing, value) {
                     self.has_extensional_alias = true;
                     self.uses_repr_hash = true;
                     self.rehash_with_repr_hash();
                     return self.intern_hashed(slot_idx, value, Some(ext_hash));
                 }
-                if !self.has_extensional_alias && tla_values::equal_value(existing, value) {
+                if !self.has_extensional_alias && diodor_values::equal_value(existing, value) {
                     self.has_extensional_alias = true;
                 }
             }
@@ -420,7 +420,9 @@ impl SlotDict {
             if slot.hash == ext_hash {
                 let id = slot.id_plus_one - 1;
                 let existing = &self.values[usize::try_from(id).unwrap_or(0)];
-                if existing.same_representation(value) || tla_values::equal_value(existing, value) {
+                if existing.same_representation(value)
+                    || diodor_values::equal_value(existing, value)
+                {
                     return Some(id);
                 }
             }

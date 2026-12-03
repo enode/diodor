@@ -1,4 +1,4 @@
-use tla_values::{Enumeration, Kind, Native, Value};
+use diodor_values::{Enumeration, Kind, Native, Value};
 
 use super::const_set::{
     elem_in_const_set, elem_in_const_set_spec, elem_in_const_set_spec_incremental,

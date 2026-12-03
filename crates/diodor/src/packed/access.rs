@@ -1,5 +1,5 @@
-use tla_search::StateId;
-use tla_values::Value;
+use diodor_search::StateId;
+use diodor_values::Value;
 
 use crate::provider::State;
 
@@ -347,7 +347,8 @@ impl FramePacker {
             let slot = usize::from(s);
             let a = self.rows.get(id_start + slot);
             let b = u32::from(new_id);
-            if a != b && !tla_values::equal_value(self.dicts[slot].get(a), self.dicts[slot].get(b))
+            if a != b
+                && !diodor_values::equal_value(self.dicts[slot].get(a), self.dicts[slot].get(b))
             {
                 return false;
             }
@@ -358,7 +359,7 @@ impl FramePacker {
             }
             let a = self.rows.get(id_start + i);
             let b = self.rows.get(parent_start + i);
-            if a != b && !tla_values::equal_value(self.dicts[i].get(a), self.dicts[i].get(b)) {
+            if a != b && !diodor_values::equal_value(self.dicts[i].get(a), self.dicts[i].get(b)) {
                 return false;
             }
         }

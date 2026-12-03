@@ -30,10 +30,10 @@ mod eval;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 
-use tla_eval::Parameter;
-use tla_eval::relation::CompiledNext;
-use tla_search::{FastNextSink, StateId};
-use tla_syntax::Expr;
+use diodor_eval::Parameter;
+use diodor_eval::relation::CompiledNext;
+use diodor_search::{FastNextSink, StateId};
+use diodor_syntax::Expr;
 
 use crate::packed::FramePacker;
 
@@ -71,11 +71,11 @@ pub(super) struct PackedDirectPlan<'r, 'a> {
     num_vars: usize,
     actions: Vec<PackedDirectAction<'r, 'a>>,
     guard_count: usize,
-    guard_vms: Vec<Option<tla_eval::vm::VmProgram>>,
+    guard_vms: Vec<Option<diodor_eval::vm::VmProgram>>,
     guard_index: Option<BitmaskGuardIndex>,
     proj_blocks: Option<ProjBlockPlan>,
     write_count: usize,
-    write_vms: Vec<Option<tla_eval::vm::VmProgram>>,
+    write_vms: Vec<Option<diodor_eval::vm::VmProgram>>,
     compiled_count: usize,
     /// Single-slot pure state constraints: `(check_idx, slot)`.
     constraints: Vec<(usize, u8)>,
@@ -203,7 +203,7 @@ impl<'r, 'a> PackedDirectPlan<'r, 'a> {
         'p: 'a,
         'a: 'r,
     {
-        if tla_eval::vm::vm_mode() == tla_eval::vm::VmMode::Check {
+        if diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::Check {
             return None;
         }
         let packer = packer_any.downcast_ref::<FramePacker>()?;
@@ -236,7 +236,7 @@ impl<'r, 'a> PackedDirectPlan<'r, 'a> {
         provider: &FlattenedProvider<'r, 'a, 'm, '_, 'p, '_, '_>,
         packer_any: &dyn std::any::Any,
         range: std::ops::Range<usize>,
-        on_parent: &mut tla_search::PackedDirectSliceCallback<
+        on_parent: &mut diodor_search::PackedDirectSliceCallback<
             '_,
             State,
             Action,
@@ -249,7 +249,7 @@ impl<'r, 'a> PackedDirectPlan<'r, 'a> {
         'p: 'a,
         'a: 'r,
     {
-        if tla_eval::vm::vm_mode() == tla_eval::vm::VmMode::Check {
+        if diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::Check {
             return false;
         }
         let Some(packer) = packer_any.downcast_ref::<FramePacker>() else {
