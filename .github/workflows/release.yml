@@ -33,6 +33,8 @@ jobs:
       - name: Resolve release ref
         id: ref
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           REF_TYPE: ${{ github.ref_type }}
@@ -54,11 +56,34 @@ jobs:
             exit 1
           fi
           if [[ ! "$EVENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Invalid event commit SHA: $EVENT_SHA"
+            echo "::error::Invalid event SHA: $EVENT_SHA"
+            exit 1
+          fi
+          ref_json=$(gh api "repos/${REPO}/git/ref/tags/${tag}")
+          obj_type=$(printf '%s' "$ref_json" | jq -r '.object.type')
+          obj_sha=$(printf '%s' "$ref_json" | jq -r '.object.sha')
+          raw_sha="$obj_sha"
+          peels=0
+          while [[ "$obj_type" == "tag" ]]; do
+            peels=$((peels + 1))
+            if (( peels > 5 )); then
+              echo "::error::Tag ${tag} nested tag depth exceeded 5"
+              exit 1
+            fi
+            tag_json=$(gh api "repos/${REPO}/git/tags/${obj_sha}")
+            obj_type=$(printf '%s' "$tag_json" | jq -r '.object.type')
+            obj_sha=$(printf '%s' "$tag_json" | jq -r '.object.sha')
+          done
+          if [[ "$obj_type" != "commit" ]]; then
+            echo "::error::Tag refs/tags/${tag} resolves to ${obj_type}:${obj_sha}, expected a commit"
+            exit 1
+          fi
+          if [[ "$EVENT_SHA" != "$obj_sha" && "$EVENT_SHA" != "$raw_sha" ]]; then
+            echo "::error::Event SHA ${EVENT_SHA} matches neither refs/tags/${tag} (${raw_sha}) nor peeled commit (${obj_sha}); refusing to build"
             exit 1
           fi
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-          printf 'sha=%s\n' "$EVENT_SHA" >> "$GITHUB_OUTPUT"
+          printf 'sha=%s\n' "$obj_sha" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.target }}
