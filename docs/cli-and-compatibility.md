@@ -52,12 +52,12 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 `diodor` provides two visited-state identity modes:
 
-- **Exact (default — 0% collision risk):** Stores canonical state representations and verifies full structural equality on every visited-state lookup. Unlike 64-bit hash-only checkers, exact mode can never miss a reachable state or counterexample due to a hash collision. Required for temporal liveness checking.
+- **Exact (default — full structural comparison):** Stores canonical state representations and verifies full structural equality on every visited-state lookup, avoiding fingerprint collisions. Required for temporal liveness checking.
 - **`--fingerprint` (128-bit probabilistic safety mode):** Stores 128-bit (`u128`) state fingerprints instead of full state keys, reducing memory footprint and accelerating BFS on very large safety state spaces. Safety-only; temporal liveness properties require exact mode.
 
-## TLC v1.8.0 parity & compatibility
+## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 50/50 cases in CI; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 50 cases in CI — 18 hand-written edge cases + 32 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 
@@ -72,7 +72,7 @@ See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Explicit-state BFS safety checking (serial & parallel) | Supported | Exact state identity by default (0% collision risk); `--fingerprint` (`u128`) opt-in |
+| Explicit-state BFS safety checking (serial & parallel) | Supported | Full structural state identity by default; `--fingerprint` (`u128`) opt-in |
 | Invariants, deadlocks, assumptions, `CONSTRAINT` / `ACTION_CONSTRAINT` | Supported | Matches TLC exit codes (`0`, `10`, `11`, `12`, `14`, `75`, `150`, `151`) |
 | `SYMMETRY`, `VIEW`, `ALIAS`, `POSTCONDITION` | Supported | Orbit-canonical symmetry reduction + witness aliasing |
 | Temporal liveness (`PROPERTIES`, `WF`/`SF`, action properties) | Supported | Final scheduling (`-lncheck final`); requires exact state identity |
@@ -83,6 +83,7 @@ See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
 | `-coverage` (source-location coverage profiling) | Unsupported | Exits `3` |
 | Simulation mode (`-simulate`) & `-lncheck` during-search | Unsupported | Explicit BFS + final liveness check only |
 | Distributed TLC / checkpoint resume | Unsupported | Single-node multicore execution |
+| `TLAPS` proof modules (`EXTENDS TLAPS`) | Unsupported | External proof libraries (such as `Bakery-Boulangerie/MCBakery` and `ewd840/EWD840` in `tlaplus/Examples`) are not bundled in `tla2tools.jar` or `diodor` |
 
 ## Related Documentation
 

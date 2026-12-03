@@ -15,7 +15,7 @@ If you are reproducing a bug, auditing the checker, or working in a fork:
 ### Prerequisites
 
 - **Rust toolchain:** Pinned in [rust-toolchain.toml](rust-toolchain.toml) (`1.100.1`, Rust 2024 edition, with `clippy` and `rustfmt`). `rustup` selects it automatically.
-- **Node.js:** `22.13` or newer (for the idiom ratchet and dependency DAG checks).
+- **Node.js:** `22.13` or newer (CI runs Node `26` for the idiom ratchet and dependency DAG checks).
 - **Python 3:** `3.10` or newer (for differential tests and public benchmarks).
 - **Java (optional):** Required only if you run the live TLC `v1.8.0` differential suite (`make diff-1.8`).
 
@@ -45,3 +45,7 @@ Changes on `main` are gated by `bash scripts/quality.sh` (see [docs/rust-quality
   - Thread-local and global caches (`thread_local!`, `OnceLock`, `LazyLock`) are budgeted and must not grow outside `worker_caches.rs`.
 - **Workspace crate DAG (`scripts/quality/production-deps.mjs`):** Internal crate dependencies must respect the acyclic layering enforced in `WORKSPACE_DAG`, and no test-only crates may reach the shipped `diodor` binary.
 - **Dependency policy (`deny.toml`):** Dependencies must be locked in `Cargo.lock` and use an allowed license (`MIT`, `Apache-2.0`, `Unicode-3.0`, or `Unlicense`).
+
+## Code of Conduct
+
+Participation in `diodor` issues and discussions is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).

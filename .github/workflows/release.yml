@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to build and upload assets for (e.g. v0.1.0)
+        description: Release tag (must match the dispatched tag ref, e.g. v0.1.0)
         required: true
         type: string
 
@@ -23,8 +23,71 @@ env:
   CARGO_INCREMENTAL: '0'
 
 jobs:
+  resolve:
+    name: Resolve release tag
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.ref.outputs.tag }}
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - name: Resolve release ref
+        id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF_TYPE" != "tag" ]]; then
+            echo "::error::Release workflow must run on a tag ref (got ${REF_TYPE}:${REF_NAME}) so build provenance matches the released commit"
+            exit 1
+          fi
+          tag="$REF_NAME"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_TAG" != "$tag" ]]; then
+            echo "::error::Dispatched tag input (${INPUT_TAG}) does not match ref (${tag})"
+            exit 1
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid release tag: $tag"
+            exit 1
+          fi
+          if [[ ! "$EVENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid event SHA: $EVENT_SHA"
+            exit 1
+          fi
+          ref_json=$(gh api "repos/${REPO}/git/ref/tags/${tag}")
+          obj_type=$(printf '%s' "$ref_json" | jq -r '.object.type')
+          obj_sha=$(printf '%s' "$ref_json" | jq -r '.object.sha')
+          raw_sha="$obj_sha"
+          peels=0
+          while [[ "$obj_type" == "tag" ]]; do
+            peels=$((peels + 1))
+            if (( peels > 5 )); then
+              echo "::error::Tag ${tag} nested tag depth exceeded 5"
+              exit 1
+            fi
+            tag_json=$(gh api "repos/${REPO}/git/tags/${obj_sha}")
+            obj_type=$(printf '%s' "$tag_json" | jq -r '.object.type')
+            obj_sha=$(printf '%s' "$tag_json" | jq -r '.object.sha')
+          done
+          if [[ "$obj_type" != "commit" ]]; then
+            echo "::error::Tag refs/tags/${tag} resolves to ${obj_type}:${obj_sha}, expected a commit"
+            exit 1
+          fi
+          if [[ "$EVENT_SHA" != "$obj_sha" && "$EVENT_SHA" != "$raw_sha" ]]; then
+            echo "::error::Event SHA ${EVENT_SHA} matches neither refs/tags/${tag} (${raw_sha}) nor peeled commit (${obj_sha}); refusing to build"
+            exit 1
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          printf 'sha=%s\n' "$obj_sha" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.target }}
+    needs: resolve
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -38,28 +101,10 @@ jobs:
           - os: macos-15
             target: aarch64-apple-darwin
     steps:
-      - name: Resolve release ref
-        id: ref
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            tag="$INPUT_TAG"
-          else
-            tag="$REF_NAME"
-          fi
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
-            echo "::error::Invalid release tag: $tag"
-            exit 1
-          fi
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-      - name: Check out release tag
+      - name: Check out release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.ref.outputs.tag }}
+          ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
       - name: Cache Cargo dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -75,7 +120,7 @@ jobs:
         run: ./target/release/diodor --help >/dev/null
       - name: Package release archive
         env:
-          TAG: ${{ steps.ref.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.tag }}
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
@@ -92,7 +137,7 @@ jobs:
           tar -C "$RUNNER_TEMP" -czf "dist/${name}.tar.gz" "${name}"
       - name: Smoke-test unpacked archive and java shim
         env:
-          TAG: ${{ steps.ref.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.tag }}
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
@@ -112,35 +157,26 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  public-examples:
+    name: Verify public examples differential parity
+    needs: resolve
+    uses: ./.github/workflows/public-examples.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+
   publish:
     name: Publish GitHub Release assets
-    needs: build
+    needs: [resolve, build, public-examples]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - name: Resolve release tag
-        id: ref
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            tag="$INPUT_TAG"
-          else
-            tag="$REF_NAME"
-          fi
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
-            echo "::error::Invalid release tag: $tag"
-            exit 1
-          fi
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-      - name: Check out release tag for CHANGELOG notes
+      - name: Check out release commit for CHANGELOG notes
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.ref.outputs.tag }}
+          ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
       - name: Download built archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -154,9 +190,15 @@ jobs:
           cd dist
           sha256sum diodor-*.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/diodor-*.tar.gz
+            dist/SHA256SUMS.txt
       - name: Extract release notes from CHANGELOG.md
         env:
-          TAG: ${{ steps.ref.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
           ver="${TAG#v}"
@@ -165,18 +207,58 @@ jobs:
             found && index($0, "## [") == 1 { exit }
             found { print }
           ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md" || true
-      - name: Create or update GitHub Release
+      - name: Create GitHub Release and upload assets
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.ref.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          SHA: ${{ needs.resolve.outputs.sha }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          ref_json=$(gh api "repos/${REPO}/git/ref/tags/${TAG}")
+          obj_type=$(printf '%s' "$ref_json" | jq -r '.object.type')
+          remote_sha=$(printf '%s' "$ref_json" | jq -r '.object.sha')
+          peels=0
+          while [[ "$obj_type" == "tag" ]]; do
+            peels=$((peels + 1))
+            if (( peels > 5 )); then
+              echo "::error::Tag ${TAG} nested tag depth exceeded 5"
+              exit 1
+            fi
+            tag_json=$(gh api "repos/${REPO}/git/tags/${remote_sha}")
+            obj_type=$(printf '%s' "$tag_json" | jq -r '.object.type')
+            remote_sha=$(printf '%s' "$tag_json" | jq -r '.object.sha')
+          done
+          if [[ "$obj_type" != "commit" || "$remote_sha" != "$SHA" ]]; then
+            echo "::error::Tag refs/tags/${TAG} resolves to ${obj_type}:${remote_sha}, expected commit:${SHA}; refusing to publish"
+            exit 1
+          fi
           if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             if [[ -s "$RUNNER_TEMP/release-notes.md" ]]; then
-              gh release create "$TAG" --repo "$REPO" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+              gh release create "$TAG" --repo "$REPO" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
             else
-              gh release create "$TAG" --repo "$REPO" --title "$TAG" --generate-notes
+              gh release create "$TAG" --repo "$REPO" --verify-tag --title "$TAG" --generate-notes
             fi
           fi
-          gh release upload "$TAG" --repo "$REPO" --clobber dist/diodor-*.tar.gz dist/SHA256SUMS.txt
+          existing_json=$(gh api "repos/${REPO}/releases/tags/${TAG}")
+          upload_or_verify() {
+            local file="$1"
+            local name
+            name=$(basename "$file")
+            local local_sha
+            local_sha=$(sha256sum "$file" | awk '{print $1}')
+            local remote_digest
+            remote_digest=$(printf '%s' "$existing_json" | jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest // "MISSING_DIGEST"' | head -n 1)
+            if [[ -z "$remote_digest" ]]; then
+              gh release upload "$TAG" --repo "$REPO" "$file"
+            elif [[ "$remote_digest" == "sha256:${local_sha}" ]]; then
+              echo "Skipping ${name}: already uploaded with matching sha256:${local_sha}"
+            else
+              echo "::error::Existing release asset ${name} has digest ${remote_digest}, expected sha256:${local_sha}; refusing to overwrite"
+              exit 1
+            fi
+          }
+          for archive in dist/diodor-*.tar.gz; do
+            upload_or_verify "$archive"
+          done
+          upload_or_verify dist/SHA256SUMS.txt

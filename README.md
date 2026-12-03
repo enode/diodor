@@ -1,7 +1,7 @@
 # diodor
 
-A fast, explicit-state TLA+ model checker and module inspector written in safe Rust (`#![forbid(unsafe_code)]`, Rust 2024, MSRV `1.100.0`).
-Built for **TLC v1.8.0** parity, exact state identity by default, and zero-edit CI drop-in replacement.
+A fast, explicit-state TLA+ model checker and module inspector written in safe Rust (`#![forbid(unsafe_code)]`, Rust 2024, MSRV `1.100.1`).
+Built for **TLC v1.8.0** compatibility, exact state identity by default, and zero-edit CI drop-in replacement.
 
 > Named after **Diodorus Cronus** (d. c. 284 BCE), whose *Master Argument* on necessity and time inspired Arthur Prior's tense logic — a forerunner of temporal logic and TLA+.
 
@@ -26,7 +26,7 @@ Run model checking:
 Existing CI scripts can switch to `diodor` without editing `verify.sh` via the `java` shim, which intercepts `tlc2.TLC` invocations on `PATH` and forwards all other `java` calls to the real JVM:
 `export PATH="/path/to/diodor/scripts/drop-in:$PATH"` (optional fallback on unsupported TLC flags: `export DIODOR_FALLBACK_TLC=1`).
 
-Embed directly as a Rust library (`diodor = { git = "https://github.com/enode/diodor", default-features = false }`):
+Embed directly as a Rust library (`diodor = { git = "https://github.com/enode/diodor", tag = "v0.1.0", default-features = false }`):
 
 ```rust
 use diodor::{CheckOptions, CheckStatus, Sources, StateIdentity, Workers, check};
@@ -54,10 +54,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Highlights
 
-- **Exact State Identity:** Canonical state representations with 0% hash-collision risk by default; verifies full structural equality so reachable states and counterexamples are never missed by fingerprint collisions.
+- **Exact State Identity:** Stores canonical state representations and verifies full structural equality by default, avoiding fingerprint collisions.
 - **128-bit Fingerprint Mode:** Optional `--fingerprint` (`u128`) visited set for reduced memory usage and faster BFS exploration on large safety models.
-- **TLC v1.8.0 Parity:** Comprehensive coverage for modules, instances, standard operators, config directives, action properties, and temporal liveness (`WF`/`SF`), differential-tested against live TLC `v1.8.0` (with TLC `v1.7.4` retained as the frozen oracle for `FP64` hashing, canonical ordering, and coordinator self-verification).
-- **Verified & Safe Rust:** Coordinator protocols model-checked in TLA+, bounded Kani proof on predecessor links, seeded fast-path parity (`1w`/`4w`/`fp128` vs reference) and grammar-aware differential fuzzing, and `#![forbid(unsafe_code)]` across all workspace crates (disable the default C `mimalloc` allocator with `--no-default-features --features cli`, or `default-features = false` as a library).
+- **Differential-Tested Against TLC v1.8.0:** Broad coverage for modules, instances, standard operators, config directives, action properties, and temporal liveness (`WF`/`SF`), differential-tested on every PR/push across 50 specs (18 hand-written + 32 seeded generated) against live TLC `v1.8.0`, plus 15 curated `tlaplus/Examples` specs nightly and at release (TLC `v1.7.4` is retained as the frozen oracle for `FP64` hashing, canonical ordering, and coordinator self-verification; unsupported flags such as `-simulate`, `-continue`, and `-coverage` are listed in [docs/cli-and-compatibility.md](docs/cli-and-compatibility.md)).
+- **Verified & Safe Rust:** Coordinator protocols model-checked in TLA+ in CI, a checked-in bounded Kani proof on predecessor links (not run in CI), seeded fast-path parity (`1w`/`4w`/`fp128` vs reference), grammar-aware differential fuzzing, and `#![forbid(unsafe_code)]` across all workspace crates (disable the default C `mimalloc` allocator with `--no-default-features --features cli`, or `default-features = false` as a library).
 
 ## Benchmarks
 
