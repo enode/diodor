@@ -1,10 +1,10 @@
 use std::time::{Duration, Instant};
 
-use tla_model::Program;
-use tla_search::{Outcome, Workers};
-use tla_syntax::module::parse_module;
-use tla_temporal::verify_lasso;
-use tla_values::Native;
+use diodor_model::Program;
+use diodor_search::{Outcome, Workers};
+use diodor_syntax::module::parse_module;
+use diodor_temporal::verify_lasso;
+use diodor_values::Native;
 
 use super::*;
 use crate::provider::ConfiguredProvider;
@@ -30,7 +30,7 @@ const ROOMY: Limits = Limits {
     max_work: usize::MAX,
     max_witness_edges: usize::MAX,
 };
-const MEMORY: tla_temporal::Error = tla_temporal::Error::LimitExceeded(Resource::Memory);
+const MEMORY: diodor_temporal::Error = diodor_temporal::Error::LimitExceeded(Resource::Memory);
 
 fn with_model(
     spec: &str,
@@ -41,7 +41,7 @@ fn with_model(
     let program = Program::check(modules[0].name.text, &modules).unwrap();
     let executable = program.lower().unwrap();
     let config_text = format!("SPECIFICATION {spec} PROPERTY {property}");
-    let config = tla_config::parse(&config_text).unwrap();
+    let config = diodor_config::parse(&config_text).unwrap();
     let model = executable.bind(&config).unwrap();
     let mut provider = ConfiguredProvider::new(&model, Native::utf16());
     let compiled = provider.compile_temporal().unwrap().unwrap();
@@ -54,7 +54,7 @@ fn with_model(
 // Find the byte immediately below the whole check's minimum peak budget.
 // This keeps the fixture independent of allocator accounting and word size.
 fn below_whole_peak(graph: &Graph, goal: &Formula, fairness: &[Fairness]) -> Limits {
-    tla_temporal::check(graph, goal, fairness, ROOMY).expect("the high-budget control must fit");
+    diodor_temporal::check(graph, goal, fairness, ROOMY).expect("the high-budget control must fit");
     let (mut low, mut high) = (0, ROOMY.max_allocated_bytes);
     while high - low > 1 {
         let mid = low + (high - low) / 2;
@@ -62,7 +62,7 @@ fn below_whole_peak(graph: &Graph, goal: &Formula, fairness: &[Fairness]) -> Lim
             max_allocated_bytes: mid,
             ..ROOMY
         };
-        match tla_temporal::check(graph, goal, fairness, limits) {
+        match diodor_temporal::check(graph, goal, fairness, limits) {
             Ok(_) => high = mid,
             Err(MEMORY) => low = mid,
             Err(error) => panic!("unexpected kernel error: {error}"),
@@ -87,20 +87,20 @@ fn conjunction_retries_under_shared_fairness() {
         assert_eq!(fairness.len(), 1);
         let limits = below_whole_peak(graph, &goal, fairness);
         assert_eq!(
-            tla_temporal::check(graph, &goal, fairness, limits),
+            diodor_temporal::check(graph, &goal, fairness, limits),
             Err(MEMORY)
         );
         for part in parts {
             assert_eq!(
-                tla_temporal::check(graph, part, fairness, limits),
+                diodor_temporal::check(graph, part, fairness, limits),
                 Ok(Verdict::Holds)
             );
         }
         assert!(matches!(
-            tla_temporal::check(graph, &goal, &[], ROOMY),
+            diodor_temporal::check(graph, &goal, &[], ROOMY),
             Ok(Verdict::Violated(_))
         ));
-        let whole = tla_temporal::check(graph, &goal, fairness, ROOMY).unwrap();
+        let whole = diodor_temporal::check(graph, &goal, fairness, ROOMY).unwrap();
         assert_eq!(whole, Verdict::Holds);
         assert_eq!(
             check_goal(graph, &goal, fairness, limits, false).unwrap(),
@@ -119,20 +119,21 @@ fn conjunction_replays_a_fair_violation_and_preserves_completed_witness() {
         };
         let limits = below_whole_peak(graph, &goal, fairness);
         assert_eq!(
-            tla_temporal::check(graph, &goal, fairness, limits),
+            diodor_temporal::check(graph, &goal, fairness, limits),
             Err(MEMORY)
         );
         assert_eq!(
-            tla_temporal::check(graph, &parts[0], fairness, limits),
+            diodor_temporal::check(graph, &parts[0], fairness, limits),
             Ok(Verdict::Holds)
         );
         for part in &parts[1..] {
             assert!(matches!(
-                tla_temporal::check(graph, part, fairness, limits),
+                diodor_temporal::check(graph, part, fairness, limits),
                 Ok(Verdict::Violated(_))
             ));
         }
-        let Verdict::Violated(whole) = tla_temporal::check(graph, &goal, fairness, ROOMY).unwrap()
+        let Verdict::Violated(whole) =
+            diodor_temporal::check(graph, &goal, fairness, ROOMY).unwrap()
         else {
             panic!("expected a monolithic violation");
         };
@@ -159,18 +160,18 @@ fn conjunction_keeps_the_residual_specification_antecedent() {
         };
         let fairness = compiled.fairness();
         assert!(matches!(
-            tla_temporal::check(graph, consequent, fairness, ROOMY),
+            diodor_temporal::check(graph, consequent, fairness, ROOMY),
             Ok(Verdict::Violated(_))
         ));
         let limits = below_whole_peak(graph, &goal, fairness);
         for part in parts {
             let goal = Formula::Implies(antecedent.clone(), Box::new(part.clone()));
             assert_eq!(
-                tla_temporal::check(graph, &goal, fairness, limits),
+                diodor_temporal::check(graph, &goal, fairness, limits),
                 Ok(Verdict::Holds)
             );
         }
-        let whole = tla_temporal::check(graph, &goal, fairness, ROOMY).unwrap();
+        let whole = diodor_temporal::check(graph, &goal, fairness, ROOMY).unwrap();
         assert_eq!(whole, Verdict::Holds);
         assert_eq!(
             check_goal(graph, &goal, fairness, limits, true).unwrap(),
@@ -233,7 +234,7 @@ fn conjunction_leaves_other_shapes_and_explicit_limits_unchanged() {
             },
         ] {
             assert_eq!(
-                tla_temporal::check(graph, &goal, fairness, explicit),
+                diodor_temporal::check(graph, &goal, fairness, explicit),
                 Err(MEMORY)
             );
             assert!(matches!(
@@ -248,7 +249,7 @@ fn conjunction_leaves_other_shapes_and_explicit_limits_unchanged() {
         };
         assert!(matches!(
             check_goal(graph, &goal, fairness, truncated, false),
-            Err(Error::Kernel(tla_temporal::Error::LimitExceeded(
+            Err(Error::Kernel(diodor_temporal::Error::LimitExceeded(
                 Resource::ProductEdges
             )))
         ));
@@ -264,15 +265,15 @@ fn conjunction_cannot_succeed_with_an_unfinished_arm_or_missing_edges() {
         let easy = Formula::Eventually(Box::new(Formula::True));
         let unfinished = Formula::And(vec![easy.clone(), goal.clone()]);
         assert_eq!(
-            tla_temporal::check(graph, &easy, fairness, limits),
+            diodor_temporal::check(graph, &easy, fairness, limits),
             Ok(Verdict::Holds)
         );
         assert_eq!(
-            tla_temporal::check(graph, &goal, fairness, limits),
+            diodor_temporal::check(graph, &goal, fairness, limits),
             Err(MEMORY)
         );
         assert_eq!(
-            tla_temporal::check(graph, &unfinished, fairness, limits),
+            diodor_temporal::check(graph, &unfinished, fairness, limits),
             Err(MEMORY)
         );
         assert!(matches!(
@@ -316,7 +317,7 @@ ReachTwo == []<>(2 \in done)
     let executable = program.lower().unwrap();
 
     // 1. Unconstrained: all 3 fairness clauses match Next ordinals and AllReached holds.
-    let cfg_ok = tla_config::parse("SPECIFICATION Fair\nPROPERTY AllReached").unwrap();
+    let cfg_ok = diodor_config::parse("SPECIFICATION Fair\nPROPERTY AllReached").unwrap();
     let model_ok = executable.bind(&cfg_ok).unwrap();
     let mut prov_ok = ConfiguredProvider::new(&model_ok, Native::utf16());
     let compiled_ok = prov_ok.compile_temporal().unwrap().unwrap();
@@ -333,7 +334,7 @@ ReachTwo == []<>(2 \in done)
     assert_eq!(check(&compiled_ok, &rep_ok.graph).unwrap(), None);
 
     // 2. Failing lasso: without WF(Reset), stuttering at done = Actors violates []<>(x = 0).
-    let cfg_fail = tla_config::parse("SPECIFICATION UnfairReset\nPROPERTY ReachZero").unwrap();
+    let cfg_fail = diodor_config::parse("SPECIFICATION UnfairReset\nPROPERTY ReachZero").unwrap();
     let model_fail = executable.bind(&cfg_fail).unwrap();
     let mut prov_fail = ConfiguredProvider::new(&model_fail, Native::utf16());
     let compiled_fail = prov_fail.compile_temporal().unwrap().unwrap();
@@ -351,7 +352,7 @@ ReachTwo == []<>(2 \in done)
     // 3. Constrained model: BFS witness reuse MUST be disabled so constrained-out Step(2)
     // stays enabled in (x = 1, done = {1}), making WF_vars(Step(2)) rule out stuttering.
     let cfg_con =
-        tla_config::parse("SPECIFICATION Fair\nCONSTRAINT Limit\nPROPERTY ReachTwo").unwrap();
+        diodor_config::parse("SPECIFICATION Fair\nCONSTRAINT Limit\nPROPERTY ReachTwo").unwrap();
     let model_con = executable.bind(&cfg_con).unwrap();
     let mut prov_con = ConfiguredProvider::new(&model_con, Native::utf16());
     let compiled_con = prov_con.compile_temporal().unwrap().unwrap();

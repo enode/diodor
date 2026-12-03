@@ -9,12 +9,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use tla_model::{DeclarationId, DeclarationKind, Model, Predicate, PropertyCheck, Term};
-use tla_syntax::{
+use diodor_model::{DeclarationId, DeclarationKind, Model, Predicate, PropertyCheck, Term};
+use diodor_syntax::{
     Binder, Bound, ExceptSelector, Expr, ExprKind, LocalDefinitionKind, OperatorKind, OperatorName,
     QuantifierBindings, QuantifierKind,
 };
-use tla_values::{Native, Value, fast_hash_value};
+use diodor_values::{Native, Value, fast_hash_value};
 
 use crate::invariant_fast::{
     FastInvCheck, IncrementalVmCheck, compile_fast_inv_check, compile_fast_inv_check_in_env,
@@ -863,7 +863,7 @@ pub(crate) enum CheckKind<'m, 'p> {
         owner: DeclarationId,
         expr: &'m Expr<'p>,
         fast: Option<FastInvCheck>,
-        vm: Option<tla_eval::vm::VmProgram>,
+        vm: Option<diodor_eval::vm::VmProgram>,
     },
     /// Pure implication `guard => consequent` with fast guard evaluation and
     /// per-worker memoization of the consequent when the guard holds.
@@ -874,7 +874,7 @@ pub(crate) enum CheckKind<'m, 'p> {
         guard_expr: &'m Expr<'p>,
         consequent: &'m Expr<'p>,
         consequent_fast: Option<FastInvCheck>,
-        consequent_vm: Option<tla_eval::vm::VmProgram>,
+        consequent_vm: Option<diodor_eval::vm::VmProgram>,
         consequent_u8: Option<(u16, [u8; 4])>,
         consequent_cache: Option<InvariantCacheSpec>,
     },
@@ -904,7 +904,7 @@ pub(crate) struct InvariantPlan<'m, 'p> {
 /// source span (`line L, col C to line L2, col C2 of module M`).
 pub(crate) fn property_invariant_name<'m>(
     model: &Model<'_, '_, '_, '_>,
-    property: &'m tla_model::Property<'_, '_>,
+    property: &'m diodor_model::Property<'_, '_>,
     term: &Term<'_, '_>,
 ) -> std::borrow::Cow<'m, str> {
     if property.constituents.len() <= 1 {
@@ -989,7 +989,7 @@ impl<'m, 'p> InvariantPlan<'m, 'p> {
     #[must_use]
     pub(crate) fn build_rewritten<'r, 'a>(
         model: &Model<'_, '_, '_, '_>,
-        env: &'r tla_eval::Environment<'r, 'a>,
+        env: &'r diodor_eval::Environment<'r, 'a>,
         items: &'r [(std::borrow::Cow<'a, str>, DeclarationId, Expr<'a>)],
         native: Native<'_>,
     ) -> InvariantPlan<'r, 'a>
@@ -1202,14 +1202,14 @@ impl<'m, 'c, 'p, 'ast, 'src, 'n> ReadMaskAnalyzer<'m, 'c, 'p, 'ast, 'src, 'n> {
         }
     }
 
-    fn compile_vm_predicate(&self, expr: &'m Expr<'p>) -> Option<tla_eval::vm::VmProgram> {
+    fn compile_vm_predicate(&self, expr: &'m Expr<'p>) -> Option<diodor_eval::vm::VmProgram> {
         if self.has_symbolic_override {
             return None;
         }
-        tla_eval::vm::compile_predicate(
+        diodor_eval::vm::compile_predicate(
             expr,
             self.model.environment(),
-            &tla_eval::LexicalScope::default(),
+            &diodor_eval::LexicalScope::default(),
             self.native,
             false,
         )
@@ -1707,7 +1707,7 @@ fn strip_inv_group<'m, 'p>(mut expr: &'m Expr<'p>) -> &'m Expr<'p> {
 
 fn match_slot_eq_const(
     expr: &Expr<'_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<(usize, Value)> {
     let ExprKind::Binary {
         left,
@@ -1730,7 +1730,7 @@ fn match_slot_eq_const(
     None
 }
 
-fn literal_value(expr: &Expr<'_>, env: &tla_eval::Environment<'_, '_>) -> Option<Value> {
+fn literal_value(expr: &Expr<'_>, env: &diodor_eval::Environment<'_, '_>) -> Option<Value> {
     match &expr.kind {
         ExprKind::Boolean(b) => Some(Value::bool(*b)),
         ExprKind::Int(n) => Some(Value::int(*n)),
@@ -1742,16 +1742,16 @@ fn literal_value(expr: &Expr<'_>, env: &tla_eval::Environment<'_, '_>) -> Option
 
 fn eval_const_in_env(
     expr: &Expr<'_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<Value> {
     if let Some(val) = literal_value(strip_inv_group(expr), env) {
         return Some(val);
     }
-    let mut eval = tla_eval::Evaluator::new(native);
-    let frame = tla_eval::ValueFrame::new();
+    let mut eval = diodor_eval::Evaluator::new(native);
+    let frame = diodor_eval::ValueFrame::new();
     let val = eval
-        .evaluate(expr, tla_eval::Context::new(env, &frame))
+        .evaluate(expr, diodor_eval::Context::new(env, &frame))
         .ok()?;
     eval.effects().is_empty().then_some(val)
 }
@@ -1760,7 +1760,7 @@ fn compile_binary_inv_guard(
     left: &Expr<'_>,
     op: OperatorKind,
     right: &Expr<'_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> FastInvGuard {
     if op == OperatorKind::GreaterEqual
@@ -1807,7 +1807,7 @@ fn compile_binary_inv_guard(
 
 fn compile_fast_inv_guard(
     expr: &Expr<'_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> FastInvGuard {
     let stripped = strip_inv_group(expr);
@@ -1899,7 +1899,7 @@ fn is_pure_standard(module: &str, name: Option<&str>) -> bool {
 
 struct RewrittenPlanBuilder<'r, 'a, 'm, 'c, 'p, 'ast, 'src, 'n> {
     model: &'m Model<'c, 'p, 'ast, 'src>,
-    env: &'r tla_eval::Environment<'r, 'a>,
+    env: &'r diodor_eval::Environment<'r, 'a>,
     native: Native<'n>,
     has_symbolic_override: bool,
     global_cache: HashMap<usize, Option<u64>>,
@@ -1908,7 +1908,7 @@ struct RewrittenPlanBuilder<'r, 'a, 'm, 'c, 'p, 'ast, 'src, 'n> {
 impl<'r, 'a, 'm, 'c, 'p, 'ast, 'src, 'n> RewrittenPlanBuilder<'r, 'a, 'm, 'c, 'p, 'ast, 'src, 'n> {
     fn new(
         model: &'m Model<'c, 'p, 'ast, 'src>,
-        env: &'r tla_eval::Environment<'r, 'a>,
+        env: &'r diodor_eval::Environment<'r, 'a>,
         native: Native<'n>,
     ) -> Self {
         let decls = model.executable().program().declarations();
@@ -1974,14 +1974,14 @@ impl<'r, 'a, 'm, 'c, 'p, 'ast, 'src, 'n> RewrittenPlanBuilder<'r, 'a, 'm, 'c, 'p
         }
     }
 
-    fn compile_vm(&self, expr: &'r Expr<'a>) -> Option<tla_eval::vm::VmProgram> {
+    fn compile_vm(&self, expr: &'r Expr<'a>) -> Option<diodor_eval::vm::VmProgram> {
         if self.has_symbolic_override {
             return None;
         }
-        tla_eval::vm::compile_predicate(
+        diodor_eval::vm::compile_predicate(
             expr,
             self.env,
-            &tla_eval::LexicalScope::default(),
+            &diodor_eval::LexicalScope::default(),
             self.native,
             false,
         )
@@ -2123,10 +2123,10 @@ impl<'r, 'a, 'm, 'c, 'p, 'ast, 'src, 'n> RewrittenPlanBuilder<'r, 'a, 'm, 'c, 'p
         let mut locals = HashSet::new();
         for param in params {
             match *param {
-                tla_eval::Parameter::Value(n) => {
+                diodor_eval::Parameter::Value(n) => {
                     locals.insert(n);
                 }
-                tla_eval::Parameter::Operator { .. } => {
+                diodor_eval::Parameter::Operator { .. } => {
                     visiting.remove(&slot);
                     return None;
                 }

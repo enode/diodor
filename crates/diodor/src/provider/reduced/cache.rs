@@ -9,8 +9,8 @@ const REDUCED_KEY_CACHE_MAX_SETS: usize = 32768;
 pub(crate) struct ViewElemCacheEntry {
     cache_id: u64,
     key_hash: u64,
-    inputs: Box<[tla_values::Value]>,
-    output: tla_values::Value,
+    inputs: Box<[diodor_values::Value]>,
+    output: diodor_values::Value,
 }
 
 pub(super) const PACKED_PRIOR_ROW_CAP: usize = 32;
@@ -96,9 +96,9 @@ pub(crate) struct ReducedKeyCacheEntry {
 pub(crate) struct ReducedKeyCacheSet([Option<ReducedKeyCacheEntry>; 2]);
 
 pub(super) fn overlay_matches_slots(
-    cached_slots: &[Option<tla_values::Value>],
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    cached_slots: &[Option<diodor_values::Value>],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     updated_mask: u64,
 ) -> bool {
     if cached_slots.len() != parent_slots.len() {
@@ -131,8 +131,8 @@ pub(super) enum CachedExactHit {
 }
 
 pub(super) fn try_pack_child_row_u16(
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
-    updates: &[(usize, tla_values::Value)],
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
+    updates: &[(usize, diodor_values::Value)],
     out_row: &mut [u16; PACKED_PRIOR_ROW_CAP],
     pack_ptr_cache: &mut Vec<Option<crate::packed::PackPtrEntry>>,
 ) -> Option<(u64, u8)> {
@@ -229,8 +229,8 @@ fn prior_sets_match(sets: &[PriorRowSet], raw_hash: u64, len: u8, buf: &[u16]) -
 pub(super) fn probe_exact_prior_row_cache(
     search_epoch: u64,
     raw_hash: u64,
-    updates: &[(usize, tla_values::Value)],
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
+    updates: &[(usize, diodor_values::Value)],
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> bool {
     let (l1_hit_hash, l2_hit_hash) = crate::worker_caches::with(|caches| {
         let cache = caches.exact_prior_row_cache.borrow();
@@ -284,8 +284,8 @@ pub(super) fn probe_exact_prior_row_cache(
 pub(super) fn store_exact_prior_row_cache(
     search_epoch: u64,
     raw_hash: u64,
-    updates: &[(usize, tla_values::Value)],
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
+    updates: &[(usize, diodor_values::Value)],
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
 ) {
     let mut row = [0_u16; PACKED_PRIOR_ROW_CAP];
     crate::worker_caches::with(|caches| {
@@ -346,8 +346,8 @@ pub(super) fn store_exact_prior_row_cache(
 pub(super) fn probe_reduced_key_cache_overlay(
     search_epoch: u64,
     raw_hash: u64,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     updated_mask: u64,
     mut probe_key: impl FnMut(&ExactKey) -> bool,
 ) -> Option<CachedExactHit> {
@@ -388,7 +388,7 @@ pub(super) fn probe_reduced_key_cache_overlay(
 pub(in crate::provider) fn lookup_reduced_key_cache(
     search_epoch: u64,
     raw_hash: u64,
-    slots: &[Option<tla_values::Value>],
+    slots: &[Option<diodor_values::Value>],
 ) -> Option<ExactKey> {
     crate::worker_caches::with(|caches| {
         let table = caches.reduced_key_cache.borrow();
@@ -499,12 +499,12 @@ pub(super) fn store_reduced_key_cache_inner(
 pub(in crate::provider) fn hash_view_elem_inputs(
     cache_id: u64,
     read_slots: &[usize],
-    projected_slots: &[Option<tla_values::Value>],
+    projected_slots: &[Option<diodor_values::Value>],
 ) -> Option<u64> {
     let mut hash = cache_id.wrapping_mul(0x9e37_79b9_7f4a_7c15);
     for (i, &slot) in read_slots.iter().enumerate() {
         let val = projected_slots.get(slot)?.as_ref()?;
-        hash ^= mix_slot_hash(i, tla_values::fast_hash_value(val));
+        hash ^= mix_slot_hash(i, diodor_values::fast_hash_value(val));
     }
     Some(hash)
 }
@@ -513,8 +513,8 @@ pub(in crate::provider) fn lookup_view_elem_cache(
     cache_id: u64,
     key_hash: u64,
     read_slots: &[usize],
-    projected_slots: &[Option<tla_values::Value>],
-) -> Option<tla_values::Value> {
+    projected_slots: &[Option<diodor_values::Value>],
+) -> Option<diodor_values::Value> {
     let mask_u64 = u64::try_from(VIEW_ELEM_CACHE_MASK).unwrap_or(0);
     let idx = usize::try_from((key_hash ^ (key_hash >> 32)) & mask_u64).unwrap_or(0);
     crate::worker_caches::with(|caches| {
@@ -540,8 +540,8 @@ pub(in crate::provider) fn store_view_elem_cache(
     cache_id: u64,
     key_hash: u64,
     read_slots: &[usize],
-    projected_slots: &[Option<tla_values::Value>],
-    output: &tla_values::Value,
+    projected_slots: &[Option<diodor_values::Value>],
+    output: &diodor_values::Value,
 ) {
     let mut inputs = Vec::with_capacity(read_slots.len());
     for &slot in read_slots {

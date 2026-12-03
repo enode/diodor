@@ -1,7 +1,7 @@
-use tla_eval::{Context, Evaluator};
-use tla_model::DeclarationId;
-use tla_syntax::Expr;
-use tla_values::Native;
+use diodor_eval::{Context, Evaluator};
+use diodor_model::DeclarationId;
+use diodor_syntax::Expr;
+use diodor_values::Native;
 
 use crate::invariant_plan::CheckKind;
 
@@ -10,8 +10,8 @@ use super::{ConfiguredProvider, Emit, Result, State, evaluation};
 
 type StateSlotCtx<'a> = (
     &'a State,
-    Option<&'a [Option<tla_values::Value>]>,
-    &'a [Option<tla_values::Value>],
+    Option<&'a [Option<diodor_values::Value>]>,
+    &'a [Option<diodor_values::Value>],
 );
 
 pub(super) fn eval_expr_with_vm<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
@@ -20,7 +20,7 @@ pub(super) fn eval_expr_with_vm<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
         DeclarationId,
         &'m Expr<'p>,
         Option<&crate::invariant_fast::FastInvCheck>,
-        Option<&tla_eval::vm::VmProgram>,
+        Option<&diodor_eval::vm::VmProgram>,
     ),
     (state, parent_slots, state_slots): StateSlotCtx<'_>,
     evaluator: &mut Option<Evaluator<'m>>,
@@ -36,10 +36,10 @@ pub(super) fn eval_expr_with_vm<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
         return Ok((holds, false));
     }
     let vm_check = if let Some(prog) = vm {
-        let res = tla_eval::vm::eval_bool(prog, state_slots, None, provider.native());
-        match (res, tla_eval::vm::vm_mode()) {
-            (Some(holds), tla_eval::vm::VmMode::On) => return Ok((holds, false)),
-            (Some(holds), tla_eval::vm::VmMode::Check) => Some(holds),
+        let res = diodor_eval::vm::eval_bool(prog, state_slots, None, provider.native());
+        match (res, diodor_eval::vm::vm_mode()) {
+            (Some(holds), diodor_eval::vm::VmMode::On) => return Ok((holds, false)),
+            (Some(holds), diodor_eval::vm::VmMode::Check) => Some(holds),
             _ => None,
         }
     } else {
@@ -53,7 +53,7 @@ pub(super) fn eval_expr_with_vm<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     let holds =
         result.map_err(|error| evaluation(provider.format_site(owner, error.span), error))?;
     if let Some(vm_holds) = vm_check {
-        tla_eval::vm::check_parity_bool("planned_check", vm_holds, holds);
+        diodor_eval::vm::check_parity_bool("planned_check", vm_holds, holds);
     }
     Ok((holds, had_effects))
 }
@@ -66,10 +66,10 @@ pub(super) fn eval_guarded_check<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
         &'m Expr<'p>,
         &'m Expr<'p>,
         Option<&crate::invariant_fast::FastInvCheck>,
-        Option<&tla_eval::vm::VmProgram>,
+        Option<&diodor_eval::vm::VmProgram>,
         Option<&crate::invariant_plan::InvariantCacheSpec>,
     ),
-    (state, state_slots): (&State, &[Option<tla_values::Value>]),
+    (state, state_slots): (&State, &[Option<diodor_values::Value>]),
     evaluator: &mut Option<Evaluator<'m>>,
     emit: &mut Emit<'_>,
 ) -> Result<(bool, bool)> {
@@ -90,7 +90,7 @@ pub(super) fn eval_guarded_check<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
         return Ok((true, had_effects));
     }
     if let Some(spec) = consequent_cache
-        && tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::Check
+        && diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::Check
         && crate::invariant_plan::lookup_invariant_cache(spec, state_slots)
     {
         return Ok((true, had_effects));
@@ -117,19 +117,19 @@ pub(super) fn eval_guarded_check<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 
 #[inline]
 pub(super) fn eval_vm_by<'a>(
-    prog: &tla_eval::vm::VmProgram,
-    get: impl Fn(usize) -> Option<&'a tla_values::Value>,
+    prog: &diodor_eval::vm::VmProgram,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value>,
     native: Native<'_>,
 ) -> Option<bool> {
-    (tla_eval::vm::vm_mode() == tla_eval::vm::VmMode::On)
-        .then(|| tla_eval::vm::eval_bool_by(prog, get, native))
+    (diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::On)
+        .then(|| diodor_eval::vm::eval_bool_by(prog, get, native))
         .flatten()
 }
 
 #[inline]
 pub(super) fn prove_vm_by<'a>(
-    prog: &tla_eval::vm::VmProgram,
-    get: impl Fn(usize) -> Option<&'a tla_values::Value>,
+    prog: &diodor_eval::vm::VmProgram,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value>,
     native: Native<'_>,
 ) -> bool {
     eval_vm_by(prog, get, native) == Some(true)
@@ -138,7 +138,7 @@ pub(super) fn prove_vm_by<'a>(
 #[derive(Clone, Copy)]
 struct GuardedConsequent<'a> {
     fast: Option<&'a crate::invariant_fast::FastInvCheck>,
-    vm: Option<&'a tla_eval::vm::VmProgram>,
+    vm: Option<&'a diodor_eval::vm::VmProgram>,
     u8_cache: Option<&'a (u16, [u8; 4])>,
     cache: Option<&'a crate::invariant_plan::InvariantCacheSpec>,
 }
@@ -147,7 +147,7 @@ struct GuardedConsequent<'a> {
 fn prove_guarded_consequent_u8<'a>(
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
     row_u8: &[u8],
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
     native: Native<'_>,
     packer_id: Option<u64>,
     cons: GuardedConsequent<'_>,
@@ -198,7 +198,7 @@ fn prove_guarded_consequent_u8<'a>(
 pub(super) fn prove_guarded_packed_check<'a>(
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
     row_u8: &[u8],
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
     native: Native<'_>,
     packer_id: Option<u64>,
 ) -> bool {
@@ -251,7 +251,7 @@ pub(super) fn prove_guarded_packed_check<'a>(
 pub(super) fn prove_single_packed_check<'a>(
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
     row_u8: &[u8],
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
     native: Native<'_>,
     packer_id: Option<u64>,
 ) -> bool {
@@ -262,8 +262,8 @@ pub(super) fn prove_single_packed_check<'a>(
 pub(super) fn prove_single_packed_check_from_parent<'a>(
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
     row_u8: &[u8],
-    parent_slots: Option<&'a [Option<tla_values::Value>]>,
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
+    parent_slots: Option<&'a [Option<diodor_values::Value>]>,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
     native: Native<'_>,
     packer_id: Option<u64>,
 ) -> bool {
@@ -324,8 +324,8 @@ pub(super) fn prove_hybrid_u8_invariants<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     provider: &P,
     packer: &crate::packed::FramePacker,
     row_u8: &[u8],
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     changed_mask: u64,
 ) -> bool {
     let plan = provider.invariant_plan();
@@ -390,7 +390,7 @@ pub(super) fn prove_hybrid_u8_invariants<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
 fn prove_guarded_hybrid_u32_check<'a>(
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
     row_u32: &[u32],
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
     native: Native<'_>,
     packed_ok: bool,
 ) -> bool {
@@ -458,8 +458,8 @@ fn prove_guarded_hybrid_u32_check<'a>(
 fn prove_single_hybrid_u32_check<'a>(
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
     row_u32: &[u32],
-    parent_slots: &'a [Option<tla_values::Value>],
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
+    parent_slots: &'a [Option<diodor_values::Value>],
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
     native: Native<'_>,
     packed_ok: bool,
 ) -> bool {
@@ -520,8 +520,8 @@ pub(super) fn prove_hybrid_u32_invariants<'m, 'p: 'm, P: FastProvider<'m, 'p>>(
     provider: &P,
     packer: &crate::packed::FramePacker,
     row_u32: &[u32],
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     changed_mask: u64,
 ) -> bool {
     let plan = provider.invariant_plan();
@@ -622,8 +622,8 @@ pub(super) fn eval_planned_state_constraints(
 
 fn prove_inc_vm_slots(
     inc: Option<&crate::invariant_fast::IncrementalVmCheck>,
-    parent_slots: Option<&[Option<tla_values::Value>]>,
-    state_slots: &[Option<tla_values::Value>],
+    parent_slots: Option<&[Option<diodor_values::Value>]>,
+    state_slots: &[Option<diodor_values::Value>],
     is_reference: bool,
     native: Native<'_>,
 ) -> bool {
@@ -643,8 +643,8 @@ pub(super) fn eval_planned_check<'m, 'p>(
     provider: &ConfiguredProvider<'m, '_, 'p, '_, '_>,
     check: &crate::invariant_plan::PlannedCheck<'m, 'p>,
     state: &State,
-    parent_slots: Option<&[Option<tla_values::Value>]>,
-    state_slots: &[Option<tla_values::Value>],
+    parent_slots: Option<&[Option<diodor_values::Value>]>,
+    state_slots: &[Option<diodor_values::Value>],
     evaluator: &mut Option<Evaluator<'m>>,
     emit: &mut Emit<'_>,
 ) -> Result<(bool, bool)> {
@@ -733,8 +733,8 @@ fn eval_planned_check_body<'m, 'p>(
 
 #[inline]
 pub(super) fn compute_changed_mask_for(
-    parent_slots: &[Option<tla_values::Value>],
-    state_slots: &[Option<tla_values::Value>],
+    parent_slots: &[Option<diodor_values::Value>],
+    state_slots: &[Option<diodor_values::Value>],
     dirty_mask: Option<u64>,
     interesting_mask: u64,
 ) -> u64 {
@@ -757,8 +757,8 @@ pub(super) fn compute_changed_mask_for(
 
 #[inline]
 pub(super) fn compute_changed_mask(
-    parent_slots: &[Option<tla_values::Value>],
-    state_slots: &[Option<tla_values::Value>],
+    parent_slots: &[Option<diodor_values::Value>],
+    state_slots: &[Option<diodor_values::Value>],
     dirty_mask: Option<u64>,
 ) -> u64 {
     let mut changed_mask = 0_u64;

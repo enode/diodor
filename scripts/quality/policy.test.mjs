@@ -110,27 +110,27 @@ edition.workspace = true
 rust-version.workspace = true
 
 ${deps ? `[dependencies]\n${deps}\n` : ""}${devDeps ? `[dev-dependencies]\n${devDeps}\n` : ""}`;
-    write("crates/tla-config/Cargo.toml", member("tla-config"));
-    write("crates/tla-config/src/lib.rs", "");
-    write("crates/tla-syntax/Cargo.toml", member("tla-syntax"));
-    write("crates/tla-syntax/src/lib.rs", "");
-    write("crates/tla-values/Cargo.toml", member("tla-values"));
-    write("crates/tla-values/src/lib.rs", "");
+    write("crates/diodor-config/Cargo.toml", member("diodor-config"));
+    write("crates/diodor-config/src/lib.rs", "");
+    write("crates/diodor-syntax/Cargo.toml", member("diodor-syntax"));
+    write("crates/diodor-syntax/src/lib.rs", "");
+    write("crates/diodor-values/Cargo.toml", member("diodor-values"));
+    write("crates/diodor-values/src/lib.rs", "");
     write(
-      "crates/tla-eval/Cargo.toml",
+      "crates/diodor-eval/Cargo.toml",
       member(
-        "tla-eval",
-        'tla-syntax = { path = "../tla-syntax" }\ntla-values = { path = "../tla-values" }',
-        'tla-config = { path = "../tla-config" }',
+        "diodor-eval",
+        'diodor-syntax = { path = "../diodor-syntax" }\ndiodor-values = { path = "../diodor-values" }',
+        'diodor-config = { path = "../diodor-config" }',
       ),
     );
-    write("crates/tla-eval/src/lib.rs", "");
+    write("crates/diodor-eval/src/lib.rs", "");
     // diodor depending on lower layers must pass cleanly.
     write(
       "crates/checker/Cargo.toml",
       member(
         "diodor",
-        'tla-config = { path = "../tla-config" }\ntla-eval = { path = "../tla-eval" }',
+        'diodor-config = { path = "../diodor-config" }\ndiodor-eval = { path = "../diodor-eval" }',
       ),
     );
     write("crates/checker/src/lib.rs", "");
@@ -139,34 +139,34 @@ ${deps ? `[dependencies]\n${deps}\n` : ""}${devDeps ? `[dev-dependencies]\n${dev
 
     // Leaf crate depending on another workspace crate must fail.
     write(
-      "crates/tla-syntax/Cargo.toml",
-      member("tla-syntax", 'tla-config = { path = "../tla-config" }'),
+      "crates/diodor-syntax/Cargo.toml",
+      member("diodor-syntax", 'diodor-config = { path = "../diodor-config" }'),
     );
     assert.equal(cargo(["generate-lockfile"]).status, 0);
     assert.deepEqual(checkWorkspaceDag(root), [
-      "tla-syntax -> tla-config (allowed: none)",
+      "diodor-syntax -> diodor-config (allowed: none)",
     ]);
 
-    // tla-eval depending on tla-config as a normal dep must fail.
-    write("crates/tla-syntax/Cargo.toml", member("tla-syntax"));
+    // diodor-eval depending on diodor-config as a normal dep must fail.
+    write("crates/diodor-syntax/Cargo.toml", member("diodor-syntax"));
     write(
-      "crates/tla-eval/Cargo.toml",
+      "crates/diodor-eval/Cargo.toml",
       member(
-        "tla-eval",
-        'tla-config = { path = "../tla-config" }\ntla-syntax = { path = "../tla-syntax" }\ntla-values = { path = "../tla-values" }',
+        "diodor-eval",
+        'diodor-config = { path = "../diodor-config" }\ndiodor-syntax = { path = "../diodor-syntax" }\ndiodor-values = { path = "../diodor-values" }',
       ),
     );
     assert.equal(cargo(["generate-lockfile"]).status, 0);
     assert.deepEqual(checkWorkspaceDag(root), [
-      "tla-eval -> tla-config (allowed: tla-syntax, tla-values)",
+      "diodor-eval -> diodor-config (allowed: diodor-syntax, diodor-values)",
     ]);
 
     // Unregistered workspace crate must fail.
     write(
-      "crates/tla-eval/Cargo.toml",
+      "crates/diodor-eval/Cargo.toml",
       member(
-        "tla-eval",
-        'tla-syntax = { path = "../tla-syntax" }\ntla-values = { path = "../tla-values" }',
+        "diodor-eval",
+        'diodor-syntax = { path = "../diodor-syntax" }\ndiodor-values = { path = "../diodor-values" }',
       ),
     );
     write("crates/tla-mystery/Cargo.toml", member("tla-mystery"));

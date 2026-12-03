@@ -1,11 +1,11 @@
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
-use tla_model::{
+use diodor_model::{
     ActionRelation, DeclarationId, DeclarationKind, Model, Predicate, PropertyCheck, Term,
 };
-use tla_syntax::{Expr, ExprKind, Operator, OperatorKind};
-use tla_values::{Kind, Native};
+use diodor_syntax::{Expr, ExprKind, Operator, OperatorKind};
+use diodor_values::{Kind, Native};
 
 use super::NEXT_ACTION_PROP_PLAN_ID;
 use super::antecedent::AntecedentPrefilter;
@@ -21,10 +21,10 @@ pub(in crate::provider) struct PlannedActionProperty<'m, 'p> {
     pub(in crate::provider) pure_stutter_mask: Option<u64>,
     pub(in crate::provider) subscript_read_mask: Option<u64>,
     pub(in crate::provider) fast_action: Option<crate::invariant_fast::FastInvCheck>,
-    pub(in crate::provider) vm_action: Option<tla_eval::vm::VmProgram>,
-    pub(in crate::provider) vm_unchanged: Option<tla_eval::vm::VmProgram>,
+    pub(in crate::provider) vm_action: Option<diodor_eval::vm::VmProgram>,
+    pub(in crate::provider) vm_unchanged: Option<diodor_eval::vm::VmProgram>,
     pub(in crate::provider) antecedent_prefilter: Option<AntecedentPrefilter>,
-    pub(in crate::provider) projection_plan: Option<tla_eval::vm::ActionPropProjection>,
+    pub(in crate::provider) projection_plan: Option<diodor_eval::vm::ActionPropProjection>,
 }
 
 fn compile_vm_action_property(
@@ -32,7 +32,7 @@ fn compile_vm_action_property(
     action: &Predicate<'_, '_>,
     allow_vm: bool,
     native: Native<'_>,
-) -> Option<tla_eval::vm::VmProgram> {
+) -> Option<diodor_eval::vm::VmProgram> {
     if !allow_vm {
         return None;
     }
@@ -42,10 +42,10 @@ fn compile_vm_action_property(
     if !term.captures.is_empty() {
         return None;
     }
-    tla_eval::vm::compile_predicate(
+    diodor_eval::vm::compile_predicate(
         term.expression,
         model.environment(),
-        &tla_eval::LexicalScope::default(),
+        &diodor_eval::LexicalScope::default(),
         native,
         true,
     )
@@ -206,14 +206,14 @@ fn compile_vm_action_unchanged(
     unchanged_expr: Option<&Expr<'_>>,
     allow_vm: bool,
     native: Native<'_>,
-) -> Option<tla_eval::vm::VmProgram> {
+) -> Option<diodor_eval::vm::VmProgram> {
     if !allow_vm || !subscript.is_some_and(|s| s.captures.is_empty()) {
         return None;
     }
-    tla_eval::vm::compile_predicate(
+    diodor_eval::vm::compile_predicate(
         unchanged_expr?,
         model.environment(),
-        &tla_eval::LexicalScope::default(),
+        &diodor_eval::LexicalScope::default(),
         native,
         true,
     )

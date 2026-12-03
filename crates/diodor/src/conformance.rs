@@ -6,20 +6,20 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
-use tla_eval::{EvalError, Evaluator, ValueFrame};
-use tla_model::temporal::CompiledTemporal;
-use tla_model::{
+use diodor_eval::{EvalError, Evaluator, ValueFrame};
+use diodor_model::temporal::CompiledTemporal;
+use diodor_model::{
     BehaviorSelection, DeclarationKind, Level, Model, Predicate, PropertyCheck, TemporalConjunct,
 };
-use tla_search::{
+use diodor_search::{
     Generation, Phase, Preprocess, ProviderError, Transition, TransitionProvider as _, Violation,
 };
-use tla_syntax::{Expr, ExprKind, Operator, OperatorKind};
-pub use tla_temporal::EdgeKind;
-use tla_temporal::{
+use diodor_syntax::{Expr, ExprKind, Operator, OperatorKind};
+pub use diodor_temporal::EdgeKind;
+use diodor_temporal::{
     Completeness, EdgeId, Fairness, Formula, Graph, GraphInput, Lasso, State, StateId, verify_lasso,
 };
-use tla_values::{Native, ValueKey};
+use diodor_values::{Native, ValueKey};
 
 use crate::provider::{Action, ConfiguredProvider, Diagnostic};
 
@@ -42,7 +42,7 @@ pub struct Limits {
     /// Maximum number of raw Init and Next candidates examined across the replay.
     pub max_candidates: usize,
     /// Limits for construction and evaluation of the labeled lasso.
-    pub temporal: tla_temporal::Limits,
+    pub temporal: diodor_temporal::Limits,
 }
 
 impl Default for Limits {
@@ -50,7 +50,7 @@ impl Default for Limits {
         Self {
             max_states: 4_096,
             max_candidates: 100_000,
-            temporal: tla_temporal::Limits::default(),
+            temporal: diodor_temporal::Limits::default(),
         }
     }
 }
@@ -131,13 +131,13 @@ pub enum Error {
     /// The source subscript rejects the declared stutter.
     StutterRejected,
     /// The configured temporal formulas could not be compiled.
-    TemporalCompile(Box<tla_model::Diagnostic>),
+    TemporalCompile(Box<diodor_model::Diagnostic>),
     /// A state label could not be evaluated.
     StateLabel(usize, EvalError),
     /// The outgoing edge's label could not be evaluated.
     EdgeLabel(usize, EvalError),
     /// The finite lasso evaluator could not finish.
-    TemporalKernel(tla_temporal::Error),
+    TemporalKernel(diodor_temporal::Error),
     /// The loop violates these configured fairness obligations.
     Unfair(Vec<Fairness>),
     /// A residual SPECIFICATION conjunct is false on the lasso.
@@ -487,7 +487,7 @@ impl Replay<'_, '_, '_, '_, '_> {
         walk: Walk<'_>,
         compiled: Option<CompiledTemporal<'_, '_, '_, '_>>,
         native: Native<'_>,
-        limits: tla_temporal::Limits,
+        limits: diodor_temporal::Limits,
     ) -> Result<Verified> {
         self.initial(&walk.path[0], false)?;
         for (i, from) in walk.path.iter().enumerate() {
@@ -499,9 +499,9 @@ impl Replay<'_, '_, '_, '_, '_> {
                 }
                 EdgeKind::Stutter => {
                     if matches!(walk.kinds, EdgeKinds::Tagged(_)) && !exact(from, target) {
-                        return Err(Error::TemporalKernel(tla_temporal::Error::InvalidStutter(
-                            EdgeId(graph_index(i)?),
-                        )));
+                        return Err(Error::TemporalKernel(
+                            diodor_temporal::Error::InvalidStutter(EdgeId(graph_index(i)?)),
+                        ));
                     }
                     self.stutter(from, to, native)?;
                 }
@@ -778,12 +778,12 @@ fn scan<T, R>(
 fn temporal(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
     walk: Walk<'_>,
-    limits: tla_temporal::Limits,
+    limits: diodor_temporal::Limits,
 ) -> Result<Vec<(String, bool)>> {
     if walk.path.len() > limits.max_witness_edges {
-        return Err(Error::TemporalKernel(tla_temporal::Error::LimitExceeded(
-            tla_temporal::Resource::WitnessEdges,
-        )));
+        return Err(Error::TemporalKernel(
+            diodor_temporal::Error::LimitExceeded(diodor_temporal::Resource::WitnessEdges),
+        ));
     }
     let end = graph_index(walk.path.len())?;
     let cycle_start = graph_index(walk.entry)?;
@@ -831,7 +831,7 @@ fn temporal(
 fn label_path(
     compiled: &CompiledTemporal<'_, '_, '_, '_>,
     walk: Walk<'_>,
-    limits: tla_temporal::Limits,
+    limits: diodor_temporal::Limits,
 ) -> Result<(Graph, StateId)> {
     let (states, positions) = label_states(compiled, walk)?;
     let edges = walk
@@ -909,7 +909,7 @@ fn label_states(
 
 fn graph_index(position: usize) -> Result<u64> {
     u64::try_from(position)
-        .map_err(|_| Error::TemporalKernel(tla_temporal::Error::GraphSizeOverflow))
+        .map_err(|_| Error::TemporalKernel(diodor_temporal::Error::GraphSizeOverflow))
 }
 
 #[cfg(test)]

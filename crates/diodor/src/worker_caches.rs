@@ -505,9 +505,9 @@ pub(crate) fn with<R>(f: impl FnOnce(&WorkerCaches) -> R) -> R {
 /// on the calling thread so no stale `Arc<Value>` entries leak across
 /// sequential checks.
 pub fn clear_worker_caches() {
-    tla_eval::clear_worker_caches();
-    tla_values::clear_worker_caches();
-    tla_search::clear_worker_caches();
+    diodor_eval::clear_worker_caches();
+    diodor_values::clear_worker_caches();
+    diodor_search::clear_worker_caches();
     let Ok(()) = WORKER_CACHES.try_with(WorkerCaches::clear) else {
         return;
     };

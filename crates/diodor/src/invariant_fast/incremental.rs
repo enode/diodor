@@ -14,9 +14,11 @@
 
 use std::collections::HashSet;
 
-use tla_model::Model;
-use tla_syntax::{Binder, Bound, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
-use tla_values::{Kind, Native, Value};
+use diodor_model::Model;
+use diodor_syntax::{
+    Binder, Bound, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind,
+};
+use diodor_values::{Kind, Native, Value};
 
 use super::compile::as_binary;
 use super::const_set::{
@@ -32,21 +34,21 @@ pub(crate) enum IncrementalVmCheck {
         exclude_const: Option<Vec<Value>>,
         body_read_mask: u64,
         non_mono_mask: u64,
-        body_vm: tla_eval::vm::VmProgram,
+        body_vm: diodor_eval::vm::VmProgram,
     },
     /// `\A x, y \in S : Body(x, y)`.
     GrownSetPair {
         dom_slot: usize,
         body_read_mask: u64,
         non_mono_mask: u64,
-        body_vm: tla_eval::vm::VmProgram,
+        body_vm: diodor_eval::vm::VmProgram,
     },
     /// `\A x \in ConstDom : Body(x)` where function slots in `indexed_mask` are only read as `f[x]`.
     FuncKeyDelta {
         domain: Vec<Value>,
         indexed_mask: u64,
         other_mask: u64,
-        body_vm: tla_eval::vm::VmProgram,
+        body_vm: diodor_eval::vm::VmProgram,
     },
 }
 
@@ -56,7 +58,7 @@ impl IncrementalVmCheck {
     pub(crate) fn compile(
         expr: &Expr<'_>,
         model: &Model<'_, '_, '_, '_>,
-        env: &tla_eval::Environment<'_, '_>,
+        env: &diodor_eval::Environment<'_, '_>,
         native: Native<'_>,
         read_mask: u64,
     ) -> Option<Self> {
@@ -92,7 +94,7 @@ impl IncrementalVmCheck {
         get: impl Fn(usize) -> Option<&'a Value> + Copy,
         native: Native<'_>,
     ) -> bool {
-        if tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::On {
+        if diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::On {
             return false;
         }
         match self {
@@ -147,16 +149,16 @@ fn compile_single(
     dom: &Expr<'_>,
     body: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
     read_mask: u64,
 ) -> Option<IncrementalVmCheck> {
     if let Some((dom_slot, exclude_const)) = match_set_or_set_diff(dom, model, env, native) {
-        let body_vm = tla_eval::vm::compile_predicate_with_params(
+        let body_vm = diodor_eval::vm::compile_predicate_with_params(
             body,
             &[var],
             env,
-            &tla_eval::LexicalScope::default(),
+            &diodor_eval::LexicalScope::default(),
             native,
         )?;
         let body_read_mask = body_vm.read_mask;
@@ -189,11 +191,11 @@ fn compile_single(
     if indexed_only == 0 {
         return None;
     }
-    let body_vm = tla_eval::vm::compile_predicate_with_params(
+    let body_vm = diodor_eval::vm::compile_predicate_with_params(
         body,
         &[var],
         env,
-        &tla_eval::LexicalScope::default(),
+        &diodor_eval::LexicalScope::default(),
         native,
     )?;
     if body_vm.read_mask == u64::MAX {
@@ -213,18 +215,18 @@ fn compile_pair(
     v2: &str,
     dom: &Expr<'_>,
     body: &Expr<'_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
     _read_mask: u64,
 ) -> Option<IncrementalVmCheck> {
     let ExprKind::StateRead { slot: dom_slot, .. } = &dom.kind else {
         return None;
     };
-    let body_vm = tla_eval::vm::compile_predicate_with_params(
+    let body_vm = diodor_eval::vm::compile_predicate_with_params(
         body,
         &[v1, v2],
         env,
-        &tla_eval::LexicalScope::default(),
+        &diodor_eval::LexicalScope::default(),
         native,
     )?;
     let body_read_mask = body_vm.read_mask;
@@ -248,7 +250,7 @@ fn compile_pair(
 fn match_set_or_set_diff(
     dom: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<(usize, Option<Vec<Value>>)> {
     if let ExprKind::StateRead { slot, .. } = &dom.kind {
@@ -292,7 +294,7 @@ fn eval_grown_set_single<'a>(
     dom_slot: usize,
     exclude_const: Option<&[Value]>,
     (body_read_mask, non_mono_mask): (u64, u64),
-    body_vm: &tla_eval::vm::VmProgram,
+    body_vm: &diodor_eval::vm::VmProgram,
     parent_get: impl Fn(usize) -> Option<&'a Value>,
     get: impl Fn(usize) -> Option<&'a Value> + Copy,
     native: Native<'_>,
@@ -314,7 +316,7 @@ fn eval_grown_set_single<'a>(
                 None => return false,
             }
         }
-        if tla_eval::vm::eval_bool_with_params_by(body_vm, &[elem], get, native) != Some(true) {
+        if diodor_eval::vm::eval_bool_with_params_by(body_vm, &[elem], get, native) != Some(true) {
             return false;
         }
     }
@@ -324,7 +326,7 @@ fn eval_grown_set_single<'a>(
 fn eval_grown_set_pair<'a>(
     dom_slot: usize,
     (body_read_mask, non_mono_mask): (u64, u64),
-    body_vm: &tla_eval::vm::VmProgram,
+    body_vm: &diodor_eval::vm::VmProgram,
     parent_get: impl Fn(usize) -> Option<&'a Value>,
     get: impl Fn(usize) -> Option<&'a Value> + Copy,
     native: Native<'_>,
@@ -348,14 +350,18 @@ fn eval_grown_set_pair<'a>(
     let old_prefix = &new_raw[..old_raw.len()];
     for x in tail {
         for y in new_raw {
-            if tla_eval::vm::eval_bool_with_params_by(body_vm, &[x, y], get, native) != Some(true) {
+            if diodor_eval::vm::eval_bool_with_params_by(body_vm, &[x, y], get, native)
+                != Some(true)
+            {
                 return false;
             }
         }
     }
     for x in old_prefix {
         for y in tail {
-            if tla_eval::vm::eval_bool_with_params_by(body_vm, &[x, y], get, native) != Some(true) {
+            if diodor_eval::vm::eval_bool_with_params_by(body_vm, &[x, y], get, native)
+                != Some(true)
+            {
                 return false;
             }
         }
@@ -367,7 +373,7 @@ fn eval_func_key_delta<'a>(
     domain: &[Value],
     indexed_mask: u64,
     other_mask: u64,
-    body_vm: &tla_eval::vm::VmProgram,
+    body_vm: &diodor_eval::vm::VmProgram,
     parent_get: impl Fn(usize) -> Option<&'a Value>,
     get: impl Fn(usize) -> Option<&'a Value> + Copy,
     native: Native<'_>,
@@ -391,7 +397,7 @@ fn eval_func_key_delta<'a>(
     while changed_keys != 0 {
         let idx = usize::try_from(changed_keys.trailing_zeros()).unwrap_or(0);
         changed_keys &= changed_keys - 1;
-        if tla_eval::vm::eval_bool_with_params_by(body_vm, &[&domain[idx]], get, native)
+        if diodor_eval::vm::eval_bool_with_params_by(body_vm, &[&domain[idx]], get, native)
             != Some(true)
         {
             return false;
@@ -546,7 +552,7 @@ impl MonoAnalysis {
         &mut self,
         expr: &Expr<'src>,
         pos: bool,
-        env: &tla_eval::Environment<'_, '_>,
+        env: &diodor_eval::Environment<'_, '_>,
         locals: &mut HashSet<&'src str>,
     ) -> bool {
         let expr = strip_group(expr);
@@ -589,7 +595,7 @@ impl MonoAnalysis {
         op: OperatorKind,
         right: &Expr<'src>,
         pos: bool,
-        env: &tla_eval::Environment<'_, '_>,
+        env: &diodor_eval::Environment<'_, '_>,
         locals: &mut HashSet<&'src str>,
     ) -> bool {
         match op {
@@ -623,7 +629,7 @@ impl MonoAnalysis {
         bounds: &[Bound<'src>],
         body: &Expr<'src>,
         pos: bool,
-        env: &tla_eval::Environment<'_, '_>,
+        env: &diodor_eval::Environment<'_, '_>,
         locals: &HashSet<&'src str>,
     ) -> bool {
         let dom_monotone =
@@ -658,7 +664,7 @@ impl FuncIndexAnalysis {
         &mut self,
         expr: &Expr<'src>,
         var: &str,
-        env: &tla_eval::Environment<'_, '_>,
+        env: &diodor_eval::Environment<'_, '_>,
         locals: &mut HashSet<&'src str>,
     ) -> bool {
         match &expr.kind {
@@ -727,7 +733,7 @@ impl FuncIndexAnalysis {
         &mut self,
         expr: &Expr<'src>,
         var: &str,
-        env: &tla_eval::Environment<'_, '_>,
+        env: &diodor_eval::Environment<'_, '_>,
         locals: &mut HashSet<&'src str>,
     ) -> bool {
         match &expr.kind {
@@ -781,7 +787,7 @@ impl FuncIndexAnalysis {
         bounds: &[Bound<'src>],
         body: &Expr<'src>,
         var: &str,
-        env: &tla_eval::Environment<'_, '_>,
+        env: &diodor_eval::Environment<'_, '_>,
         locals: &mut HashSet<&'src str>,
     ) -> bool {
         for b in bounds {

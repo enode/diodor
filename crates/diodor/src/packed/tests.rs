@@ -1,4 +1,4 @@
-use tla_search::{StateId, StatePacker as _};
+use diodor_search::{StateId, StatePacker as _};
 
 use super::dict::{SlotDict, value_hash};
 use super::frontier_cols::FRONTIER_DICT_EARLY_SPILL_CARDINALITY;
@@ -20,7 +20,7 @@ fn worker_dict_cache_isolates_small_slots_and_preserves_sharing_for_large_slots(
     let id_small = 7_u32;
     let isolated_a = cache.clone_value(0, id_small, &dict);
     let isolated_b = cache.clone_value(0, id_small, &dict);
-    assert!(tla_values::equal_value(&isolated_a, dict.get(id_small)));
+    assert!(diodor_values::equal_value(&isolated_a, dict.get(id_small)));
     assert!(!dict.get(id_small).ptr_eq(&isolated_a));
     assert!(isolated_a.ptr_eq(&isolated_b));
 
@@ -33,7 +33,7 @@ fn worker_dict_cache_isolates_small_slots_and_preserves_sharing_for_large_slots(
     }
     let id_large = 280_u32;
     let shared_a = cache.clone_value(0, id_large, &dict);
-    assert!(tla_values::equal_value(&shared_a, dict.get(id_large)));
+    assert!(diodor_values::equal_value(&shared_a, dict.get(id_large)));
     assert!(dict.get(id_large).ptr_eq(&shared_a));
     assert!(cache.slots[0].is_empty());
 }
@@ -79,19 +79,20 @@ fn append_packed_batch_supports_u16_and_u32_rows() {
 
 #[test]
 fn replace_frontier_keeps_small_slots_u8_and_spills_large_slots_to_rolling_raw() {
-    let init_expr = tla_syntax::parse_expression("a = 0 /\\ b = \"b0\"").expect("parse init expr");
-    let env = tla_eval::Environment::new(State::new()).with_variables(["a", "b"]);
-    let rel = tla_eval::relation::Relation::new(tla_values::Native::utf16());
+    let init_expr =
+        diodor_syntax::parse_expression("a = 0 /\\ b = \"b0\"").expect("parse init expr");
+    let env = diodor_eval::Environment::new(State::new()).with_variables(["a", "b"]);
+    let rel = diodor_eval::relation::Relation::new(diodor_values::Native::utf16());
     let mut template = None;
     assert!(
         rel.init(
-            tla_eval::relation::Invocation::Expression {
+            diodor_eval::relation::Invocation::Expression {
                 name: "Init",
                 expression: &init_expr,
             },
-            tla_eval::Context::new(&env, &State::new()),
+            diodor_eval::Context::new(&env, &State::new()),
             |ev| {
-                if let tla_eval::relation::Event::Candidate(c) = ev {
+                if let diodor_eval::relation::Event::Candidate(c) = ev {
                     template = Some(c.state.clone());
                 }
                 std::ops::ControlFlow::Break(())
@@ -178,7 +179,7 @@ fn replace_frontier_keeps_small_slots_u8_and_spills_large_slots_to_rolling_raw()
             let expected_a = i32::try_from(idx % 3).expect("fits i32");
             let expected_b = Value::string(format!("b{idx}"));
             assert_eq!(slots[0].as_ref().and_then(Value::as_int), Some(expected_a));
-            assert!(tla_values::equal_value(
+            assert!(diodor_values::equal_value(
                 slots[1].as_ref().expect("slot 1"),
                 &expected_b
             ));
@@ -192,19 +193,20 @@ fn replace_frontier_keeps_small_slots_u8_and_spills_large_slots_to_rolling_raw()
 
 #[test]
 fn sparse_frontier_patches_materialize_with_widening_and_raw_spill() {
-    let init_expr = tla_syntax::parse_expression("a = 0 /\\ b = \"b0\"").expect("parse init expr");
-    let env = tla_eval::Environment::new(State::new()).with_variables(["a", "b"]);
-    let rel = tla_eval::relation::Relation::new(tla_values::Native::utf16());
+    let init_expr =
+        diodor_syntax::parse_expression("a = 0 /\\ b = \"b0\"").expect("parse init expr");
+    let env = diodor_eval::Environment::new(State::new()).with_variables(["a", "b"]);
+    let rel = diodor_eval::relation::Relation::new(diodor_values::Native::utf16());
     let mut template = None;
     assert!(
         rel.init(
-            tla_eval::relation::Invocation::Expression {
+            diodor_eval::relation::Invocation::Expression {
                 name: "Init",
                 expression: &init_expr,
             },
-            tla_eval::Context::new(&env, &State::new()),
+            diodor_eval::Context::new(&env, &State::new()),
             |ev| {
-                if let tla_eval::relation::Event::Candidate(c) = ev {
+                if let diodor_eval::relation::Event::Candidate(c) = ev {
                     template = Some(c.state.clone());
                 }
                 std::ops::ControlFlow::Break(())
@@ -293,19 +295,19 @@ fn sparse_frontier_patches_materialize_with_widening_and_raw_spill() {
 
 #[test]
 fn replace_frontier_chunked_reads_across_chunks_and_feeds_tail_layer() {
-    let init_expr = tla_syntax::parse_expression("a = 0 /\\ b = 0").expect("parse init expr");
-    let env = tla_eval::Environment::new(State::new()).with_variables(["a", "b"]);
-    let rel = tla_eval::relation::Relation::new(tla_values::Native::utf16());
+    let init_expr = diodor_syntax::parse_expression("a = 0 /\\ b = 0").expect("parse init expr");
+    let env = diodor_eval::Environment::new(State::new()).with_variables(["a", "b"]);
+    let rel = diodor_eval::relation::Relation::new(diodor_values::Native::utf16());
     let mut template = None;
     assert!(
         rel.init(
-            tla_eval::relation::Invocation::Expression {
+            diodor_eval::relation::Invocation::Expression {
                 name: "Init",
                 expression: &init_expr,
             },
-            tla_eval::Context::new(&env, &State::new()),
+            diodor_eval::Context::new(&env, &State::new()),
             |ev| {
-                if let tla_eval::relation::Event::Candidate(c) = ev {
+                if let diodor_eval::relation::Event::Candidate(c) = ev {
                     template = Some(c.state.clone());
                 }
                 std::ops::ControlFlow::Break(())
@@ -374,19 +376,19 @@ fn replace_frontier_chunked_reads_across_chunks_and_feeds_tail_layer() {
 
 #[test]
 fn replace_frontier_chunked_keeps_prefix_chunks_with_tail() {
-    let init_expr = tla_syntax::parse_expression("a = 0 /\\ b = 0").expect("parse init expr");
-    let env = tla_eval::Environment::new(State::new()).with_variables(["a", "b"]);
-    let rel = tla_eval::relation::Relation::new(tla_values::Native::utf16());
+    let init_expr = diodor_syntax::parse_expression("a = 0 /\\ b = 0").expect("parse init expr");
+    let env = diodor_eval::Environment::new(State::new()).with_variables(["a", "b"]);
+    let rel = diodor_eval::relation::Relation::new(diodor_values::Native::utf16());
     let mut template = None;
     assert!(
         rel.init(
-            tla_eval::relation::Invocation::Expression {
+            diodor_eval::relation::Invocation::Expression {
                 name: "Init",
                 expression: &init_expr,
             },
-            tla_eval::Context::new(&env, &State::new()),
+            diodor_eval::Context::new(&env, &State::new()),
             |ev| {
-                if let tla_eval::relation::Event::Candidate(c) = ev {
+                if let diodor_eval::relation::Event::Candidate(c) = ev {
                     template = Some(c.state.clone());
                 }
                 std::ops::ControlFlow::Break(())

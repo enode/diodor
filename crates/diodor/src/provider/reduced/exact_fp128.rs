@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
-use tla_eval::relation;
-use tla_search::Transition;
+use diodor_eval::relation;
+use diodor_search::Transition;
 
 use super::super::next_fast::{prove_delta_invariants_cached, resolve_compiled_action};
 use super::super::{Action, State};
@@ -20,12 +20,12 @@ use super::fp128_parent::SymmetryFp128Parent;
 use super::{DeltaActionPropOutcome, ReducedFastProvider};
 
 fn exact_canon_eq_packed(
-    group: &tla_values::SymmetryGroup,
+    group: &diodor_values::SymmetryGroup,
     env_slots: &[usize],
-    ordered: &[&tla_values::Value],
+    ordered: &[&diodor_values::Value],
     cand_winner: u16,
     packer_any: &dyn std::any::Any,
-    state_id: tla_search::StateId,
+    state_id: diodor_search::StateId,
     stored_winner: u16,
 ) -> Option<bool> {
     let packer = packer_any.downcast_ref::<crate::packed::FramePacker>()?;
@@ -66,12 +66,12 @@ fn exact_canon_eq_packed(
 }
 
 fn probe_sym_fp_exact_overlay(
-    group: &tla_values::SymmetryGroup,
+    group: &diodor_values::SymmetryGroup,
     env_slots: &[usize],
-    ordered: &[&tla_values::Value],
+    ordered: &[&diodor_values::Value],
     canon_fp: u128,
     cand_winner: u16,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<bool> {
     sink.probe_sym_fp_exact(
         canon_fp,
@@ -99,10 +99,10 @@ fn probe_sym_fp_exact_overlay(
 fn emit_sym_fp_exact_unseen<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
     actions: &[Option<Action>],
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
-    (updates, updated_mask, action): (&[(usize, tla_values::Value)], u64, relation::Action<'_>),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
+    (updates, updated_mask, action): (&[(usize, diodor_values::Value)], u64, relation::Action<'_>),
     (search_epoch, raw_hash, canon_fp, winner): (u64, u64, u128, u16),
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<()> {
     let target = state.clone_with_updates_masked(updates, updated_mask);
     let resolved = resolve_compiled_action(provider, actions, action);
@@ -111,13 +111,13 @@ fn emit_sym_fp_exact_unseen<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
         action: resolved,
     };
     let can_prove =
-        !provider.is_reference() && tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::Check;
+        !provider.is_reference() && diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::Check;
     let mut prove_inv = || {
         can_prove && prove_delta_invariants_cached(provider, parent_slots, updates, updated_mask)
     };
     let flow = match sink.emit_unseen_sym_fp_exact(edge, canon_fp, winner, &mut prove_inv) {
         Ok(flow) => flow,
-        Err(edge) => sink.emit(tla_search::FastNextEvent::Candidate(edge)),
+        Err(edge) => sink.emit(diodor_search::FastNextEvent::Candidate(edge)),
     };
     if flow.is_continue() && !provider.has_action_props() {
         store_exact_prior_row_cache(search_epoch, raw_hash, updates, sink);
@@ -126,12 +126,15 @@ fn emit_sym_fp_exact_unseen<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
 }
 
 fn compute_sym_fp_exact_overlay(
-    (group, env_slots): (&tla_values::SymmetryGroup, &[usize]),
-    (parent_slots, updates): (&[Option<tla_values::Value>], &[(usize, tla_values::Value)]),
-    ordered_slice: &[&tla_values::Value],
+    (group, env_slots): (&diodor_values::SymmetryGroup, &[usize]),
+    (parent_slots, updates): (
+        &[Option<diodor_values::Value>],
+        &[(usize, diodor_values::Value)],
+    ),
+    ordered_slice: &[&diodor_values::Value],
     raw_fp: u128,
     fp_parent: &mut SymmetryFp128Parent,
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<(u128, u16)> {
     let mut child_sig = [0_u64; 64];
     let mut child_packed_buf = [u32::MAX; 64];
@@ -164,22 +167,22 @@ fn compute_sym_fp_exact_overlay(
 pub(super) fn try_symmetry_exact_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
     actions: &[Option<Action>],
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     (group, env_slots, search_epoch, constraint_mask): SymFp128Config<'_>,
     (updates, updated_mask, action, prechecked_constraint): (
-        &[(usize, tla_values::Value)],
+        &[(usize, diodor_values::Value)],
         u64,
         relation::Action<'_>,
         ConstraintVerdict,
     ),
     fp_parent: &mut SymmetryFp128Parent,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     let raw_hash = fp_parent.delta_raw_hash_lo(parent_slots, updates, sink.parent_slot_hashes());
     let delta = (parent_slots, updates, updated_mask);
     if probe_exact_prior_row_cache(search_epoch, raw_hash, updates, sink) {
         return exact_delta_constraints_ok(provider, delta, constraint_mask, prechecked_constraint)
-            .then(|| sink.emit(tla_search::FastNextEvent::KnownPriorCount));
+            .then(|| sink.emit(diodor_search::FastNextEvent::KnownPriorCount));
     }
     if !exact_delta_constraints_ok(provider, delta, constraint_mask, prechecked_constraint) {
         return None;
@@ -195,7 +198,7 @@ pub(super) fn try_symmetry_exact_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<
         match probe_sym_fp_exact_overlay(group, env_slots, ordered_slice, canon_fp, winner, sink) {
             Some(true) => {
                 store_exact_prior_row_cache(search_epoch, raw_hash, updates, sink);
-                return Some(sink.emit(tla_search::FastNextEvent::KnownPriorCount));
+                return Some(sink.emit(diodor_search::FastNextEvent::KnownPriorCount));
             }
             None => return None,
             Some(false) => {}
@@ -212,7 +215,7 @@ pub(super) fn try_symmetry_exact_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<
     store_symmetry_fp128_cache_with_winner(search_epoch, raw_fp, canon_fp, winner);
     if probe_sym_fp_exact_overlay(group, env_slots, ordered_slice, canon_fp, winner, sink)? {
         store_exact_prior_row_cache(search_epoch, raw_hash, updates, sink);
-        return Some(sink.emit(tla_search::FastNextEvent::KnownPriorCount));
+        return Some(sink.emit(diodor_search::FastNextEvent::KnownPriorCount));
     }
     Some(emit_sym_fp_exact_unseen(
         provider,
@@ -227,11 +230,11 @@ pub(super) fn try_symmetry_exact_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<
 pub(super) fn try_symmetry_exact_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
     actions: &[Option<Action>],
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     (group, env_slots, search_epoch, constraint_mask): SymFp128Config<'_>,
     (updates, action, prechecked_constraint): ExactDeltaArgs<'_>,
     fp_parent: &mut SymmetryFp128Parent,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     if search_epoch == 0
         || env_slots.is_empty()
@@ -252,7 +255,7 @@ pub(super) fn try_symmetry_exact_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p
         return None;
     }
     if action_outcome == DeltaActionPropOutcome::ProvedAlreadyEmitted && constraint_mask == 0 {
-        return Some(sink.emit(tla_search::FastNextEvent::KnownPriorCount));
+        return Some(sink.emit(diodor_search::FastNextEvent::KnownPriorCount));
     }
     if group.supports_exact_fp128()
         && sink.supports_sym_fp_exact()
@@ -282,22 +285,22 @@ pub(super) fn try_symmetry_exact_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p
 pub(super) fn try_symmetry_exact_key_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
     actions: &[Option<Action>],
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     (group, env_slots, search_epoch, constraint_mask): SymFp128Config<'_>,
     (updates, updated_mask, action, prechecked_constraint): (
-        &[(usize, tla_values::Value)],
+        &[(usize, diodor_values::Value)],
         u64,
         relation::Action<'_>,
         ConstraintVerdict,
     ),
     fp_parent: &mut SymmetryFp128Parent,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     let raw_hash = fp_parent.delta_raw_hash_lo(parent_slots, updates, sink.parent_slot_hashes());
     let delta = (parent_slots, updates, updated_mask);
     if probe_exact_prior_row_cache(search_epoch, raw_hash, updates, sink) {
         return exact_delta_constraints_ok(provider, delta, constraint_mask, prechecked_constraint)
-            .then(|| sink.emit(tla_search::FastNextEvent::KnownPriorCount));
+            .then(|| sink.emit(diodor_search::FastNextEvent::KnownPriorCount));
     }
     if sink.packed_parent_hashes().is_none()
         && let Some(cached) = probe_reduced_key_cache_overlay(
@@ -328,7 +331,7 @@ pub(super) fn try_symmetry_exact_key_delta<'m, 'p: 'm, P: ReducedFastProvider<'m
 
 pub(super) fn resolve_exact_constraint_mask<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> u64 {
     if !sink.needs_prior_action()
         && !provider.is_reference()

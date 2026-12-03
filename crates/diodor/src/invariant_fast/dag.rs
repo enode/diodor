@@ -1,6 +1,6 @@
-use tla_model::{DeclarationKind, Model};
-use tla_syntax::{Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
-use tla_values::{Native, Value};
+use diodor_model::{DeclarationKind, Model};
+use diodor_syntax::{Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
+use diodor_values::{Native, Value};
 
 use super::compile::{
     as_binary, is_standard_sequences_op, is_var_index_int, match_int_range_or_nat,
@@ -14,7 +14,7 @@ fn resolve_global_op_def<'r, 'a>(
     slot: usize,
     arity: usize,
     model: &'r Model<'_, 'a, '_, '_>,
-    env: &'r tla_eval::Environment<'r, 'a>,
+    env: &'r diodor_eval::Environment<'r, 'a>,
 ) -> Option<(Vec<&'a str>, &'r Expr<'a>)> {
     if env.constant(name).is_none()
         && let Some((params, body)) = env.resolved_definition(name, Some(slot))
@@ -22,7 +22,7 @@ fn resolve_global_op_def<'r, 'a>(
     {
         let mut names = Vec::with_capacity(arity);
         for param in params {
-            let tla_eval::Parameter::Value(param_name) = *param else {
+            let diodor_eval::Parameter::Value(param_name) = *param else {
                 return None;
             };
             names.push(param_name);
@@ -53,7 +53,7 @@ fn resolve_global_op_def<'r, 'a>(
     }
     let mut names = Vec::with_capacity(arity);
     for param in params {
-        let tla_eval::Parameter::Value(param_name) = *param else {
+        let diodor_eval::Parameter::Value(param_name) = *param else {
             return None;
         };
         names.push(param_name);
@@ -65,7 +65,7 @@ fn is_min_of_set_op(
     name: &str,
     slot: usize,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> bool {
     let Some((params, body)) = resolve_global_op_def(name, slot, 1, model, env) else {
         return false;
@@ -122,7 +122,7 @@ fn is_min_len_range(
     p1: &str,
     p2: &str,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> bool {
     let Some((lo, OperatorKind::Range, hi)) = as_binary(strip_group(domain), env) else {
         return false;
@@ -166,7 +166,7 @@ fn is_seq_prefix_compatible_op(
     name: &str,
     slot: usize,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> bool {
     let Some((params, op_body)) = resolve_global_op_def(name, slot, 2, model, env) else {
         return false;
@@ -212,7 +212,7 @@ pub(super) fn match_seq_prefix_compatible(
     v2: &str,
     body: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<usize> {
     let ExprKind::GlobalCall {
         name,
@@ -233,7 +233,7 @@ pub(super) fn match_seq_prefix_compatible(
 pub(super) fn match_slot_seq_prefix_compatible(
     expr: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<FastInvCheck> {
     let ExprKind::GlobalCall {
         name,
@@ -260,9 +260,9 @@ pub(super) fn match_slot_seq_prefix_compatible(
 }
 
 pub(super) fn match_slot_seq_contains_const(
-    bounds: &[tla_syntax::Bound<'_>],
+    bounds: &[diodor_syntax::Bound<'_>],
     body: &Expr<'_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FastInvCheck> {
     let [b] = bounds else {
@@ -314,7 +314,7 @@ fn is_tuple_index_op(
     slot: usize,
     idx: i32,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> bool {
     let Some((params, body)) = resolve_global_op_def(name, slot, 1, model, env) else {
         return false;
@@ -326,7 +326,7 @@ fn is_round_op(
     name: &str,
     slot: usize,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> bool {
     let Some((params, body)) = resolve_global_op_def(name, slot, 1, model, env) else {
         return false;
@@ -355,7 +355,7 @@ fn is_children_op(
     name: &str,
     slot: usize,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> bool {
     let Some((params, body)) = resolve_global_op_def(name, slot, 2, model, env) else {
         return false;
@@ -403,7 +403,7 @@ fn is_children_op(
 fn match_dag_pair(
     expr: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<(usize, usize)> {
     let expr = strip_group(expr);
     let target = if let ExprKind::GlobalRead { name, slot } = &expr.kind {
@@ -434,7 +434,7 @@ fn match_dag_pair(
 
 fn split_and_two<'a, 'src>(
     expr: &'a Expr<'src>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<(&'a Expr<'src>, &'a Expr<'src>)> {
     match &strip_group(expr).kind {
         ExprKind::Junction {
@@ -456,7 +456,7 @@ pub(super) fn match_dag_vertex_type_check(
     dom_expr: &Expr<'_>,
     body: &Expr<'_>,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<FastInvCheck> {
     let (vs_expr, OperatorKind::SetDifference, minus_expr) = as_binary(dom_expr, env)? else {
@@ -513,7 +513,7 @@ fn match_round_in_pos_nat(
     expr: &Expr<'_>,
     var: &str,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> bool {
     let Some((rcall, OperatorKind::In, rhs)) = as_binary(expr, env) else {
         return false;
@@ -549,7 +549,7 @@ fn match_children_prev_round(
     var: &str,
     vertex_slot: usize,
     model: &Model<'_, '_, '_, '_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
 ) -> Option<usize> {
     let ExprKind::Quantifier {
         kind: QuantifierKind::ForAll,
@@ -625,11 +625,11 @@ fn eval_const_round_checks(
         return None;
     }
     let mut checks = Vec::new();
-    let mut eval = tla_eval::Evaluator::new(native);
+    let mut eval = diodor_eval::Evaluator::new(native);
     for r_val in outer_dom {
-        let mut frame = tla_eval::ValueFrame::new();
+        let mut frame = diodor_eval::ValueFrame::new();
         frame.insert(outer_var.to_owned(), r_val.clone());
-        let ctx = tla_eval::Context::new(env, &frame);
+        let ctx = diodor_eval::Context::new(env, &frame);
         let holds = eval.predicate(outer_cond, ctx).ok()?;
         if !eval.effects().is_empty() {
             return None;

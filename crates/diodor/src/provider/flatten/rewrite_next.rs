@@ -3,11 +3,11 @@
 
 use std::collections::HashSet;
 
-use tla_syntax::{
+use diodor_syntax::{
     Binder, Bound, CaseArm, ExceptSelector, ExceptUpdate, Expr, ExprKind, OperatorKind,
     QuantifierBindings, QuantifierKind, Span,
 };
-use tla_values::Value;
+use diodor_values::Value;
 
 use super::plan::{DomainSpec, OrigVarMapping};
 use super::rewrite::{
@@ -628,7 +628,7 @@ where
             || params.len() != arguments.len()
             || !params
                 .iter()
-                .all(|p| matches!(p, tla_eval::Parameter::Value(_)))
+                .all(|p| matches!(p, diodor_eval::Parameter::Value(_)))
         {
             return Err(RewriteError::Abort);
         }
@@ -651,7 +651,7 @@ where
                 .collect::<RewriteResult<Vec<_>>>()?;
             return Ok(Expr {
                 kind: ExprKind::GlobalCall {
-                    name: tla_syntax::Name { text: name, span },
+                    name: diodor_syntax::Name { text: name, span },
                     slot: s,
                     arguments: args_rw,
                 },
@@ -663,7 +663,7 @@ where
 
     fn inline_next_const_call(
         &mut self,
-        (name, params, body): (&'p str, &'m [tla_eval::Parameter<'p>], &'m Expr<'p>),
+        (name, params, body): (&'p str, &'m [diodor_eval::Parameter<'p>], &'m Expr<'p>),
         const_args: Vec<Value>,
         branch: &mut BranchWrites,
         allow_spec_call: bool,
@@ -671,7 +671,7 @@ where
     ) -> RewriteResult<Expr<'a>> {
         let mark = self.locals.len();
         for (param, val) in params.iter().zip(const_args) {
-            if let tla_eval::Parameter::Value(pname) = *param {
+            if let diodor_eval::Parameter::Value(pname) = *param {
                 self.locals.push((pname, LexicalEntry::Const(val)));
             }
         }
@@ -703,7 +703,7 @@ where
 
     fn inline_next_mixed_call(
         &mut self,
-        params: &'m [tla_eval::Parameter<'p>],
+        params: &'m [diodor_eval::Parameter<'p>],
         body: &'m Expr<'p>,
         arguments: &'m [Expr<'p>],
         branch: &mut BranchWrites,
@@ -712,7 +712,7 @@ where
         let mark = self.locals.len();
         let mut let_bindings: Vec<(&'p str, Expr<'a>)> = Vec::new();
         for (param, arg) in params.iter().zip(arguments.iter()) {
-            let tla_eval::Parameter::Value(pname) = *param else {
+            let diodor_eval::Parameter::Value(pname) = *param else {
                 self.locals.truncate(mark);
                 return Err(RewriteError::Abort);
             };
@@ -792,7 +792,7 @@ where
         &mut self,
         orig_slot: usize,
         left_span: Span,
-        operator: tla_syntax::Operator<'p>,
+        operator: diodor_syntax::Operator<'p>,
         right: &'m Expr<'p>,
         span: Span,
     ) -> RewriteResult<Expr<'a>> {
@@ -817,7 +817,7 @@ where
 
     fn rewrite_next_let(
         &mut self,
-        definitions: &'m [tla_syntax::LocalDefinition<'p>],
+        definitions: &'m [diodor_syntax::LocalDefinition<'p>],
         body: &'m Expr<'p>,
         branch: &mut BranchWrites,
         span: Span,
@@ -1305,7 +1305,7 @@ where
             && params.len() == arguments.len()
             && params
                 .iter()
-                .all(|p| matches!(p, tla_eval::Parameter::Value(_)))
+                .all(|p| matches!(p, diodor_eval::Parameter::Value(_)))
         {
             return self.expand_row_call(orig_slot, dom2, params, arguments, op_body);
         }
@@ -1316,7 +1316,7 @@ where
         &mut self,
         orig_slot: usize,
         dom2: &DomainSpec,
-        params: &'m [tla_eval::Parameter<'p>],
+        params: &'m [diodor_eval::Parameter<'p>],
         arguments: &'m [Expr<'p>],
         op_body: &'m Expr<'p>,
     ) -> RewriteResult<Option<Vec<Expr<'a>>>> {
@@ -1330,7 +1330,7 @@ where
         let mark = self.locals.len();
         let mut let_args: Vec<(&'p str, Expr<'a>)> = Vec::new();
         for (param, arg) in params.iter().zip(arguments.iter()) {
-            let tla_eval::Parameter::Value(pname) = *param else {
+            let diodor_eval::Parameter::Value(pname) = *param else {
                 self.locals.truncate(mark);
                 return Ok(None);
             };
@@ -1626,7 +1626,7 @@ fn make_and_distribute_unchanged<'a>(mut items: Vec<Expr<'a>>, span: Span) -> Ex
                 kind: OperatorKind::Or,
                 ..
             } | ExprKind::Binary {
-                operator: tla_syntax::Operator {
+                operator: diodor_syntax::Operator {
                     kind: OperatorKind::Or,
                     ..
                 },
@@ -1954,7 +1954,7 @@ fn substitute_at_scoped<'a>(kind: ExprKind<'a>, replacement: &Expr<'a>) -> ExprK
 }
 
 fn substitute_at_let<'a>(
-    definitions: Vec<tla_syntax::LocalDefinition<'a>>,
+    definitions: Vec<diodor_syntax::LocalDefinition<'a>>,
     body: Expr<'a>,
     replacement: &Expr<'a>,
 ) -> ExprKind<'a> {
@@ -1962,10 +1962,10 @@ fn substitute_at_let<'a>(
         .into_iter()
         .map(|mut d| {
             match &mut d.kind {
-                tla_syntax::LocalDefinitionKind::Operator { body: b, .. } => {
+                diodor_syntax::LocalDefinitionKind::Operator { body: b, .. } => {
                     *b = substitute_at(b.clone(), replacement);
                 }
-                tla_syntax::LocalDefinitionKind::Function {
+                diodor_syntax::LocalDefinitionKind::Function {
                     bounds, body: b, ..
                 } => {
                     for bound in bounds {
@@ -2050,7 +2050,7 @@ fn expr_mentions_ident(expr: &Expr<'_>, needle: &str) -> bool {
             .any(|i| expr_mentions_ident(&i.operand, needle)),
         ExprKind::Let { definitions, body } => {
             definitions.iter().any(|d| match &d.kind {
-                tla_syntax::LocalDefinitionKind::Operator { body: b, .. } => {
+                diodor_syntax::LocalDefinitionKind::Operator { body: b, .. } => {
                     expr_mentions_ident(b, needle)
                 }
                 _ => false,

@@ -4,22 +4,22 @@ use std::ops::ControlFlow;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use tla_config::{Config, Directive, Keyword};
-use tla_eval::Evaluator;
-use tla_model::temporal::{CompiledTemporal, PropertyClass};
-use tla_model::{
+use diodor_config::{Config, Directive, Keyword};
+use diodor_eval::Evaluator;
+use diodor_model::temporal::{CompiledTemporal, PropertyClass};
+use diodor_model::{
     BindError, DeclarationKind, DiagnosticKind, Location, Model, Program, SourceSet, StartupError,
     parse_sources,
 };
-use tla_order::{FreshOrder, SymbolKind};
-use tla_search::{
+use diodor_order::{FreshOrder, SymbolKind};
+use diodor_search::{
     ErrorTrace, Generation, Observer, Outcome, Phase, ProviderError, TransitionProvider as _,
     Violation, Witness,
 };
-use tla_syntax::Span;
-use tla_syntax::module::{LoadErrorKind, ModuleSource};
-use tla_temporal::{EdgeId, Lasso};
-use tla_values::Native;
+use diodor_syntax::Span;
+use diodor_syntax::module::{LoadErrorKind, ModuleSource};
+use diodor_temporal::{EdgeId, Lasso};
+use diodor_values::Native;
 
 use crate::provider::{Action, CheckReport, ConfiguredProvider, Diagnostic, State};
 use crate::temporal::{self, ConcreteGraph};
@@ -59,7 +59,7 @@ pub(crate) fn execute_with_profile(
             return diagnostic(stdout, 1, format!("{}: {error}", inputs.config.display()));
         }
     };
-    let config = match tla_config::parse(&source) {
+    let config = match diodor_config::parse(&source) {
         Ok(config) => config,
         Err(error) => {
             return diagnostic(stdout, 151, format!("{}:{error}", inputs.config.display()));
@@ -178,16 +178,16 @@ fn search_model(
 ) -> Result<u8, RunError> {
     let reference = provider.is_reference_mode();
     let workers = if reference {
-        tla_search::Workers::Serial
+        diodor_search::Workers::Serial
     } else {
         match options.workers {
-            None => tla_search::Workers::Serial,
-            Some(Workers::Count(count)) => tla_search::Workers::Count(count),
-            Some(Workers::Auto) => tla_search::Workers::Auto,
+            None => diodor_search::Workers::Serial,
+            Some(Workers::Count(count)) => diodor_search::Workers::Count(count),
+            Some(Workers::Auto) => diodor_search::Workers::Auto,
         }
     };
-    let parallel_requested = matches!(workers, tla_search::Workers::Auto)
-        || matches!(workers, tla_search::Workers::Count(count) if count.get() > 1);
+    let parallel_requested = matches!(workers, diodor_search::Workers::Auto)
+        || matches!(workers, diodor_search::Workers::Count(count) if count.get() > 1);
     if parallel_requested && provider.requires_serial_evaluation() {
         writeln!(
             stdout,
@@ -290,12 +290,12 @@ fn run_search_with_serial_fallback<'m, 'c, 'p, 'ast, 'src, 't>(
     provider: &ConfiguredProvider<'m, 'c, 'p, 'ast, 'src>,
     temporal: Option<&CompiledTemporal<'t, '_, '_, '_>>,
     options: &CheckOptions,
-    workers: tla_search::Workers,
+    workers: diodor_search::Workers,
     (parallel_requested, retain_edges, retain_states): (bool, bool, bool),
     stdout: &mut impl Write,
 ) -> Result<
     (
-        tla_search::Workers,
+        diodor_search::Workers,
         CheckReport<'m, 'c, 'p, 'ast, 'src>,
         bool,
         TemporalProgress<'t>,
@@ -303,9 +303,9 @@ fn run_search_with_serial_fallback<'m, 'c, 'p, 'ast, 'src, 't>(
     RunError,
 > {
     let fallback_possible = temporal.is_some() && !retain_edges;
-    let prev_fast_drop = tla_search::process_exit_fast_drop_enabled();
+    let prev_fast_drop = diodor_search::process_exit_fast_drop_enabled();
     if fallback_possible && prev_fast_drop {
-        tla_search::set_process_exit_fast_drop(false);
+        diodor_search::set_process_exit_fast_drop(false);
     }
     let result = run_search_attempt(
         provider,
@@ -316,7 +316,7 @@ fn run_search_with_serial_fallback<'m, 'c, 'p, 'ast, 'src, 't>(
         stdout,
     );
     if fallback_possible && prev_fast_drop {
-        tla_search::set_process_exit_fast_drop(true);
+        diodor_search::set_process_exit_fast_drop(true);
     }
     result
 }
@@ -325,12 +325,12 @@ fn run_search_attempt<'m, 'c, 'p, 'ast, 'src, 't>(
     provider: &ConfiguredProvider<'m, 'c, 'p, 'ast, 'src>,
     temporal: Option<&CompiledTemporal<'t, '_, '_, '_>>,
     options: &CheckOptions,
-    workers: tla_search::Workers,
+    workers: diodor_search::Workers,
     (parallel_requested, retain_edges, retain_states): (bool, bool, bool),
     stdout: &mut impl Write,
 ) -> Result<
     (
-        tla_search::Workers,
+        diodor_search::Workers,
         CheckReport<'m, 'c, 'p, 'ast, 'src>,
         bool,
         TemporalProgress<'t>,
@@ -392,7 +392,7 @@ fn run_serial_retry<'m, 'c, 'p, 'ast, 'src, 't>(
     stdout: &mut impl Write,
 ) -> Result<
     (
-        tla_search::Workers,
+        diodor_search::Workers,
         CheckReport<'m, 'c, 'p, 'ast, 'src>,
         bool,
         TemporalProgress<'t>,
@@ -416,14 +416,14 @@ fn run_serial_retry<'m, 'c, 'p, 'ast, 'src, 't>(
         options.max_states.map(std::num::NonZeroUsize::get),
     );
     let report = provider.check_with_state_retention(
-        tla_search::Workers::Serial,
+        diodor_search::Workers::Serial,
         options.disable_deadlock,
         retry_retain_edges,
         retry_retain_states,
         &mut retry_observer,
     );
     Ok((
-        tla_search::Workers::Serial,
+        diodor_search::Workers::Serial,
         report,
         true,
         retry_observer.take_temporal(),
@@ -438,7 +438,7 @@ fn is_unordered_runtime_string<S, A, P>(outcome: &Outcome<S, A, P, Diagnostic>) 
             ..
         } if matches!(
             error.kind,
-            tla_eval::ErrorKind::Value(tla_values::ValueError::UnorderedRuntimeString)
+            diodor_eval::ErrorKind::Value(diodor_values::ValueError::UnorderedRuntimeString)
         )
     )
 }
@@ -466,16 +466,16 @@ fn setup_edgeless_temporal(
 
 fn temporal_worker_count(
     provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
-    workers: tla_search::Workers,
+    workers: diodor_search::Workers,
 ) -> usize {
     if provider.requires_serial_evaluation() {
         return 1;
     }
     let hardware = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     match workers {
-        tla_search::Workers::Serial => 1,
-        tla_search::Workers::Count(count) => count.get().min(hardware),
-        tla_search::Workers::Auto => hardware,
+        diodor_search::Workers::Serial => 1,
+        diodor_search::Workers::Count(count) => count.get().min(hardware),
+        diodor_search::Workers::Auto => hardware,
     }
 }
 
@@ -506,11 +506,11 @@ pub(crate) fn prepare_startup(
     (startup, evaluator.take_effects())
 }
 
-pub(crate) const fn syntax_status(kind: tla_syntax::DiagnosticKind) -> u8 {
+pub(crate) const fn syntax_status(kind: diodor_syntax::DiagnosticKind) -> u8 {
     match kind {
-        tla_syntax::DiagnosticKind::UnsupportedSyntax
-        | tla_syntax::DiagnosticKind::UnknownOperator => 3,
-        tla_syntax::DiagnosticKind::ExpressionDepth => 4,
+        diodor_syntax::DiagnosticKind::UnsupportedSyntax
+        | diodor_syntax::DiagnosticKind::UnknownOperator => 3,
+        diodor_syntax::DiagnosticKind::ExpressionDepth => 4,
         _ => 150,
     }
 }
@@ -566,7 +566,7 @@ fn constant_at<'src>(program: &Program<'_, 'src>, module: &str, span: Span) -> O
         .and_then(|declaration| declaration.name)
 }
 
-fn selector_at(config: &Config, span: tla_config::Span) -> Option<(&'static str, &str)> {
+fn selector_at(config: &Config, span: diodor_config::Span) -> Option<(&'static str, &str)> {
     config.directives.iter().find_map(|entry| {
         let role = match entry.keyword {
             Keyword::Init => "initial predicate",
@@ -691,8 +691,8 @@ impl<W: Write> Observer<ConfiguredProvider<'_, '_, '_, '_, '_>>
     fn after_layer(
         &mut self,
         expanded_count: usize,
-        states: &[tla_search::Node<State, Action>],
-        edges: &[tla_search::Edge<State, Action>],
+        states: &[diodor_search::Node<State, Action>],
+        edges: &[diodor_search::Edge<State, Action>],
     ) -> ControlFlow<()> {
         let Some(live) = self.liveness.as_mut() else {
             return ControlFlow::Continue(());
@@ -735,7 +735,7 @@ impl<W: Write> Observer<ConfiguredProvider<'_, '_, '_, '_, '_>>
 
 #[derive(Clone, Copy)]
 struct TemporalRunOpts {
-    workers: tla_search::Workers,
+    workers: diodor_search::Workers,
     disable_deadlock: bool,
     temporal_workers: usize,
     allow_periodic: bool,
@@ -743,7 +743,7 @@ struct TemporalRunOpts {
 
 impl TemporalRunOpts {
     fn new(
-        workers: tla_search::Workers,
+        workers: diodor_search::Workers,
         options: &CheckOptions,
         temporal_workers: usize,
         provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
@@ -872,7 +872,7 @@ fn render_postcondition(
     depth: Option<usize>,
     stdout: &mut impl Write,
 ) -> Result<u8, RunError> {
-    let stats = tla_eval::TlcStats {
+    let stats = diodor_eval::TlcStats {
         generated: report
             .counters
             .map_or(0, |c| i32::try_from(c.generated).unwrap_or(i32::MAX)),
@@ -1241,7 +1241,7 @@ impl TraceRenderer<'_, '_, '_, '_, '_, '_> {
         stdout: &mut impl Write,
     ) -> io::Result<()> {
         if let Ok(Some(alias)) = self.provider.evaluate_alias(state, next)
-            && alias.kind() == tla_values::Kind::Record
+            && alias.kind() == diodor_values::Kind::Record
             && let Ok(entries) = alias.entries()
         {
             let separator = if entries.len() > 1 { "/\\ " } else { "" };

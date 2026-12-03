@@ -4,11 +4,11 @@
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 
-use tla_eval::relation::{Event, Invocation, Relation};
-use tla_eval::{Context, Environment, ValueFrame};
-use tla_model::Model;
-use tla_syntax::Expr;
-use tla_values::{FlatSlotSpec, Kind, Native, SymmetryGroup, Value};
+use diodor_eval::relation::{Event, Invocation, Relation};
+use diodor_eval::{Context, Environment, ValueFrame};
+use diodor_model::Model;
+use diodor_syntax::Expr;
+use diodor_values::{FlatSlotSpec, Kind, Native, SymmetryGroup, Value};
 
 pub(super) const MAX_INIT_PROBE_STATES: usize = 64;
 const INIT_PROBE_WORK_LIMIT: usize = 500_000;
@@ -171,7 +171,7 @@ pub(super) struct FlattenPlan {
     pub(super) temp_key_names: Vec<String>,
     pub(super) orig_to_phys: Vec<OrigVarMapping>,
     pub(super) phys_to_orig_display: Vec<String>,
-    orig_name_to_slot: tla_values::FastHashMap<String, usize>,
+    orig_name_to_slot: diodor_values::FastHashMap<String, usize>,
 }
 
 /// Probe `Init` silently (bounded) to collect all initial states for shape inference.
@@ -308,7 +308,7 @@ pub(super) fn build_plan(
         phys_names.len() <= MAX_TOTAL_PHYS_SLOTS,
         "physical slot count exceeds dirty_mask budget"
     );
-    let phys_index: tla_values::FastHashMap<&str, usize> = phys_names
+    let phys_index: diodor_values::FastHashMap<&str, usize> = phys_names
         .iter()
         .enumerate()
         .map(|(i, n)| (n.as_str(), i))
@@ -346,7 +346,7 @@ pub(super) fn build_plan(
 fn select_within_budget(
     num_orig: usize,
     candidates: &[CandidateVar],
-) -> tla_values::FastHashMap<usize, FlatVarShape> {
+) -> diodor_values::FastHashMap<usize, FlatVarShape> {
     // Prefer 2D variables first (highest boxing savings), then deterministic slot order.
     let mut ordered: Vec<&CandidateVar> = candidates.iter().collect();
     ordered.sort_by_key(|c| {
@@ -356,7 +356,7 @@ fn select_within_budget(
         )
     });
     let mut total = num_orig;
-    let mut selected = tla_values::FastHashMap::default();
+    let mut selected = diodor_values::FastHashMap::default();
     for cand in ordered {
         let extra = cand.shape.slot_count().saturating_sub(1);
         if total + extra <= MAX_TOTAL_PHYS_SLOTS {
@@ -406,7 +406,7 @@ fn choose_unique_prefix(existing: &HashSet<String>, base: &str) -> String {
 
 fn assign_physical_names(
     orig_var_names: &[String],
-    selected: &tla_values::FastHashMap<usize, FlatVarShape>,
+    selected: &diodor_values::FastHashMap<usize, FlatVarShape>,
     prefix: &str,
 ) -> (Vec<String>, Vec<Vec<String>>) {
     let mut phys_names = Vec::new();
@@ -433,12 +433,12 @@ fn assign_physical_names(
 fn build_slot_mappings(
     model: &Model<'_, '_, '_, '_>,
     orig_var_names: &[String],
-    selected: &tla_values::FastHashMap<usize, FlatVarShape>,
+    selected: &diodor_values::FastHashMap<usize, FlatVarShape>,
     per_orig_names: &[Vec<String>],
-    phys_index: &tla_values::FastHashMap<&str, usize>,
+    phys_index: &diodor_values::FastHashMap<&str, usize>,
     phys_len: usize,
 ) -> (Vec<OrigVarMapping>, Vec<String>) {
-    let display_by_eval: tla_values::FastHashMap<&str, &str> = model
+    let display_by_eval: diodor_values::FastHashMap<&str, &str> = model
         .variables()
         .map(|decl| {
             let eval_name = model.executable().evaluator_name(decl.id);

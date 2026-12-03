@@ -1,5 +1,5 @@
+use diodor_search::StateId;
 use rayon::prelude::*;
-use tla_search::StateId;
 
 /// Adaptive packed row storage: 1 byte per slot while all dictionary IDs fit
 /// in `u8`, 2 bytes while they fit in `u16`, widening losslessly to `u32` if
@@ -246,7 +246,7 @@ pub(super) fn append_packed_rows_batch(
     count: usize,
     num_slots: usize,
     compiled_ids: &[Option<u32>],
-    fill_row: &tla_search::FillPackedU8Row<'_>,
+    fill_row: &diodor_search::FillPackedU8Row<'_>,
 ) {
     debug_assert_eq!(
         from_slice.len(),
@@ -354,7 +354,7 @@ pub(super) fn fill_packed_batch_u8_acts<R, F>(
 pub(super) fn fill_u16_row_from_bytes(
     idx: usize,
     dst: &mut [u16],
-    fill_row: &tla_search::FillPackedU8Row<'_>,
+    fill_row: &diodor_search::FillPackedU8Row<'_>,
 ) -> (StateId, u32) {
     let byte_len = dst.len() * 2;
     let mut stack_buf = [0_u8; 256];
@@ -376,7 +376,7 @@ pub(super) fn fill_u16_row_from_bytes(
 pub(super) fn fill_u32_row_from_bytes(
     idx: usize,
     dst: &mut [u32],
-    fill_row: &tla_search::FillPackedU8Row<'_>,
+    fill_row: &diodor_search::FillPackedU8Row<'_>,
 ) -> (StateId, u32) {
     let byte_len = dst.len() * 4;
     let mut stack_buf = [0_u8; 256];

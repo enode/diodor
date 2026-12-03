@@ -1,6 +1,6 @@
 //! Thread-local cache tables and scratch buffers for [`super::PackedDirectPlan`].
 
-use tla_values::Value;
+use diodor_values::Value;
 
 use crate::packed::PackPtrEntry;
 

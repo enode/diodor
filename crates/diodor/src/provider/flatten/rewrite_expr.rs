@@ -1,11 +1,11 @@
 //! Expression-level rewriting for flattened 1D and 2D function state variables.
 
-use tla_syntax::{
+use diodor_syntax::{
     Binder, Bound, CaseArm, ExceptSelector, ExceptUpdate, Expr, ExprKind, JunctionItem,
     LocalDefinition, LocalDefinitionKind, Operator, OperatorKind, OperatorName, QuantifierBindings,
     QuantifierKind, RecordField, Span,
 };
-use tla_values::Value;
+use diodor_values::Value;
 
 use super::plan::{DomainSpec, MAX_TEMP_KEYS, OrigVarMapping};
 use super::rewrite::{
@@ -144,7 +144,7 @@ where
 
     fn rewrite_global_call(
         &mut self,
-        name: tla_syntax::Name<'p>,
+        name: diodor_syntax::Name<'p>,
         slot: usize,
         arguments: &'m [Expr<'p>],
         span: Span,
@@ -155,7 +155,7 @@ where
             && params.len() == arguments.len()
             && params
                 .iter()
-                .all(|p| matches!(p, tla_eval::Parameter::Value(_)))
+                .all(|p| matches!(p, diodor_eval::Parameter::Value(_)))
             && self.expr_mentions_flattened(body, 0)
             && let Some(const_args) = self.try_eval_const_args(arguments)
         {
@@ -180,7 +180,7 @@ where
 
     fn rewrite_plain_call(
         &mut self,
-        name: tla_syntax::Name<'p>,
+        name: diodor_syntax::Name<'p>,
         arguments: &'m [Expr<'p>],
         span: Span,
     ) -> RewriteResult<Expr<'a>> {
@@ -206,13 +206,13 @@ where
 
     fn inline_const_call(
         &mut self,
-        params: &'m [tla_eval::Parameter<'p>],
+        params: &'m [diodor_eval::Parameter<'p>],
         body: &'m Expr<'p>,
         const_args: Vec<Value>,
     ) -> RewriteResult<Expr<'a>> {
         let mark = self.locals.len();
         for (param, val) in params.iter().zip(const_args) {
-            let tla_eval::Parameter::Value(pname) = *param else {
+            let diodor_eval::Parameter::Value(pname) = *param else {
                 self.locals.truncate(mark);
                 return Err(RewriteError::Abort);
             };

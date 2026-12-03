@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tla_values::{Kind, Native, Value};
+use diodor_values::{Kind, Native, Value};
 
 use super::const_set::{
     elem_in_const_set_spec, elem_in_func_set, elem_in_record_set, elem_in_record_set_union,

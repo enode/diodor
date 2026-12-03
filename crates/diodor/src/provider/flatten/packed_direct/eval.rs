@@ -1,9 +1,9 @@
 //! Cached guard/write/constraint evaluation and sparse VM execution environment.
 
-use tla_eval::{Context, Evaluator};
-use tla_search::{StateId, StatePacker as _};
-use tla_syntax::Expr;
-use tla_values::Value;
+use diodor_eval::{Context, Evaluator};
+use diodor_search::{StateId, StatePacker as _};
+use diodor_syntax::Expr;
+use diodor_values::Value;
 
 use crate::packed::FramePacker;
 
@@ -106,12 +106,12 @@ where
     fn eval_guard_bool(
         &mut self,
         g_expr: &Expr<'a>,
-        vm: Option<&tla_eval::vm::VmProgram>,
+        vm: Option<&diodor_eval::vm::VmProgram>,
         tls: &mut PackedDirectTls,
     ) -> Result<bool, ()> {
         if let Some(prog) = vm
-            && tla_eval::vm::vm_mode() == tla_eval::vm::VmMode::On
-            && let Some(holds) = tla_eval::vm::eval_bool_by(
+            && diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::On
+            && let Some(holds) = diodor_eval::vm::eval_bool_by(
                 prog,
                 |slot| {
                     self.packer
@@ -134,13 +134,13 @@ where
 
     fn eval_write_vm_sparse(
         &self,
-        prog: &tla_eval::vm::VmProgram,
+        prog: &diodor_eval::vm::VmProgram,
         spec: &WriteSpec,
         vm_slots: &mut [Option<Value>],
     ) -> Option<Value> {
         match spec {
             WriteSpec::Const => {
-                tla_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native)
+                diodor_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native)
             }
             WriteSpec::Single(slot_u8) => {
                 let slot = usize::from(*slot_u8);
@@ -148,7 +148,8 @@ where
                     .packer
                     .slot_value(slot, u32::from(self.parent_row.get_u16(slot)))?;
                 vm_slots[slot] = Some(val.clone());
-                let out = tla_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native);
+                let out =
+                    diodor_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native);
                 vm_slots[slot] = None;
                 out
             }
@@ -166,7 +167,8 @@ where
                     };
                     vm_slots[slot] = Some(val.clone());
                 }
-                let out = tla_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native);
+                let out =
+                    diodor_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native);
                 for &slot_u8 in slots {
                     vm_slots[usize::from(slot_u8)] = None;
                 }
@@ -178,19 +180,19 @@ where
     fn eval_write_val(
         &mut self,
         write: &WriteItem<'r, 'a>,
-        vm: Option<&tla_eval::vm::VmProgram>,
+        vm: Option<&diodor_eval::vm::VmProgram>,
         tls: &mut PackedDirectTls,
     ) -> Result<WriteResult, ()> {
         let target_slot = usize::from(write.target_slot);
         if let Some(prog) = vm
-            && tla_eval::vm::vm_mode() == tla_eval::vm::VmMode::On
+            && diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::On
         {
             let val_opt = if self.decoded_parent {
                 tls.scratch_parent
                     .as_ref()
                     .and_then(State::compact_slots)
                     .and_then(|slots| {
-                        tla_eval::vm::eval_value(prog, slots, None, self.provider.base.native)
+                        diodor_eval::vm::eval_value(prog, slots, None, self.provider.base.native)
                     })
             } else {
                 self.eval_write_vm_sparse(prog, &write.spec, &mut tls.vm_slots)
@@ -252,7 +254,7 @@ pub(super) fn collect_decomposed_action<'r, 'a, 'm, 'p>(
     ordinal: u32,
     writes: &[WriteItem<'r, 'a>],
     noop_filter_mask: u64,
-    write_vms: &[Option<tla_eval::vm::VmProgram>],
+    write_vms: &[Option<diodor_eval::vm::VmProgram>],
     env: &mut RunEnv<'_, 'r, 'a, 'm, '_, 'p, '_, '_>,
     tls: &mut PackedDirectTls,
 ) -> bool
@@ -305,7 +307,7 @@ where
 pub(super) fn eval_cached_guard_multi<'r, 'a, 'm, 'p>(
     env: &mut RunEnv<'_, 'r, 'a, 'm, '_, 'p, '_, '_>,
     guard: &GuardItem<'r, 'a>,
-    vm: Option<&tla_eval::vm::VmProgram>,
+    vm: Option<&diodor_eval::vm::VmProgram>,
     slots: &[u8],
     tls: &mut PackedDirectTls,
 ) -> Result<bool, ()>
@@ -346,7 +348,7 @@ where
 pub(super) fn eval_cached_guard<'r, 'a, 'm, 'p>(
     env: &mut RunEnv<'_, 'r, 'a, 'm, '_, 'p, '_, '_>,
     guard: &GuardItem<'r, 'a>,
-    guard_vms: &[Option<tla_eval::vm::VmProgram>],
+    guard_vms: &[Option<diodor_eval::vm::VmProgram>],
     tls: &mut PackedDirectTls,
 ) -> Result<bool, ()>
 where
@@ -394,7 +396,7 @@ where
 fn eval_cached_write_multi<'r, 'a, 'm, 'p>(
     env: &mut RunEnv<'_, 'r, 'a, 'm, '_, 'p, '_, '_>,
     write: &WriteItem<'r, 'a>,
-    vm: Option<&tla_eval::vm::VmProgram>,
+    vm: Option<&diodor_eval::vm::VmProgram>,
     slots: &[u8],
     tls: &mut PackedDirectTls,
 ) -> Result<WriteResult, ()>
@@ -438,7 +440,7 @@ where
 fn eval_cached_write<'r, 'a, 'm, 'p>(
     env: &mut RunEnv<'_, 'r, 'a, 'm, '_, 'p, '_, '_>,
     write: &WriteItem<'r, 'a>,
-    write_vms: &[Option<tla_eval::vm::VmProgram>],
+    write_vms: &[Option<diodor_eval::vm::VmProgram>],
     tls: &mut PackedDirectTls,
 ) -> Result<WriteResult, ()>
 where

@@ -6,8 +6,8 @@ mod fp128;
 mod fp128_parent;
 mod pruned;
 
-use tla_model::Model;
-use tla_syntax::{Expr, Span};
+use diodor_model::Model;
+use diodor_syntax::{Expr, Span};
 
 use crate::invariant_plan::CheckKind;
 
@@ -73,8 +73,8 @@ pub(super) fn compute_reduction_env_slots(
 
 pub(super) fn eval_delta_constraints<'m, 'p: 'm, P: super::next_fast::FastProvider<'m, 'p>>(
     provider: &P,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     updated_mask: u64,
 ) -> Option<bool> {
     eval_delta_constraints_inner(provider, parent_slots, updates, updated_mask, true)
@@ -83,8 +83,8 @@ pub(super) fn eval_delta_constraints<'m, 'p: 'm, P: super::next_fast::FastProvid
 fn eval_single_delta_constraint<'a, 'm, 'p: 'm, P: super::next_fast::FastProvider<'m, 'p>>(
     provider: &P,
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
-    parent_get: impl Fn(usize) -> Option<&'a tla_values::Value>,
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
+    parent_get: impl Fn(usize) -> Option<&'a diodor_values::Value>,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
     parent_satisfied: bool,
 ) -> Option<bool> {
     if let CheckKind::Expr { fast, vm, .. } = &check.kind {
@@ -125,8 +125,8 @@ fn eval_single_delta_constraint<'a, 'm, 'p: 'm, P: super::next_fast::FastProvide
 
 fn eval_delta_constraints_inner<'m, 'p: 'm, P: super::next_fast::FastProvider<'m, 'p>>(
     provider: &P,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
     updated_mask: u64,
     parent_satisfied: bool,
 ) -> Option<bool> {
@@ -191,8 +191,8 @@ pub(super) fn view_is_pure(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) ->
 }
 
 fn is_stuttering_delta(
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
 ) -> bool {
     updates.iter().all(|(slot, val)| {
         parent_slots
@@ -218,8 +218,8 @@ impl DeltaActionPropOutcome {
 
 fn delta_action_properties_outcome(
     provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
-    updates: &[(usize, tla_values::Value)],
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
+    updates: &[(usize, diodor_values::Value)],
     updated_mask: u64,
     fp_parent: &mut SymmetryFp128Parent,
     parent_slot_hashes: Option<(u64, &[u64])>,
@@ -257,7 +257,7 @@ fn delta_action_properties_outcome(
     if all_fast {
         return DeltaActionPropOutcome::ProvedFast;
     }
-    if !provider.reference_mode && tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::Check {
+    if !provider.reference_mode && diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::Check {
         let target_hash = fp_parent.delta_raw_hash_lo(parent_slots, updates, parent_slot_hashes);
         if fp_parent.has_proved_action_target(target_hash, updated_mask, updates) {
             return DeltaActionPropOutcome::ProvedAlreadyEmitted;
@@ -290,13 +290,13 @@ where
     fn all_action_props_pure_stutter(&self) -> bool;
     fn delta_action_props_outcome(
         &self,
-        state_and_parent: (&State, &[Option<tla_values::Value>]),
-        updates: &[(usize, tla_values::Value)],
+        state_and_parent: (&State, &[Option<diodor_values::Value>]),
+        updates: &[(usize, diodor_values::Value)],
         updated_mask: u64,
         fp_parent: &mut SymmetryFp128Parent,
         parent_slot_hashes: Option<(u64, &[u64])>,
     ) -> DeltaActionPropOutcome;
-    fn symmetry_group_and_slots(&self) -> Option<(&tla_values::SymmetryGroup, &[usize])>;
+    fn symmetry_group_and_slots(&self) -> Option<(&diodor_values::SymmetryGroup, &[usize])>;
     fn reduced_search_epoch(&self) -> u64;
     fn clear_online_edgeless(&self);
     fn require_uncaptured_next(&self) -> Result<()>;
@@ -326,8 +326,8 @@ impl<'m, 'p> ReducedFastProvider<'m, 'p> for ConfiguredProvider<'m, '_, 'p, '_, 
     #[inline]
     fn delta_action_props_outcome(
         &self,
-        state_and_parent: (&State, &[Option<tla_values::Value>]),
-        updates: &[(usize, tla_values::Value)],
+        state_and_parent: (&State, &[Option<diodor_values::Value>]),
+        updates: &[(usize, diodor_values::Value)],
         updated_mask: u64,
         fp_parent: &mut SymmetryFp128Parent,
         parent_slot_hashes: Option<(u64, &[u64])>,
@@ -342,7 +342,7 @@ impl<'m, 'p> ReducedFastProvider<'m, 'p> for ConfiguredProvider<'m, '_, 'p, '_, 
         )
     }
     #[inline]
-    fn symmetry_group_and_slots(&self) -> Option<(&tla_values::SymmetryGroup, &[usize])> {
+    fn symmetry_group_and_slots(&self) -> Option<(&diodor_values::SymmetryGroup, &[usize])> {
         self.model.symmetry.as_ref()?;
         let group = self.reduction.get()?.symmetry()?;
         let env_slots = self.reduction_env_slots.get()?.as_deref()?;

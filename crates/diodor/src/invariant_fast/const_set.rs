@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use tla_model::{DeclarationKind, Model};
-use tla_syntax::{Expr, ExprKind, OperatorKind};
-use tla_values::{Enumeration, Kind, Native, Value};
+use diodor_model::{DeclarationKind, Model};
+use diodor_syntax::{Expr, ExprKind, OperatorKind};
+use diodor_values::{Enumeration, Kind, Native, Value};
 
 use super::compile::{
     as_binary, compile_set_minus, expand_small_spec, is_standard_boolean, is_standard_sequences_op,
@@ -114,7 +114,7 @@ fn proved_not_in_explicit_total_set(
     if i32::try_from(raw.len()).is_err() {
         return None;
     }
-    let elem_hash = tla_values::fast_hash_value(elem);
+    let elem_hash = diodor_values::fast_hash_value(elem);
     let mut set_inner = match elem_shape {
         TotalShape::SetOf(inner) => Some(inner),
         TotalShape::Atom(_) | TotalShape::EmptySet => None,
@@ -135,7 +135,7 @@ fn proved_not_in_explicit_total_set(
             }
             _ => return None,
         }
-        if tla_values::fast_hash_value(member) == elem_hash {
+        if diodor_values::fast_hash_value(member) == elem_hash {
             match native.eq(member, elem) {
                 Ok(true) => return Some(false),
                 Ok(false) => {}
@@ -196,10 +196,10 @@ pub(super) fn elem_in_const_set_checked(
 
 pub(super) fn elem_in_const_set(v: &Value, elems: &[Value], native: Native<'_>) -> bool {
     if v.is_compound_arc() {
-        let vh = tla_values::fast_hash_value(v);
+        let vh = diodor_values::fast_hash_value(v);
         return elems.iter().any(|e| {
             e.same_representation(v)
-                || (tla_values::fast_hash_value(e) == vh && native.eq(e, v).ok() == Some(true))
+                || (diodor_values::fast_hash_value(e) == vh && native.eq(e, v).ok() == Some(true))
         });
     }
     elem_in_const_set_checked(v, elems, native) == Some(true)
@@ -499,7 +499,7 @@ pub(super) fn elem_in_func_set_incremental(
 }
 
 pub(super) fn elem_in_bool_func_set(
-    entries: tla_values::MapEntries<'_>,
+    entries: diodor_values::MapEntries<'_>,
     range: &ConstSetSpec,
     native: Native<'_>,
 ) -> bool {
@@ -650,7 +650,7 @@ pub(super) fn compile_const_func_domain(
 }
 
 pub(super) fn compile_record_set_fields(
-    fields: &[tla_syntax::RecordField<'_>],
+    fields: &[diodor_syntax::RecordField<'_>],
     model: &Model<'_, '_, '_, '_>,
     native: Native<'_>,
     depth: usize,
@@ -922,7 +922,7 @@ pub(super) fn const_value(expr: &Expr<'_>, model: &Model<'_, '_, '_, '_>) -> Opt
 
 pub(super) fn eval_const_in_env(
     expr: &Expr<'_>,
-    env: &tla_eval::Environment<'_, '_>,
+    env: &diodor_eval::Environment<'_, '_>,
     native: Native<'_>,
 ) -> Option<Value> {
     let expr = strip_group(expr);
@@ -938,10 +938,10 @@ pub(super) fn eval_const_in_env(
         }
         _ => {}
     }
-    let mut eval = tla_eval::Evaluator::new(native);
-    let frame = tla_eval::ValueFrame::new();
+    let mut eval = diodor_eval::Evaluator::new(native);
+    let frame = diodor_eval::ValueFrame::new();
     let val = eval
-        .evaluate(expr, tla_eval::Context::new(env, &frame))
+        .evaluate(expr, diodor_eval::Context::new(env, &frame))
         .ok()?;
     eval.effects().is_empty().then_some(val)
 }

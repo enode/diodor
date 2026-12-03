@@ -85,7 +85,7 @@ impl Sources {
     ///
     /// Returns [`CheckError::Load`] if any module file cannot be read or fails structural scanning.
     pub fn load(path: impl AsRef<Path>, library_dirs: &[PathBuf]) -> Result<Self, CheckError> {
-        let loaded = tla_model::SourceSet::load_path_with_dirs(path, library_dirs)
+        let loaded = diodor_model::SourceSet::load_path_with_dirs(path, library_dirs)
             .map_err(|error| CheckError::Load(error.to_string()))?;
         let root = loaded.root().name().to_owned();
         let modules = loaded
@@ -487,7 +487,7 @@ impl<T: fmt::Debug> fmt::Display for Quoted<'_, T> {
     }
 }
 
-pub(crate) fn format_location(module: &str, span: tla_syntax::Span) -> String {
+pub(crate) fn format_location(module: &str, span: diodor_syntax::Span) -> String {
     let end = span.end.column.saturating_sub(1).max(1);
     format!(
         "{}, col {} to line {}, col {end} of module {module}",
@@ -499,19 +499,19 @@ impl fmt::Display for provider::Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Evaluation { error, .. } => match &error.kind {
-                tla_eval::ErrorKind::AssertionFailed(message) => write!(
+                diodor_eval::ErrorKind::AssertionFailed(message) => write!(
                     f,
                     "The first argument of Assert evaluated to FALSE; the second argument was:\n{message}"
                 ),
-                tla_eval::ErrorKind::Arithmetic(tla_values::ArithmeticError::DivisionByZero) => {
-                    f.write_str("The second argument of \\div is 0.")
-                }
-                tla_eval::ErrorKind::Value(
-                    error @ tla_values::ValueError::BooleanIntegerOrdering { .. },
+                diodor_eval::ErrorKind::Arithmetic(
+                    diodor_values::ArithmeticError::DivisionByZero,
+                ) => f.write_str("The second argument of \\div is 0."),
+                diodor_eval::ErrorKind::Value(
+                    error @ diodor_values::ValueError::BooleanIntegerOrdering { .. },
                 ) => write!(f, "{error}"),
                 _ => write!(f, "{error}"),
             },
-            Self::FalseAssumption(tla_model::Location::Source { module, span }) => write!(
+            Self::FalseAssumption(diodor_model::Location::Source { module, span }) => write!(
                 f,
                 "Assumption line {} is false.",
                 format_location(module, *span)
@@ -547,14 +547,14 @@ impl fmt::Display for provider::Diagnostic {
 }
 
 pub(crate) fn prepare_startup(
-    model: &mut tla_model::Model<'_, '_, '_, '_>,
-    order: &mut tla_order::FreshOrder,
-) -> (Result<bool, tla_model::StartupError>, Vec<String>) {
+    model: &mut diodor_model::Model<'_, '_, '_, '_>,
+    order: &mut diodor_order::FreshOrder,
+) -> (Result<bool, diodor_model::StartupError>, Vec<String>) {
     order.start_runtime();
     let mut constants: Vec<_> = order
         .context_entries()
         .iter()
-        .filter(|entry| entry.kind == tla_order::SymbolKind::Constant)
+        .filter(|entry| entry.kind == diodor_order::SymbolKind::Constant)
         .collect();
     // ModuleNode reverses the constant declarations returned by Hashtable.
     constants.sort_unstable_by_key(|entry| (entry.bucket, std::cmp::Reverse(entry.chain)));
@@ -562,12 +562,12 @@ pub(crate) fn prepare_startup(
         .into_iter()
         .map(|entry| entry.name.as_str())
         .collect();
-    let mut evaluator = tla_eval::Evaluator::new(order.native());
+    let mut evaluator = diodor_eval::Evaluator::new(order.native());
     let startup = model.prepare_startup_in_order(&mut evaluator, &names);
     let startup = startup.and_then(|serial_effects| {
         order
             .intern_first_action()
-            .map_err(tla_model::StartupError::ActionName)?;
+            .map_err(diodor_model::StartupError::ActionName)?;
         Ok(serial_effects)
     });
     (startup, evaluator.take_effects())

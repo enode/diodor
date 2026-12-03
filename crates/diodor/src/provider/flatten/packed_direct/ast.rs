@@ -2,8 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use tla_eval::{Environment, Parameter};
-use tla_syntax::{
+use diodor_eval::{Environment, Parameter};
+use diodor_syntax::{
     Binder, Bound, ExceptSelector, Expr, ExprKind, LocalDefinition, LocalDefinitionKind,
     OperatorKind, OperatorName, QuantifierBindings,
 };
@@ -327,7 +327,7 @@ fn walk_bounded_body<'r, 'a>(
 
 fn walk_let_operator<'r, 'a>(
     name: &OperatorName<'a>,
-    parameters: &[tla_syntax::FormalParameter<'a>],
+    parameters: &[diodor_syntax::FormalParameter<'a>],
     def_body: &'r Expr<'a>,
     ctx: &ReadWalkCtx<'_, 'r, 'a>,
     bound: &mut HashSet<&'a str>,
@@ -460,7 +460,7 @@ pub(super) fn walk_expr_quant<'r, 'a>(
 
 fn walk_except<'r, 'a>(
     target: &'r Expr<'a>,
-    updates: &'r [tla_syntax::ExceptUpdate<'a>],
+    updates: &'r [diodor_syntax::ExceptUpdate<'a>],
     ctx: &ReadWalkCtx<'_, 'r, 'a>,
     bound: &mut HashSet<&'a str>,
     out: &mut WalkOut,

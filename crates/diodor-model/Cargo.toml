@@ -1,0 +1,27 @@
+[package]
+name = "diodor-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "TLA+ semantic checking, lowering, and model binding"
+
+[dependencies]
+diodor-config = { version = "=0.1.0", path = "../diodor-config" }
+diodor-eval = { version = "=0.1.0", path = "../diodor-eval" }
+diodor-syntax = { version = "=0.1.0", path = "../diodor-syntax" }
+diodor-temporal = { version = "=0.1.0", path = "../diodor-temporal" }
+diodor-values = { version = "=0.1.0", path = "../diodor-values" }
+
+[dev-dependencies]
+serde_json = "=1.0.154"
+sha2 = "=0.11.3"
+diodor-search = { version = "=0.1.0", path = "../diodor-search" }
+
+[lints]
+workspace = true

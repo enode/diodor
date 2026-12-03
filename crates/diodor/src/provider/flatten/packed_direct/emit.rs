@@ -2,10 +2,10 @@
 
 use std::ops::ControlFlow;
 
-use tla_search::{
+use diodor_search::{
     FastNextEvent, FastNextSink, PackedDeltaOutcome, Transition, TransitionProvider as _,
 };
-use tla_values::{Value, fast_hash_value};
+use diodor_values::{Value, fast_hash_value};
 
 use crate::packed::{FramePacker, PackPtrEntry};
 

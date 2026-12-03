@@ -1,7 +1,7 @@
-use tla_eval::{Context, Evaluator};
-use tla_model::Term;
-use tla_syntax::Expr;
-use tla_values::Value;
+use diodor_eval::{Context, Evaluator};
+use diodor_model::Term;
+use diodor_syntax::Expr;
+use diodor_values::Value;
 
 use super::super::{ConfiguredProvider, Emit, Result, State, evaluation};
 use super::plan::PlannedActionProperty;
@@ -18,7 +18,7 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
 
     fn try_vm_bool(
         &self,
-        prog: Option<&tla_eval::vm::VmProgram>,
+        prog: Option<&diodor_eval::vm::VmProgram>,
         current: &State,
         next: &State,
     ) -> (Option<bool>, Option<bool>) {
@@ -30,11 +30,11 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
         else {
             return (None, None);
         };
-        let res = tla_eval::vm::eval_bool_action_prop(prog, from_slots, next_slots, self.native);
-        match tla_eval::vm::vm_mode() {
-            tla_eval::vm::VmMode::On => (res, None),
-            tla_eval::vm::VmMode::Check => (None, res),
-            tla_eval::vm::VmMode::Off => (None, None),
+        let res = diodor_eval::vm::eval_bool_action_prop(prog, from_slots, next_slots, self.native);
+        match diodor_eval::vm::vm_mode() {
+            diodor_eval::vm::VmMode::On => (res, None),
+            diodor_eval::vm::VmMode::Check => (None, res),
+            diodor_eval::vm::VmMode::Off => (None, None),
         }
     }
 
@@ -113,14 +113,14 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
         if self.action_properties.is_empty() {
             return true;
         }
-        if self.reference_mode || tla_eval::vm::vm_mode() == tla_eval::vm::VmMode::Check {
+        if self.reference_mode || diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::Check {
             return false;
         }
         let parent_epoch =
             sync_action_prop_parent_epoch(self.action_properties[0].plan_id, from, parent_slots);
         let stutter_info = Some((actual_changed == 0, actual_changed));
         with_borrowed_overlay(parent_slots, updates, |next_slots| {
-            tla_eval::vm::with_action_prop_memo_epochs(Some(parent_epoch), || {
+            diodor_eval::vm::with_action_prop_memo_epochs(Some(parent_epoch), || {
                 for planned in &self.action_properties {
                     if let Some(mask) = planned.pure_stutter_mask
                         && (mask & actual_changed) == 0
@@ -141,7 +141,7 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
                         continue;
                     }
                     let proj_probe = if let Some(proj) = planned.projection_plan.as_ref() {
-                        let probe = tla_eval::vm::probe_action_prop_projection_borrowed(
+                        let probe = diodor_eval::vm::probe_action_prop_projection_borrowed(
                             proj,
                             parent_slots,
                             next_slots,
@@ -149,12 +149,12 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
                             self.native,
                         );
                         match probe {
-                            tla_eval::vm::ProjProbe::Hit(true) => continue,
-                            tla_eval::vm::ProjProbe::Hit(false) => return false,
+                            diodor_eval::vm::ProjProbe::Hit(true) => continue,
+                            diodor_eval::vm::ProjProbe::Hit(false) => return false,
                             other => other,
                         }
                     } else {
-                        tla_eval::vm::ProjProbe::Bypass
+                        diodor_eval::vm::ProjProbe::Bypass
                     };
                     if self.try_prove_action_prop_vm_borrowed(
                         planned,
@@ -162,8 +162,8 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
                         next_slots,
                         stutter_info,
                     ) {
-                        if let tla_eval::vm::ProjProbe::Miss(token) = proj_probe {
-                            tla_eval::vm::store_action_prop_projection(token, true);
+                        if let diodor_eval::vm::ProjProbe::Miss(token) = proj_probe {
+                            diodor_eval::vm::store_action_prop_projection(token, true);
                         }
                         continue;
                     }
@@ -184,7 +184,7 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
         let Some(action_prog) = planned.vm_action.as_ref() else {
             return false;
         };
-        match tla_eval::vm::eval_bool_action_prop_borrowed(
+        match diodor_eval::vm::eval_bool_action_prop_borrowed(
             action_prog,
             parent_slots,
             next_slots,
@@ -204,7 +204,7 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
             return true;
         }
         planned.vm_unchanged.as_ref().is_some_and(|unch_prog| {
-            tla_eval::vm::eval_bool_action_prop_borrowed(
+            diodor_eval::vm::eval_bool_action_prop_borrowed(
                 unch_prog,
                 parent_slots,
                 next_slots,
@@ -230,7 +230,7 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
             return Ok(true);
         }
         let prefilter_proved = self.try_antecedent_prefilter(planned, current, next, stutter_info);
-        if prefilter_proved && tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::Check {
+        if prefilter_proved && diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::Check {
             return Ok(true);
         }
         if self.try_fast_action_property(planned, current, stutter_info) {
@@ -238,12 +238,12 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
         }
         let proj_probe = self.try_probe_projection(planned, current, next, stutter_info);
         let proj_check = match proj_probe {
-            tla_eval::vm::ProjProbe::Hit(verdict)
-                if tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::Check =>
+            diodor_eval::vm::ProjProbe::Hit(verdict)
+                if diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::Check =>
             {
                 return Ok(verdict);
             }
-            tla_eval::vm::ProjProbe::Hit(verdict) => Some(verdict),
+            diodor_eval::vm::ProjProbe::Hit(verdict) => Some(verdict),
             _ => None,
         };
         let mut had_effects = false;
@@ -259,10 +259,10 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
             &mut tracking_emit,
         )?;
         if let Some(cached) = proj_check {
-            tla_eval::vm::check_parity_bool("action_prop_projection", cached, holds);
+            diodor_eval::vm::check_parity_bool("action_prop_projection", cached, holds);
         }
-        if !had_effects && let tla_eval::vm::ProjProbe::Miss(token) = proj_probe {
-            tla_eval::vm::store_action_prop_projection(token, holds);
+        if !had_effects && let diodor_eval::vm::ProjProbe::Miss(token) = proj_probe {
+            diodor_eval::vm::store_action_prop_projection(token, holds);
         }
         Ok(holds)
     }
@@ -273,18 +273,24 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
         current: &State,
         next: &State,
         stutter_info: Option<(bool, u64)>,
-    ) -> tla_eval::vm::ProjProbe {
+    ) -> diodor_eval::vm::ProjProbe {
         if self.reference_mode {
-            return tla_eval::vm::ProjProbe::Bypass;
+            return diodor_eval::vm::ProjProbe::Bypass;
         }
         let (Some(proj), Some(from_s), Some(next_s)) = (
             planned.projection_plan.as_ref(),
             current.compact_slots(),
             next.compact_slots(),
         ) else {
-            return tla_eval::vm::ProjProbe::Bypass;
+            return diodor_eval::vm::ProjProbe::Bypass;
         };
-        tla_eval::vm::probe_action_prop_projection(proj, from_s, next_s, stutter_info, self.native)
+        diodor_eval::vm::probe_action_prop_projection(
+            proj,
+            from_s,
+            next_s,
+            stutter_info,
+            self.native,
+        )
     }
 
     fn eval_action_property_body(
@@ -309,10 +315,10 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
                 emit,
             )?;
             if prefilter_proved {
-                tla_eval::vm::check_parity_bool("action_prop_prefilter", true, action_holds);
+                diodor_eval::vm::check_parity_bool("action_prop_prefilter", true, action_holds);
             }
             if let Some(vm_holds) = vm_check {
-                tla_eval::vm::check_parity_bool("action_property", vm_holds, action_holds);
+                diodor_eval::vm::check_parity_bool("action_property", vm_holds, action_holds);
             }
             if action_holds {
                 return Ok(true);
@@ -355,7 +361,7 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
             emit,
         )?;
         if let Some(vm_holds) = vm_check {
-            tla_eval::vm::check_parity_bool("action_prop_unchanged", vm_holds, holds);
+            diodor_eval::vm::check_parity_bool("action_prop_unchanged", vm_holds, holds);
         }
         Ok(holds)
     }

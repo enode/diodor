@@ -13,21 +13,21 @@
 
 | Crate | Role | Internal dependencies |
 | --- | --- | --- |
-| `tla-syntax` | Handwritten, span-preserving TLA+ lexer, precedence-interval expression parser, and multi-module file reader (`---- MODULE ... ====`). | — |
-| `tla-config` | Standard-library-only parser for TLC `.cfg` files (`SPECIFICATION`, `INIT`/`NEXT`, `INVARIANTS`, `PROPERTIES`, `CONSTANTS`, `SYMMETRY`, `VIEW`, `ALIAS`, `POSTCONDITION`, etc.). | — |
-| `tla-values` | Immutable concrete TLA+ values, extensional exact keys, checked `i32` arithmetic, TLC-compatible value equality/ordering/formatting, and symmetry permutations. | — |
-| `tla-order` | Reconstructs TLC's fresh `FastTool` interning order and native FP64 observer metadata without Java. | `tla-config`, `tla-syntax`, `tla-values` |
-| `tla-eval` | AST evaluator, constructive `Init`/`Next` relation solver, standard modules, and Tier 2 bytecode VM for hot guards, invariants, action properties, and action-body RHS evaluation. | `tla-syntax`, `tla-values` |
-| `tla-temporal` | Temporal property compilation, generalized Büchi / direct tableau-free liveness solver, SCC fairness pruning (`WF`/`SF`), and concrete lasso replay. | — |
-| `tla-search` | Serial and Rayon-backed parallel BFS engine, exact and `u128` fingerprint visited sets, packed-row storage, and deterministic witness reconstruction. | — |
-| `tla-model` | Module resolution, `EXTENDS` / `INSTANCE` / `M!Op` substitution, SANY level checking, config binding, and symmetry/`VIEW` reduction setup. | `tla-config`, `tla-eval`, `tla-syntax`, `tla-temporal`, `tla-values` |
+| `diodor-syntax` | Handwritten, span-preserving TLA+ lexer, precedence-interval expression parser, and multi-module file reader (`---- MODULE ... ====`). | — |
+| `diodor-config` | Standard-library-only parser for TLC `.cfg` files (`SPECIFICATION`, `INIT`/`NEXT`, `INVARIANTS`, `PROPERTIES`, `CONSTANTS`, `SYMMETRY`, `VIEW`, `ALIAS`, `POSTCONDITION`, etc.). | — |
+| `diodor-values` | Immutable concrete TLA+ values, extensional exact keys, checked `i32` arithmetic, TLC-compatible value equality/ordering/formatting, and symmetry permutations. | — |
+| `diodor-order` | Reconstructs TLC's fresh `FastTool` interning order and native FP64 observer metadata without Java. | `diodor-config`, `diodor-syntax`, `diodor-values` |
+| `diodor-eval` | AST evaluator, constructive `Init`/`Next` relation solver, standard modules, and Tier 2 bytecode VM for hot guards, invariants, action properties, and action-body RHS evaluation. | `diodor-syntax`, `diodor-values` |
+| `diodor-temporal` | Temporal property compilation, generalized Büchi / direct tableau-free liveness solver, SCC fairness pruning (`WF`/`SF`), and concrete lasso replay. | — |
+| `diodor-search` | Serial and Rayon-backed parallel BFS engine, exact and `u128` fingerprint visited sets, packed-row storage, and deterministic witness reconstruction. | — |
+| `diodor-model` | Module resolution, `EXTENDS` / `INSTANCE` / `M!Op` substitution, SANY level checking, config binding, and symmetry/`VIEW` reduction setup. | `diodor-config`, `diodor-eval`, `diodor-syntax`, `diodor-temporal`, `diodor-values` |
 | `diodor` | Public Rust library facade and TLC-compatible CLI (`check`, `inspect`). | All workspace crates |
 
 ## Front end and values
 
-1. **Parsing & multi-module framing:** `tla-syntax` uses a handwritten lexer and precedence-interval parser preserving operator spellings, source spans, and junction-list indentation columns. It supports standard prose framing outside `---- MODULE ... ====`, inline sibling/nested sub-modules, and TLC v1.8.0 `@` identifier rejection across all six SANY positions.
-2. **Resolution & level checking:** `tla-model` resolves definitions to declaration identities across module, `LET`, parameter, `INSTANCE`, and binder scopes. It enforces arity, recursive declarations, higher-order operator parameters, `LOCAL` visibility, and SANY levels (constant `0`, state `1`, action `2`, temporal `3`). Every configured obligation is accounted for before reporting success.
-3. **Immutable values & extensional keys:** `tla-values` represents booleans, signed 32-bit integers, strings, model values, sets, integer intervals, tuples, records, and finite functions. Exact visited-state keys canonicalize sets (unordered, duplicate-free) and unify extensionally equal maps (records with string-domain functions, tuples with `1..n`-domain functions, and all empty maps). Expression equality and ordering remain fallible to match TLC (e.g., `TRUE = 1` raises an evaluator error).
+1. **Parsing & multi-module framing:** `diodor-syntax` uses a handwritten lexer and precedence-interval parser preserving operator spellings, source spans, and junction-list indentation columns. It supports standard prose framing outside `---- MODULE ... ====`, inline sibling/nested sub-modules, and TLC v1.8.0 `@` identifier rejection across all six SANY positions.
+2. **Resolution & level checking:** `diodor-model` resolves definitions to declaration identities across module, `LET`, parameter, `INSTANCE`, and binder scopes. It enforces arity, recursive declarations, higher-order operator parameters, `LOCAL` visibility, and SANY levels (constant `0`, state `1`, action `2`, temporal `3`). Every configured obligation is accounted for before reporting success.
+3. **Immutable values & extensional keys:** `diodor-values` represents booleans, signed 32-bit integers, strings, model values, sets, integer intervals, tuples, records, and finite functions. Exact visited-state keys canonicalize sets (unordered, duplicate-free) and unify extensionally equal maps (records with string-domain functions, tuples with `1..n`-domain functions, and all empty maps). Expression equality and ordering remain fallible to match TLC (e.g., `TRUE = 1` raises an evaluator error).
 4. **Checked arithmetic & standard modules:** Integer arithmetic uses checked signed 32-bit semantics matching TLC (`(-7) \div 2 = -4`, negative modulus rejected, overflow raises exit `75`). Standard modules include `Naturals`, `Integers`, `Sequences`, `FiniteSets`, `Bags`, `TLC` (`Print`, `PrintT`, `Assert`, `TLCGet`, `SortSeq`, `Permutations`, `@@`, `:>`), `Randomization`, `SequencesExt`, and `FiniteSetsExt`.
 
 See the pinned native control fixtures in [baseline/design-controls.json](../baseline/design-controls.json), [baseline/finite-value-controls.json](../baseline/finite-value-controls.json), and [baseline/compound-expression-controls.json](../baseline/compound-expression-controls.json).

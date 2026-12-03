@@ -59,10 +59,10 @@ The ratchet reports crate-level deltas and allows refactoring moves that preserv
 
 1. **No test-only crates in production:** `cargo metadata --locked --no-deps --format-version=1` identifies dev-only packages and fixed test tools (`arbitrary`, `criterion`, `libfuzzer-sys`, `proptest`). `cargo tree --locked -p diodor --target x86_64-unknown-linux-gnu --edges normal` verifies none of them reach the shipped `diodor` package.
 2. **Acyclic crate layering (`WORKSPACE_DAG`):** Every workspace crate must be registered in `WORKSPACE_DAG` and may only depend on its declared lower layers:
-   - Leaf crates (`none`): `tla-config`, `tla-syntax`, `tla-values`, `tla-temporal`, `tla-search`
-   - `tla-eval` -> `tla-syntax`, `tla-values`
-   - `tla-order` -> `tla-config`, `tla-syntax`, `tla-values`
-   - `tla-model` -> `tla-config`, `tla-eval`, `tla-syntax`, `tla-temporal`, `tla-values`
+   - Leaf crates (`none`): `diodor-config`, `diodor-syntax`, `diodor-values`, `diodor-temporal`, `diodor-search`
+   - `diodor-eval` -> `diodor-syntax`, `diodor-values`
+   - `diodor-order` -> `diodor-config`, `diodor-syntax`, `diodor-values`
+   - `diodor-model` -> `diodor-config`, `diodor-eval`, `diodor-syntax`, `diodor-temporal`, `diodor-values`
    - `diodor` -> workspace facade and CLI binary
 
 ### Dependency audit (`cargo-deny`)

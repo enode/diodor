@@ -21,9 +21,9 @@ mod tests;
 
 use std::sync::Arc;
 
+use diodor_search::Node;
+use diodor_values::{FastHashMap, Value};
 use rayon::prelude::*;
-use tla_search::Node;
-use tla_values::{FastHashMap, Value};
 
 use crate::provider::{Action, State};
 
@@ -114,7 +114,7 @@ impl FramePacker {
     }
 
     #[inline]
-    fn pack_predecessor(&mut self, pred: Option<tla_search::Predecessor<Action>>) -> (u32, u32) {
+    fn pack_predecessor(&mut self, pred: Option<diodor_search::Predecessor<Action>>) -> (u32, u32) {
         match pred {
             Some(parent) => {
                 if let Ok(limit) = usize::try_from(u32::MAX) {

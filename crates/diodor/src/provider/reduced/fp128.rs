@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
-use tla_eval::relation;
-use tla_search::Transition;
-use tla_values::Native;
+use diodor_eval::relation;
+use diodor_search::Transition;
+use diodor_values::Native;
 
 use super::super::caches::hash_ordered_slots_128;
 use super::super::next_fast::{
@@ -200,7 +200,7 @@ pub(super) fn store_symmetry_fp128_cache_with_winner(
 #[inline]
 pub(super) fn unique_updates_mask(
     parent_slots_len: usize,
-    updates: &[(usize, tla_values::Value)],
+    updates: &[(usize, diodor_values::Value)],
 ) -> Option<u64> {
     if parent_slots_len > 64 {
         return None;
@@ -221,12 +221,15 @@ pub(super) fn unique_updates_mask(
 
 pub(super) fn resolve_symmetry_fp128_large(
     native: Native<'_>,
-    (group, env_slots): (&tla_values::SymmetryGroup, &[usize]),
-    ordered: &[&tla_values::Value],
-    (parent_slots, updates): (&[Option<tla_values::Value>], &[(usize, tla_values::Value)]),
+    (group, env_slots): (&diodor_values::SymmetryGroup, &[usize]),
+    ordered: &[&diodor_values::Value],
+    (parent_slots, updates): (
+        &[Option<diodor_values::Value>],
+        &[(usize, diodor_values::Value)],
+    ),
     raw_fp: u128,
     fp_parent: Option<&mut SymmetryFp128Parent>,
-    sink: Option<&dyn tla_search::FastNextSink<State, Action, String>>,
+    sink: Option<&dyn diodor_search::FastNextSink<State, Action, String>>,
 ) -> Option<u128> {
     let mut child_sig = [0_u64; 64];
     let mut child_packed_buf = [u32::MAX; 64];
@@ -272,9 +275,9 @@ pub(super) fn env_slots_is_identity(env_slots: &[usize]) -> bool {
 #[inline]
 pub(super) fn fill_ordered_overlay<'a>(
     env_slots: &[usize],
-    parent_slots: &'a [Option<tla_values::Value>],
-    updates: &'a [(usize, tla_values::Value)],
-    ordered: &mut [&'a tla_values::Value; 64],
+    parent_slots: &'a [Option<diodor_values::Value>],
+    updates: &'a [(usize, diodor_values::Value)],
+    ordered: &mut [&'a diodor_values::Value; 64],
 ) -> Option<()> {
     let n = env_slots.len();
     if n == 0 || n > 64 || parent_slots.len() != n {
@@ -305,11 +308,14 @@ pub(super) fn fill_ordered_overlay<'a>(
 
 pub(super) fn resolve_symmetry_fp128_overlay(
     native: Native<'_>,
-    (group, env_slots): (&tla_values::SymmetryGroup, &[usize]),
-    (parent_slots, updates): (&[Option<tla_values::Value>], &[(usize, tla_values::Value)]),
+    (group, env_slots): (&diodor_values::SymmetryGroup, &[usize]),
+    (parent_slots, updates): (
+        &[Option<diodor_values::Value>],
+        &[(usize, diodor_values::Value)],
+    ),
     (search_epoch, raw_fp): (u64, u128),
     fp_parent: Option<&mut SymmetryFp128Parent>,
-    sink: Option<&dyn tla_search::FastNextSink<State, Action, String>>,
+    sink: Option<&dyn diodor_search::FastNextSink<State, Action, String>>,
 ) -> Option<u128> {
     if let Some(cached) = lookup_symmetry_fp128_cache(search_epoch, raw_fp) {
         return Some(cached);
@@ -341,16 +347,16 @@ pub(super) fn resolve_symmetry_fp128_overlay(
 pub(super) fn try_symmetry_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
     actions: &[Option<Action>],
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     (group, env_slots, search_epoch, constraint_mask): (
-        &tla_values::SymmetryGroup,
+        &diodor_values::SymmetryGroup,
         &[usize],
         u64,
         u64,
     ),
-    (updates, action): (&[(usize, tla_values::Value)], relation::Action<'_>),
+    (updates, action): (&[(usize, diodor_values::Value)], relation::Action<'_>),
     fp_parent: &mut SymmetryFp128Parent,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     let updated_mask = unique_updates_mask(parent_slots.len(), updates)?;
     let action_outcome = provider.delta_action_props_outcome(
@@ -369,7 +375,7 @@ pub(super) fn try_symmetry_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p
             && action_ok
             && prove_delta_invariants(provider, parent_slots, updates, updated_mask)
         {
-            return Some(sink.emit(tla_search::FastNextEvent::ConstraintRejected));
+            return Some(sink.emit(diodor_search::FastNextEvent::ConstraintRejected));
         }
         return None;
     }
@@ -377,7 +383,7 @@ pub(super) fn try_symmetry_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p
         return None;
     }
     if action_outcome == DeltaActionPropOutcome::ProvedAlreadyEmitted && constraint_mask == 0 {
-        return Some(sink.emit(tla_search::FastNextEvent::KnownPriorCount));
+        return Some(sink.emit(diodor_search::FastNextEvent::KnownPriorCount));
     }
     let raw_fp = fp_parent.delta_raw_fp(parent_slots, updates, sink.parent_slot_hashes128());
     let canon_fp = resolve_symmetry_fp128_overlay(
@@ -404,21 +410,21 @@ pub(super) fn try_symmetry_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p
 pub(super) fn admit_symmetry_fp128_unseen<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
     actions: &[Option<Action>],
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     (updates, action, updated_mask, canon_fp): (
-        &[(usize, tla_values::Value)],
+        &[(usize, diodor_values::Value)],
         relation::Action<'_>,
         u64,
         u128,
     ),
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> ControlFlow<()> {
     if !provider.is_reference() || !provider.has_action_props() {
         if let Some(flow) = try_admit_symmetry_fp128_hybrid(provider, parent_slots, updates, sink) {
             return flow;
         }
         let inv_proved = !provider.is_reference()
-            && tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::Check
+            && diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::Check
             && prove_delta_invariants_cached(provider, parent_slots, updates, updated_mask);
         if inv_proved
             && let Some(flow) = super::super::next_fast::try_admit_fp128_sparse(
@@ -436,7 +442,7 @@ pub(super) fn admit_symmetry_fp128_unseen<'m, 'p: 'm, P: ReducedFastProvider<'m,
     }
     let target = state.clone_with_updates_masked(updates, updated_mask);
     let lo = u64::try_from(canon_fp & u128::from(u64::MAX)).unwrap_or(0);
-    sink.emit(tla_search::FastNextEvent::UnseenDirect {
+    sink.emit(diodor_search::FastNextEvent::UnseenDirect {
         edge: Transition {
             target,
             action: resolve_compiled_action(provider, actions, action),
@@ -447,9 +453,9 @@ pub(super) fn admit_symmetry_fp128_unseen<'m, 'p: 'm, P: ReducedFastProvider<'m,
 
 pub(super) fn try_admit_symmetry_fp128_hybrid<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
-    parent_slots: &[Option<tla_values::Value>],
-    updates: &[(usize, tla_values::Value)],
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    parent_slots: &[Option<diodor_values::Value>],
+    updates: &[(usize, diodor_values::Value)],
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     let mut row_buf_u8 = [0_u8; 64];
     let mut row_buf_u32 = [0_u32; 64];
@@ -468,7 +474,7 @@ pub(super) fn try_admit_symmetry_fp128_hybrid<'m, 'p: 'm, P: ReducedFastProvider
         (&row_buf_u8, &row_buf_u32),
         parent_slots,
         updates,
-        |_, val| tla_values::fast_hash_value(val),
+        |_, val| diodor_values::fast_hash_value(val),
         sink,
     ))
 }
@@ -476,11 +482,11 @@ pub(super) fn try_admit_symmetry_fp128_hybrid<'m, 'p: 'm, P: ReducedFastProvider
 pub(super) fn try_handle_reduced_candidate<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &P,
     actions: &[Option<Action>],
-    (state, parent_slots): (&State, &[Option<tla_values::Value>]),
+    (state, parent_slots): (&State, &[Option<diodor_values::Value>]),
     cfg: &ReducedDeltaConfig<'_>,
     candidate: &relation::Candidate<'_, '_>,
     fp_parent: &mut SymmetryFp128Parent,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<ControlFlow<()>> {
     if cfg.sym_fp128.is_none() && cfg.sym_exact.is_none() {
         return None;
@@ -492,7 +498,7 @@ pub(super) fn try_handle_reduced_candidate<'m, 'p: 'm, P: ReducedFastProvider<'m
     if cand_slots.len() != parent_slots.len() || cand_slots.len() > 64 {
         return None;
     }
-    let mut updates: Vec<(usize, tla_values::Value)> = Vec::with_capacity(8);
+    let mut updates: Vec<(usize, diodor_values::Value)> = Vec::with_capacity(8);
     for (slot, (p_opt, c_opt)) in parent_slots.iter().zip(cand_slots.iter()).enumerate() {
         let (p, c) = (p_opt.as_ref()?, c_opt.as_ref()?);
         if p.ptr_eq(c) || (!p.is_arc_backed() && p.same_representation(c)) {
@@ -516,12 +522,12 @@ pub(super) fn try_handle_reduced_candidate<'m, 'p: 'm, P: ReducedFastProvider<'m
     Some(flow)
 }
 
-pub(super) type SymFp128Config<'a> = (&'a tla_values::SymmetryGroup, &'a [usize], u64, u64);
+pub(super) type SymFp128Config<'a> = (&'a diodor_values::SymmetryGroup, &'a [usize], u64, u64);
 
 pub(super) fn resolve_sym_fp128_config<'a, 'm, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
     provider: &'a P,
     parent_slots_len: usize,
-    sink: &dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Option<SymFp128Config<'a>> {
     if !sink.is_fingerprint_mode() || provider.has_view() || provider.has_action_constraints() {
         return None;

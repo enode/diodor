@@ -16,15 +16,15 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
-use tla_eval::relation::{self, Invocation, Relation};
-use tla_eval::{Context, ErrorKind, EvalError, Evaluator, ValueFrame};
-use tla_model::temporal::CompiledTemporal;
-use tla_model::{
+use diodor_eval::relation::{self, Invocation, Relation};
+use diodor_eval::{Context, ErrorKind, EvalError, Evaluator, ValueFrame};
+use diodor_model::temporal::CompiledTemporal;
+use diodor_model::{
     BehaviorSelection, DeclarationId, Location, Model, Predicate, StateKey, StateReduction, Term,
 };
-use tla_search::{NativeErrorKind, ProviderError, TransitionProvider as _};
-use tla_syntax::{Expr, Position, Span};
-use tla_values::{Native, ValueError};
+use diodor_search::{NativeErrorKind, ProviderError, TransitionProvider as _};
+use diodor_syntax::{Expr, Position, Span};
+use diodor_values::{Native, ValueError};
 
 use crate::invariant_plan::InvariantPlan;
 use crate::packed::FramePacker;
@@ -57,7 +57,7 @@ pub enum ExactKey {
     /// Configured `VIEW` projection value with its precomputed structural hash.
     ViewValue {
         /// Normalized `VIEW` projection value.
-        value: tla_values::Value,
+        value: diodor_values::Value,
         /// Precomputed structural hash of `value`.
         hash: u64,
     },
@@ -72,7 +72,7 @@ pub enum ExactKey {
 
 impl ExactKey {
     fn from_reduced(key: StateKey) -> Self {
-        let mut hasher = tla_values::FastHasher::default();
+        let mut hasher = diodor_values::FastHasher::default();
         1_u8.hash(&mut hasher);
         key.hash(&mut hasher);
         Self::Reduced {
@@ -83,10 +83,10 @@ impl ExactKey {
     fn from_frame(frame: ValueFrame) -> Self {
         let hash = frame.compact_slots().map_or_else(
             || {
-                let mut hasher = tla_values::FastHasher::default();
+                let mut hasher = diodor_values::FastHasher::default();
                 for (name, value) in &frame {
                     name.hash(&mut hasher);
-                    hasher.write_u64(tla_values::fast_hash_value(value));
+                    hasher.write_u64(diodor_values::fast_hash_value(value));
                 }
                 hasher.finish()
             },
@@ -99,10 +99,10 @@ impl ExactKey {
         Self::Frame { frame, hash }
     }
 
-    fn from_view(value: tla_values::Value) -> Self {
-        let mut hasher = tla_values::FastHasher::default();
+    fn from_view(value: diodor_values::Value) -> Self {
+        let mut hasher = diodor_values::FastHasher::default();
         2_u8.hash(&mut hasher);
-        hasher.write_u64(tla_values::fast_hash_value(&value));
+        hasher.write_u64(diodor_values::fast_hash_value(&value));
         Self::ViewValue {
             value,
             hash: hasher.finish(),
@@ -133,7 +133,7 @@ impl PartialEq for ExactKey {
                     (Some(sa), Some(sb)) => {
                         sa.len() == sb.len()
                             && sa.iter().zip(sb.iter()).all(|(va, vb)| match (va, vb) {
-                                (Some(x), Some(y)) => tla_values::equal_value(x, y),
+                                (Some(x), Some(y)) => diodor_values::equal_value(x, y),
                                 (None, None) => true,
                                 _ => false,
                             })
@@ -141,7 +141,7 @@ impl PartialEq for ExactKey {
                     _ => {
                         a.len() == b.len()
                             && a.iter().zip(b.iter()).all(|((ak, av), (bk, bv))| {
-                                ak == bk && tla_values::equal_value(av, bv)
+                                ak == bk && diodor_values::equal_value(av, bv)
                             })
                     }
                 }
@@ -155,7 +155,7 @@ impl PartialEq for ExactKey {
                     value: b,
                     hash: b_hash,
                 },
-            ) => a_hash == b_hash && tla_values::equal_value(a, b),
+            ) => a_hash == b_hash && diodor_values::equal_value(a, b),
             (
                 Self::Reduced {
                     key: a,
@@ -186,7 +186,7 @@ impl Hash for ExactKey {
 }
 /// The search outcome, concrete state graph, and terminal statistics.
 pub type CheckReport<'m, 'c, 'p, 'ast, 'src> =
-    tla_search::Report<ConfiguredProvider<'m, 'c, 'p, 'ast, 'src>>;
+    diodor_search::Report<ConfiguredProvider<'m, 'c, 'p, 'ast, 'src>>;
 
 /// Source label attached to a raw Next candidate.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -249,7 +249,7 @@ struct OnlineEdgelessState {
 pub struct ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
     model: &'m Model<'c, 'p, 'ast, 'src>,
     native: Native<'m>,
-    loader_order: Option<&'m tla_order::FreshOrder>,
+    loader_order: Option<&'m diodor_order::FreshOrder>,
     reduction: OnceLock<StateReduction<'m, 'c, 'p>>,
     reduction_env_slots: OnceLock<Option<Vec<usize>>>,
     view_plan: OnceLock<Option<ViewPlan<'m, 'p>>>,
@@ -257,8 +257,8 @@ pub struct ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
     next: Cow<'m, Expr<'p>>,
     next_owner: DeclarationId,
     next_module: Arc<str>,
-    action_names: tla_values::FastHashMap<&'m str, Arc<str>>,
-    action_modules: tla_values::FastHashMap<&'m str, Arc<str>>,
+    action_names: diodor_values::FastHashMap<&'m str, Arc<str>>,
+    action_modules: diodor_values::FastHashMap<&'m str, Arc<str>>,
     invariant_plan: InvariantPlan<'m, 'p>,
     constraint_plan: InvariantPlan<'m, 'p>,
     action_properties: Vec<PlannedActionProperty<'m, 'p>>,
@@ -308,7 +308,7 @@ impl Drop for SearchEpochGuard<'_> {
     fn drop(&mut self) {
         self.epoch
             .store(self.prev, std::sync::atomic::Ordering::Relaxed);
-        if !tla_search::process_exit_fast_drop_enabled() {
+        if !diodor_search::process_exit_fast_drop_enabled() {
             self.reduced_l2.clear();
             self.tl_cons_l2.clear();
             crate::clear_worker_caches();
@@ -325,7 +325,7 @@ enum VisitedMode {
 #[derive(Default)]
 struct ActionPool {
     by_ordinal: Vec<Option<Arc<Action>>>,
-    actions: HashSet<Arc<Action>, tla_values::FastBuildHasher>,
+    actions: HashSet<Arc<Action>, diodor_values::FastBuildHasher>,
 }
 
 impl ActionPool {
@@ -363,8 +363,8 @@ impl ActionPool {
 
 type ActionTables<'m> = (
     Arc<str>,
-    tla_values::FastHashMap<&'m str, Arc<str>>,
-    tla_values::FastHashMap<&'m str, Arc<str>>,
+    diodor_values::FastHashMap<&'m str, Arc<str>>,
+    diodor_values::FastHashMap<&'m str, Arc<str>>,
 );
 
 fn behavior_span_and_owner(model: &Model<'_, '_, '_, '_>) -> (Span, DeclarationId) {
@@ -411,13 +411,13 @@ fn build_action_tables<'m>(
     let executable = model.executable();
     let program = executable.program();
     let next_module: Arc<str> = Arc::from(program.declaration(next_owner).module);
-    let mut module_intern = tla_values::FastHashMap::<&str, Arc<str>>::default();
+    let mut module_intern = diodor_values::FastHashMap::<&str, Arc<str>>::default();
     module_intern.insert(
         program.declaration(next_owner).module,
         Arc::clone(&next_module),
     );
-    let mut action_names = tla_values::FastHashMap::default();
-    let mut action_modules = tla_values::FastHashMap::default();
+    let mut action_names = diodor_values::FastHashMap::default();
+    let mut action_modules = diodor_values::FastHashMap::default();
     for decl in program.declarations() {
         let key = executable.evaluator_name(decl.id);
         let name_arc: Arc<str> = Arc::from(decl.name.unwrap_or("Action"));
@@ -509,7 +509,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
     #[must_use]
     pub fn from_order(
         model: &'m Model<'c, 'p, 'ast, 'src>,
-        order: &'m tla_order::FreshOrder,
+        order: &'m diodor_order::FreshOrder,
     ) -> Self {
         Self {
             loader_order: Some(order),
@@ -569,10 +569,10 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
     /// admission, and the output of a single native startup worker.
     pub fn check(
         &self,
-        workers: tla_search::Workers,
+        workers: diodor_search::Workers,
         cli_deadlock_disabled: bool,
         retain_edges: bool,
-        observer: &mut impl tla_search::Observer<Self>,
+        observer: &mut impl diodor_search::Observer<Self>,
     ) -> CheckReport<'m, 'c, 'p, 'ast, 'src> {
         self.check_with_state_retention(
             workers,
@@ -587,21 +587,21 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
     /// `retain_states` and `retain_edges` are both `false`.
     pub(crate) fn check_with_state_retention(
         &self,
-        workers: tla_search::Workers,
+        workers: diodor_search::Workers,
         cli_deadlock_disabled: bool,
         retain_edges: bool,
         retain_states: bool,
-        observer: &mut impl tla_search::Observer<Self>,
+        observer: &mut impl diodor_search::Observer<Self>,
     ) -> CheckReport<'m, 'c, 'p, 'ast, 'src> {
         let _epoch_guard =
             SearchEpochGuard::enter(&self.search_epoch, &self.reduced_l2, &self.tl_cons_l2);
 
         let workers = if self.reference_mode || self.requires_serial_evaluation() {
-            tla_search::Workers::Serial
+            diodor_search::Workers::Serial
         } else {
             workers
         };
-        let options = tla_search::Options {
+        let options = diodor_search::Options {
             workers,
             check_deadlock: Some(self.model.check_deadlock),
             cli_deadlock_disabled,
@@ -619,7 +619,8 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
         let share_revisited = retain_edges && no_reduction;
         let mut pool = ActionPool::default();
         let retain_action = |action: Action| pool.retain(action);
-        if !self.requires_serial_evaluation() && !matches!(workers, tla_search::Workers::Serial) {
+        if !self.requires_serial_evaluation() && !matches!(workers, diodor_search::Workers::Serial)
+        {
             self.check_parallel(
                 options,
                 retain_edges,
@@ -629,7 +630,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
                 retain_action,
             )
         } else if share_revisited {
-            tla_search::search_with_shared_revisited_targets(
+            diodor_search::search_with_shared_revisited_targets(
                 self,
                 options,
                 observer,
@@ -637,17 +638,17 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
                 State::same_representation,
             )
         } else {
-            tla_search::search_with_edge_actions(self, options, observer, retain_action)
+            diodor_search::search_with_edge_actions(self, options, observer, retain_action)
         }
     }
 
     fn check_parallel(
         &self,
-        options: tla_search::Options,
+        options: diodor_search::Options,
         retain_edges: bool,
         retain_states: bool,
         share_revisited: bool,
-        observer: &mut impl tla_search::Observer<Self>,
+        observer: &mut impl diodor_search::Observer<Self>,
         retain_action: impl FnMut(Action) -> Arc<Action>,
     ) -> CheckReport<'m, 'c, 'p, 'ast, 'src> {
         let num_vars = self.model.variables().count();
@@ -655,7 +656,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
             let compiled_actions = self
                 .get_compiled_next()
                 .map_or_default(|(_, acts)| acts.iter().map(|a| a.clone().map(Arc::new)).collect());
-            tla_search::search_parallel_packed(
+            diodor_search::search_parallel_packed(
                 self,
                 options,
                 observer,
@@ -664,7 +665,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
                 Box::new(FramePacker::new(num_vars, compiled_actions)),
             )
         } else if share_revisited {
-            tla_search::search_parallel_checked(
+            diodor_search::search_parallel_checked(
                 self,
                 options,
                 observer,
@@ -672,9 +673,13 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
                 State::same_representation,
             )
         } else {
-            tla_search::search_parallel_checked(self, options, observer, retain_action, |_, _| {
-                false
-            })
+            diodor_search::search_parallel_checked(
+                self,
+                options,
+                observer,
+                retain_action,
+                |_, _| false,
+            )
         }
     }
 
@@ -685,9 +690,9 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
 
     fn try_check_fingerprint(
         &self,
-        options: tla_search::Options,
+        options: diodor_search::Options,
         retain_states: bool,
-        observer: &mut impl tla_search::Observer<Self>,
+        observer: &mut impl diodor_search::Observer<Self>,
     ) -> Option<CheckReport<'m, 'c, 'p, 'ast, 'src>> {
         if self.visited_mode != VisitedMode::Fingerprint128
             || self.reference_mode
@@ -699,29 +704,31 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
         }
         let num_vars = self.model.variables().count();
         let outcome = if num_vars > 0 {
-            tla_search::search_fingerprint_packed(
+            diodor_search::search_fingerprint_packed(
                 self,
                 options,
                 observer,
                 Box::new(FramePacker::new(num_vars, Vec::new())),
             )
         } else {
-            tla_search::search_fingerprint(self, options, observer)
+            diodor_search::search_fingerprint(self, options, observer)
         };
         match outcome {
-            tla_search::FingerprintOutcome::Complete(report) => Some(*report),
-            tla_search::FingerprintOutcome::NeedsExactReplay => Some(self.replay_exact_for_trace(
-                options.workers,
-                options.cli_deadlock_disabled,
-                options.retain_edges,
-                retain_states,
-            )),
+            diodor_search::FingerprintOutcome::Complete(report) => Some(*report),
+            diodor_search::FingerprintOutcome::NeedsExactReplay => {
+                Some(self.replay_exact_for_trace(
+                    options.workers,
+                    options.cli_deadlock_disabled,
+                    options.retain_edges,
+                    retain_states,
+                ))
+            }
         }
     }
 
     fn replay_exact_for_trace(
         &self,
-        workers: tla_search::Workers,
+        workers: diodor_search::Workers,
         cli_deadlock_disabled: bool,
         retain_edges: bool,
         retain_states: bool,
@@ -769,7 +776,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
 
     pub(crate) fn evaluate_postcondition(
         &self,
-        stats: tla_eval::TlcStats,
+        stats: diodor_eval::TlcStats,
     ) -> std::result::Result<Option<(&str, bool)>, EvalError> {
         let Some(selection) = &self.model.postcondition else {
             return Ok(None);
@@ -788,7 +795,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
         &self,
         state: &State,
         next: Option<&State>,
-    ) -> std::result::Result<Option<tla_values::Value>, EvalError> {
+    ) -> std::result::Result<Option<diodor_values::Value>, EvalError> {
         let Some(selection) = &self.model.alias else {
             return Ok(None);
         };
@@ -807,7 +814,7 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
     /// Defer temporal obligations to the CLI after compiling this model.
     pub(crate) fn compile_temporal(
         &mut self,
-    ) -> std::result::Result<Option<CompiledTemporal<'m, 'c, 'p, 'm>>, Box<tla_model::Diagnostic>>
+    ) -> std::result::Result<Option<CompiledTemporal<'m, 'c, 'p, 'm>>, Box<diodor_model::Diagnostic>>
     {
         if self.temporal_requirement().is_none() {
             return Ok(None);

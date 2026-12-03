@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
-use tla_model::{ActionRelation, DeclarationId, Model, Predicate};
-use tla_syntax::{Binder, Expr, ExprKind, LocalDefinitionKind, OperatorKind, QuantifierBindings};
-use tla_values::Native;
+use diodor_model::{ActionRelation, DeclarationId, Model, Predicate};
+use diodor_syntax::{
+    Binder, Expr, ExprKind, LocalDefinitionKind, OperatorKind, QuantifierBindings,
+};
+use diodor_values::Native;
 
 use super::antecedent::MAX_EXPANSION_DEPTH;
 use super::antecedent_classify::{expr_reads_state, resolve_user_operator, strip_group};
@@ -15,7 +17,7 @@ pub(super) fn build_projection_plan<'m, 'p>(
     subscript_read_mask: Option<u64>,
     num_vars: usize,
     native: Native<'_>,
-) -> Option<tla_eval::vm::ActionPropProjection> {
+) -> Option<diodor_eval::vm::ActionPropProjection> {
     if num_vars == 0 || num_vars > 64 {
         return None;
     }
@@ -204,8 +206,8 @@ struct ProjectionExtractor<'m, 'p, 'a> {
     plan_id: u64,
     num_vars: usize,
     native: Native<'a>,
-    computed_unprimed: Vec<(u64, tla_eval::vm::VmProgram)>,
-    computed_primed: Vec<(u64, tla_eval::vm::VmProgram)>,
+    computed_unprimed: Vec<(u64, diodor_eval::vm::VmProgram)>,
+    computed_primed: Vec<(u64, diodor_eval::vm::VmProgram)>,
     direct_unprimed_mask: u64,
     direct_primed_mask: u64,
     unchanged_mask: u64,
@@ -220,7 +222,7 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
         plan_id: u64,
         prop_idx: usize,
         subscript_read_mask: Option<u64>,
-    ) -> Option<tla_eval::vm::ActionPropProjection> {
+    ) -> Option<diodor_eval::vm::ActionPropProjection> {
         self.computed_unprimed
             .retain(|(_, prog)| (prog.read_mask & !self.direct_unprimed_mask) != 0);
         self.computed_primed
@@ -234,7 +236,7 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
         let has_unchanged_compression =
             (unchanged_only_mask & !(self.direct_unprimed_mask | self.direct_primed_mask)) != 0;
         if total_words == 0
-            || total_words > tla_eval::vm::MAX_PROJ_KEY_WORDS
+            || total_words > diodor_eval::vm::MAX_PROJ_KEY_WORDS
             || (!has_computed && !has_unchanged_compression)
         {
             return None;
@@ -242,7 +244,7 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
         let prop_key = plan_id
             .wrapping_mul(0x9e37_79b9_7f4a_7c15)
             .wrapping_add(u64::try_from(prop_idx).unwrap_or(0).wrapping_add(1));
-        Some(tla_eval::vm::ActionPropProjection {
+        Some(diodor_eval::vm::ActionPropProjection {
             prop_key,
             computed_unprimed: self.computed_unprimed.into_boxed_slice(),
             computed_primed: self.computed_primed.into_boxed_slice(),
@@ -341,8 +343,8 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
                 self.walk(target, primed, depth + 1)
                     && updates.iter().all(|u| {
                         u.selectors.iter().all(|sel| match sel {
-                            tla_syntax::ExceptSelector::Field { .. } => true,
-                            tla_syntax::ExceptSelector::Index { arguments, .. } => {
+                            diodor_syntax::ExceptSelector::Field { .. } => true,
+                            diodor_syntax::ExceptSelector::Index { arguments, .. } => {
                                 arguments.iter().all(|a| self.walk(a, primed, depth + 1))
                             }
                         }) && self.walk(&u.value, primed, depth + 1)
@@ -392,7 +394,7 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
 
     fn walk_bounded(
         &mut self,
-        bounds: &'m [tla_syntax::Bound<'p>],
+        bounds: &'m [diodor_syntax::Bound<'p>],
         body: &'m Expr<'p>,
         primed: bool,
         depth: usize,
@@ -487,7 +489,7 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
 
     fn walk_let(
         &mut self,
-        definitions: &'m [tla_syntax::LocalDefinition<'p>],
+        definitions: &'m [diodor_syntax::LocalDefinition<'p>],
         body: &'m Expr<'p>,
         primed: bool,
         depth: usize,
@@ -496,7 +498,7 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
         let saved_bound = self.bound_names.clone();
         for def in definitions {
             let LocalDefinitionKind::Operator {
-                name: tla_syntax::OperatorName::Named(name),
+                name: diodor_syntax::OperatorName::Named(name),
                 parameters,
                 body: def_body,
                 ..
@@ -576,10 +578,10 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
         if list.iter().any(|(k, _)| *k == op_key) {
             return true;
         }
-        let Some(prog) = tla_eval::vm::compile_expr(
+        let Some(prog) = diodor_eval::vm::compile_expr(
             body,
             self.model.environment(),
-            &tla_eval::LexicalScope::default(),
+            &diodor_eval::LexicalScope::default(),
             self.native,
             false,
         ) else {

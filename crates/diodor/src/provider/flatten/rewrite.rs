@@ -4,13 +4,13 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use tla_eval::{Context, Environment, Evaluator, Parameter, ValueFrame};
-use tla_model::{DeclarationId, Predicate};
-use tla_syntax::{
+use diodor_eval::{Context, Environment, Evaluator, Parameter, ValueFrame};
+use diodor_model::{DeclarationId, Predicate};
+use diodor_syntax::{
     Binder, Bound, Expr, ExprKind, JunctionItem, LocalDefinition, LocalDefinitionKind, Name,
     Operator, OperatorKind, OperatorName, Span,
 };
-use tla_values::{Enumeration, Native, SymmetryGroup, Value};
+use diodor_values::{Enumeration, Native, SymmetryGroup, Value};
 
 use super::super::ConfiguredProvider;
 use super::plan::{FlattenPlan, MAX_SPEC_OPS};
@@ -47,8 +47,8 @@ pub(super) struct RewrittenModel<'a> {
     pub(super) constraints: Vec<(Cow<'a, str>, DeclarationId, Expr<'a>)>,
     pub(super) global_ops: Vec<(usize, &'a str, Vec<Parameter<'a>>, Expr<'a>)>,
     pub(super) const_slots: Vec<Value>,
-    pub(super) action_names: tla_values::FastHashMap<&'a str, Arc<str>>,
-    pub(super) action_modules: tla_values::FastHashMap<&'a str, Arc<str>>,
+    pub(super) action_names: diodor_values::FastHashMap<&'a str, Arc<str>>,
+    pub(super) action_modules: diodor_values::FastHashMap<&'a str, Arc<str>>,
 }
 
 /// Stateful fail-closed AST rewriter for one candidate [`FlattenPlan`].
@@ -58,8 +58,8 @@ pub(super) struct Rewriter<'a, 'm, 'p> {
     pub(super) plan: &'a FlattenPlan,
     pub(super) sym_group: Option<&'a SymmetryGroup>,
     pub(super) next_span: Span,
-    pub(super) orig_action_names: &'a tla_values::FastHashMap<&'m str, Arc<str>>,
-    pub(super) orig_action_modules: &'a tla_values::FastHashMap<&'m str, Arc<str>>,
+    pub(super) orig_action_names: &'a diodor_values::FastHashMap<&'m str, Arc<str>>,
+    pub(super) orig_action_modules: &'a diodor_values::FastHashMap<&'m str, Arc<str>>,
     pub(super) num_orig_decls: usize,
     pub(super) locals: Vec<(&'p str, LexicalEntry)>,
     pub(super) const_slots: Vec<Value>,
@@ -69,8 +69,8 @@ pub(super) struct Rewriter<'a, 'm, 'p> {
     pub(super) spec_count: usize,
     pub(super) temp_key_depth: usize,
     pub(super) inline_depth: usize,
-    pub(super) action_names: tla_values::FastHashMap<&'a str, Arc<str>>,
-    pub(super) action_modules: tla_values::FastHashMap<&'a str, Arc<str>>,
+    pub(super) action_names: diodor_values::FastHashMap<&'a str, Arc<str>>,
+    pub(super) action_modules: diodor_values::FastHashMap<&'a str, Arc<str>>,
     pub(super) const_slot_cache: HashMap<usize, usize>,
 }
 
@@ -146,7 +146,7 @@ where
 {
     fn rewrite_predicates(
         &mut self,
-        selections: &'m [tla_model::Selection<'m, 'p>],
+        selections: &'m [diodor_model::Selection<'m, 'p>],
     ) -> RewriteResult<Vec<(Cow<'a, str>, DeclarationId, Expr<'a>)>> {
         let mut out = Vec::with_capacity(selections.len());
         for sel in selections {
@@ -898,8 +898,8 @@ fn verify_expr_slots_scoped(
             ok(target)
                 && updates.iter().all(|u| {
                     u.selectors.iter().all(|s| match s {
-                        tla_syntax::ExceptSelector::Field { .. } => true,
-                        tla_syntax::ExceptSelector::Index { arguments, .. } => {
+                        diodor_syntax::ExceptSelector::Field { .. } => true,
+                        diodor_syntax::ExceptSelector::Index { arguments, .. } => {
                             arguments.iter().all(ok)
                         }
                     }) && ok(&u.value)
@@ -907,8 +907,8 @@ fn verify_expr_slots_scoped(
         }
         ExprKind::Quantifier { bindings, body, .. } => {
             let bounds_ok = match bindings {
-                tla_syntax::QuantifierBindings::Bounded(bounds) => b_ok(bounds),
-                tla_syntax::QuantifierBindings::Unbounded(_) => true,
+                diodor_syntax::QuantifierBindings::Bounded(bounds) => b_ok(bounds),
+                diodor_syntax::QuantifierBindings::Unbounded(_) => true,
             };
             bounds_ok && ok(body)
         }

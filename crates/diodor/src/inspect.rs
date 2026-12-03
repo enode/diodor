@@ -1,9 +1,9 @@
 use std::io::Write;
 use std::path::Path;
 
+use diodor_model::{DeclarationKind, Level, Program, SourceSet, parse_sources};
+use diodor_syntax::module::LoadErrorKind;
 use serde::Serialize;
-use tla_model::{DeclarationKind, Level, Program, SourceSet, parse_sources};
-use tla_syntax::module::LoadErrorKind;
 
 use crate::args::InspectRequest;
 use crate::{InputFile, RunError, require_file};

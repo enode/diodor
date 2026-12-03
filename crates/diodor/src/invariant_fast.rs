@@ -16,7 +16,7 @@ mod tests;
 
 use std::sync::Arc;
 
-use tla_values::{Kind, Value};
+use diodor_values::{Kind, Value};
 
 pub(crate) use compile::{compile_fast_inv_check, compile_fast_inv_check_in_env};
 pub(crate) use incremental::IncrementalVmCheck;

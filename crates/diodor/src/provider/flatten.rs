@@ -21,16 +21,16 @@ mod tests;
 use std::io;
 use std::sync::{Arc, OnceLock};
 
-use tla_eval::relation::{self, Event, Invocation, Relation};
-use tla_eval::{Context, Environment, Evaluator, OperatorClosure};
-use tla_model::{BehaviorSelection, DeclarationId, Location, PropertyCheck, ReductionError};
-use tla_search::{
+use diodor_eval::relation::{self, Event, Invocation, Relation};
+use diodor_eval::{Context, Environment, Evaluator, OperatorClosure};
+use diodor_model::{BehaviorSelection, DeclarationId, Location, PropertyCheck, ReductionError};
+use diodor_search::{
     Edge, ErrorTrace, Generation, Graph, InitCallback, NativeErrorKind, NextCallback, Node,
     Observer, Outcome, Preprocess, ProviderError, TraceStep, Transition, TransitionProvider,
     Witness,
 };
-use tla_syntax::{Expr, Span};
-use tla_values::{Native, SymmetryGroup, Value};
+use diodor_syntax::{Expr, Span};
+use diodor_values::{Native, SymmetryGroup, Value};
 
 use crate::invariant_fast::FastInvCheck;
 use crate::invariant_plan::{CheckKind, InvariantPlan};
@@ -71,7 +71,7 @@ pub(super) fn flatten_enabled() -> bool {
 /// Returns `None` if gated off, no variable qualifies, or rewriting bails out.
 pub(super) fn try_check_flattened<'m, 'c, 'p, 'ast, 'src>(
     provider: &ConfiguredProvider<'m, 'c, 'p, 'ast, 'src>,
-    options: tla_search::Options,
+    options: diodor_search::Options,
     retain_edges: bool,
     retain_states: bool,
     observer: &mut impl Observer<ConfiguredProvider<'m, 'c, 'p, 'ast, 'src>>,
@@ -192,7 +192,7 @@ fn probe_symmetry_group(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Sy
     let Some(group) = reduction.symmetry() else {
         return SymmetryProbe::Fallback;
     };
-    let dummy_specs = vec![tla_values::FlatSlotSpec::Fixed; 1];
+    let dummy_specs = vec![diodor_values::FlatSlotSpec::Fixed; 1];
     match group.with_flat_slots(&dummy_specs) {
         Some(cloned) => SymmetryProbe::Group(Box::new(cloned)),
         None => SymmetryProbe::Fallback,
@@ -360,7 +360,7 @@ where
         .declarations()
         .iter()
         .enumerate()
-        .filter(|(_, decl)| decl.kind != tla_model::DeclarationKind::Variable)
+        .filter(|(_, decl)| decl.kind != diodor_model::DeclarationKind::Variable)
         .map(|(slot, decl)| (slot, executable.evaluator_name(decl.id)))
         .collect();
     for (slot, name, _, _) in &rewritten.global_ops {
@@ -382,7 +382,7 @@ fn run_flattened_search<'a, 'm, 'c, 'p, 'ast, 'src>(
         Option<SymmetryGroup>,
         Vec<FlatActionProp>,
     ),
-    options: tla_search::Options,
+    options: diodor_search::Options,
     observer: &mut impl Observer<ConfiguredProvider<'m, 'c, 'p, 'ast, 'src>>,
 ) -> Option<CheckReport<'m, 'c, 'p, 'ast, 'src>>
 where
@@ -433,7 +433,7 @@ where
 
 fn dispatch_flattened_bfs<'r, 'a, 'm, 'c, 'p, 'ast, 'src, O>(
     flat_provider: &FlattenedProvider<'r, 'a, 'm, 'c, 'p, 'ast, 'src>,
-    options: tla_search::Options,
+    options: diodor_search::Options,
     flat_obs: &mut UnflatteningObserver<'_, 'a, 'm, 'p, O>,
 ) -> CheckReport<'m, 'c, 'p, 'ast, 'src>
 where
@@ -446,16 +446,16 @@ where
     let plan = flat_provider.plan;
     let flat_num_vars = plan.phys_names.len();
     if base.visited_mode == VisitedMode::Fingerprint128 {
-        return match tla_search::search_fingerprint_packed(
+        return match diodor_search::search_fingerprint_packed(
             flat_provider,
             options,
             flat_obs,
             Box::new(FramePacker::new(flat_num_vars, Vec::new())),
         ) {
-            tla_search::FingerprintOutcome::Complete(report) => {
+            diodor_search::FingerprintOutcome::Complete(report) => {
                 unflatten_report(*report, plan, base.model.environment())
             }
-            tla_search::FingerprintOutcome::NeedsExactReplay => base.replay_exact_for_trace(
+            diodor_search::FingerprintOutcome::NeedsExactReplay => base.replay_exact_for_trace(
                 options.workers,
                 options.cli_deadlock_disabled,
                 false,
@@ -468,7 +468,7 @@ where
     let compiled_actions = flat_provider
         .get_compiled_next()
         .map_or_default(|(_, acts)| acts.iter().map(|a| a.clone().map(Arc::new)).collect());
-    let report = tla_search::search_parallel_packed(
+    let report = diodor_search::search_parallel_packed(
         flat_provider,
         options,
         flat_obs,
@@ -485,10 +485,10 @@ struct FlattenedProvider<'r, 'a, 'm, 'c, 'p, 'ast, 'src> {
     flat_env: &'r Environment<'r, 'a>,
     flat_next: &'r Expr<'a>,
     flat_sym_groups: Option<&'r [sym_prune::SymDisjunctGroup<'a>]>,
-    flat_global_ops: &'r [(usize, &'a str, Vec<tla_eval::Parameter<'a>>, Expr<'a>)],
+    flat_global_ops: &'r [(usize, &'a str, Vec<diodor_eval::Parameter<'a>>, Expr<'a>)],
     flat_inits: &'r [State],
-    action_names: &'r tla_values::FastHashMap<&'a str, Arc<str>>,
-    action_modules: &'r tla_values::FastHashMap<&'a str, Arc<str>>,
+    action_names: &'r diodor_values::FastHashMap<&'a str, Arc<str>>,
+    action_modules: &'r diodor_values::FastHashMap<&'a str, Arc<str>>,
     invariant_plan: InvariantPlan<'r, 'a>,
     constraint_plan: InvariantPlan<'r, 'a>,
     flat_symmetry: Option<SymmetryGroup>,
@@ -554,11 +554,11 @@ where
     fn next_fast_reduced_dispatch(
         &self,
         state: &State,
-        sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+        sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
     ) -> Result<()> {
         if self.flat_symmetry.is_some()
             && !sink.needs_prior_action()
-            && tla_eval::vm::vm_mode() != tla_eval::vm::VmMode::Check
+            && diodor_eval::vm::vm_mode() != diodor_eval::vm::VmMode::Check
             && let Some((((compiled, actions), sym_plan), parent_slots)) = state
                 .is_complete_for(self.flat_env)
                 .then(|| self.get_compiled_next().zip(self.get_sym_action_plan()))
@@ -665,11 +665,11 @@ where
     fn next_fast_fallback(
         &self,
         state: &State,
-        sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+        sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
     ) -> Result<()> {
         self.next(state, &mut |event| match event {
-            Generation::Candidate(edge) => sink.emit(tla_search::FastNextEvent::Candidate(edge)),
-            Generation::Effect(effect) => sink.emit(tla_search::FastNextEvent::Effect(effect)),
+            Generation::Candidate(edge) => sink.emit(diodor_search::FastNextEvent::Candidate(edge)),
+            Generation::Effect(effect) => sink.emit(diodor_search::FastNextEvent::Effect(effect)),
         })
     }
 
@@ -1045,8 +1045,8 @@ where
     fn next_packed_direct(
         &self,
         packer_any: &dyn std::any::Any,
-        parent_id: tla_search::StateId,
-        sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+        parent_id: diodor_search::StateId,
+        sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
     ) -> Option<Result<()>> {
         let plan = self.get_packed_direct()?;
         plan.run(self, packer_any, parent_id, sink)
@@ -1056,7 +1056,7 @@ where
         &self,
         packer_any: &dyn std::any::Any,
         range: std::ops::Range<usize>,
-        on_parent: &mut tla_search::PackedDirectSliceCallback<
+        on_parent: &mut diodor_search::PackedDirectSliceCallback<
             '_,
             State,
             Action,
@@ -1073,7 +1073,7 @@ where
     fn next_fast(
         &self,
         state: &State,
-        sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+        sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
     ) -> Result<()> {
         if self.flat_symmetry.is_some() || !self.flat_action_props.is_empty() {
             return self.next_fast_reduced_dispatch(state, sink);
@@ -1612,7 +1612,7 @@ where
 
     fn try_raw_successor(
         &mut self,
-        from: tla_search::StateId,
+        from: diodor_search::StateId,
         edge: &Transition<State, Action>,
     ) -> io::Result<()> {
         let logical_edge = Transition {
@@ -1651,7 +1651,7 @@ fn unflatten_witness(
 }
 
 fn unflatten_report<'r, 'a, 'm, 'c, 'p, 'ast, 'src>(
-    report: tla_search::Report<FlattenedProvider<'r, 'a, 'm, 'c, 'p, 'ast, 'src>>,
+    report: diodor_search::Report<FlattenedProvider<'r, 'a, 'm, 'c, 'p, 'ast, 'src>>,
     plan: &FlattenPlan,
     orig_env: &Environment<'_, '_>,
 ) -> CheckReport<'m, 'c, 'p, 'ast, 'src>
@@ -1696,7 +1696,7 @@ where
             })
             .collect()
     });
-    tla_search::Report {
+    diodor_search::Report {
         outcome,
         native_exit_code: report.native_exit_code,
         error_trace,

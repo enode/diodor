@@ -1,17 +1,17 @@
 use std::borrow::Cow;
 
-use tla_eval::relation::{self, Event, Invocation, Relation};
-use tla_eval::{Context, ErrorKind, Evaluator};
-use tla_model::{
+use diodor_eval::relation::{self, Event, Invocation, Relation};
+use diodor_eval::{Context, ErrorKind, Evaluator};
+use diodor_model::{
     BehaviorSelection, ConstantCheckErrorKind, DeclarationId, Level, Location, Model, Predicate,
     PropertyCheck, ReductionError, Selection, StateKey, TemporalConjunct, Term,
 };
-use tla_search::{
+use diodor_search::{
     Generation, InitCallback, NativeErrorKind, NextCallback, Preprocess, ProviderError, Transition,
     TransitionProvider,
 };
-use tla_syntax::{Expr, ExprKind, JunctionItem, Operator, OperatorKind, Span};
-use tla_values::{SymmetryError, ValueError};
+use diodor_syntax::{Expr, ExprKind, JunctionItem, Operator, OperatorKind, Span};
+use diodor_values::{SymmetryError, ValueError};
 
 use crate::packed::FramePacker;
 
@@ -312,7 +312,7 @@ fn run_fast_next_with_ctx<'m, 'p: 'm, P: super::next_fast::FastProvider<'m, 'p>>
     relation: &Relation<'_>,
     compiled: &relation::CompiledNext<'m, 'p>,
     context: Context<'_, 'm, 'p>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Result<()> {
     let mut fast_state = FastNextRunState {
         parent_cache: None,
@@ -346,7 +346,7 @@ pub(super) fn run_fast_next_hoisted<'m, 'p: 'm, P: super::next_fast::FastProvide
     relation: &Relation<'_>,
     compiled: &relation::CompiledNext<'m, 'p>,
     context: Context<'_, 'm, 'p>,
-    sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+    sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
 ) -> Result<()> {
     let mut context_opt = Some(context);
     let mut result_opt = None;
@@ -522,7 +522,7 @@ impl TransitionProvider for ConfiguredProvider<'_, '_, '_, '_, '_> {
     fn next_fast(
         &self,
         state: &State,
-        sink: &mut dyn tla_search::FastNextSink<State, Action, String>,
+        sink: &mut dyn diodor_search::FastNextSink<State, Action, String>,
     ) -> Result<()> {
         let Some((compiled, actions)) = can_fast_next(self, state)
             .then(|| self.get_compiled_next())
@@ -633,12 +633,15 @@ impl TransitionProvider for ConfiguredProvider<'_, '_, '_, '_, '_> {
             .variables()
             .map(|variable| {
                 let name = self.model.executable().evaluator_name(variable.id);
-                state.get(name).map(tla_values::Value::key).ok_or_else(|| {
-                    native_error(
-                        NativeErrorKind::IncompleteState,
-                        Diagnostic::IncompleteState(vec![name.to_owned()]),
-                    )
-                })
+                state
+                    .get(name)
+                    .map(diodor_values::Value::key)
+                    .ok_or_else(|| {
+                        native_error(
+                            NativeErrorKind::IncompleteState,
+                            Diagnostic::IncompleteState(vec![name.to_owned()]),
+                        )
+                    })
             })
             .collect::<Result<Vec<_>>>()
             .map(|values| ExactKey::from_reduced(StateKey::State(values)))
@@ -665,7 +668,7 @@ impl TransitionProvider for ConfiguredProvider<'_, '_, '_, '_, '_> {
             return false;
         }
         sa.iter().zip(sb.iter()).all(|(va, vb)| match (va, vb) {
-            (Some(x), Some(y)) => tla_values::equal_value(x, y),
+            (Some(x), Some(y)) => diodor_values::equal_value(x, y),
             (None, None) => true,
             _ => false,
         })
@@ -975,8 +978,8 @@ impl TransitionProvider for ConfiguredProvider<'_, '_, '_, '_, '_> {
 
 type ActionPropCacheKey<'a> = (
     u64,
-    &'a [Option<tla_values::Value>],
-    &'a [Option<tla_values::Value>],
+    &'a [Option<diodor_values::Value>],
+    &'a [Option<diodor_values::Value>],
     u64,
 );
 
@@ -989,7 +992,7 @@ impl ConfiguredProvider<'_, '_, '_, '_, '_> {
     ) -> Option<ActionPropCacheKey<'a>> {
         if !complete
             || self.reference_mode
-            || tla_eval::vm::vm_mode() == tla_eval::vm::VmMode::Check
+            || diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::Check
         {
             return None;
         }
@@ -1043,7 +1046,7 @@ impl ConfiguredProvider<'_, '_, '_, '_, '_> {
             .then(|| self.action_property_stutter_info(from, target))
             .flatten();
         let mut evaluator = None;
-        tla_eval::vm::with_action_prop_memo_epochs(parent_memo_epoch, || {
+        diodor_eval::vm::with_action_prop_memo_epochs(parent_memo_epoch, || {
             for planned in &self.action_properties {
                 if !self.action_property_holds(
                     planned,
@@ -1089,8 +1092,8 @@ impl ConfiguredProvider<'_, '_, '_, '_, '_> {
 fn prove_guarded_packed_u32_check<'a>(
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
     row_u32: &[u32],
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
-    native: tla_values::Native<'_>,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
+    native: diodor_values::Native<'_>,
     packer_ok: bool,
 ) -> bool {
     let crate::invariant_plan::CheckKind::GuardedExpr {
@@ -1144,8 +1147,8 @@ fn prove_guarded_packed_u32_check<'a>(
 pub(super) fn prove_single_packed_u32_check<'a>(
     check: &crate::invariant_plan::PlannedCheck<'_, '_>,
     row_u32: &[u32],
-    get: impl Fn(usize) -> Option<&'a tla_values::Value> + Copy,
-    native: tla_values::Native<'_>,
+    get: impl Fn(usize) -> Option<&'a diodor_values::Value> + Copy,
+    native: diodor_values::Native<'_>,
     packer_ok: bool,
 ) -> bool {
     if matches!(

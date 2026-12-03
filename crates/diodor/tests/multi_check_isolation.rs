@@ -14,9 +14,9 @@ use diodor::provider::ExactKey;
 use diodor::{
     CheckOptions, CheckRequest, ExecutionProfile, Workers, check_with_profile, clear_worker_caches,
 };
+use diodor_eval::ValueFrame;
+use diodor_values::Value;
 use tempfile::TempDir;
-use tla_eval::ValueFrame;
-use tla_values::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CheckSummary {

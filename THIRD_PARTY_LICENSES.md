@@ -24,7 +24,7 @@ Prebuilt `diodor` release binaries statically link the following open-source lib
 
 ## TLA+ Tools, TLC, and SANY (MIT)
 
-- Standard-module loader tables in `crates/tla-order/src/pinned.rs`, TLC `FP64` polynomial constants in `baseline/fp64-polynomials.json` and `crates/tla-values`, and differential oracle fixtures in `baseline/` and `crates/tla-order/tests/fixtures/` are derived from TLA+ Tools / TLC / SANY (`v1.7.4` and `v1.8.0`).
+- Standard-module loader tables in `crates/diodor-order/src/pinned.rs`, TLC `FP64` polynomial constants in `baseline/fp64-polynomials.json` and `crates/diodor-values`, and differential oracle fixtures in `baseline/` and `crates/diodor-order/tests/fixtures/` are derived from TLA+ Tools / TLC / SANY (`v1.7.4` and `v1.8.0`).
 - Upstream license notices (<https://github.com/tlaplus/tlaplus>, MIT License):
   - `Copyright (c) 199? HP Corporation` (verbatim from `tlaplus/tlaplus` `LICENSE`)
   - `Copyright (c) 2003 Compaq Corporation` (`FP64.java`)
@@ -42,8 +42,8 @@ Prebuilt `diodor` release binaries statically link the following open-source lib
 ## Algorithms
 
 - **Civil-from-days UTC calendar conversion** (`crates/diodor/src/check.rs`): Howard Hinnant's public-domain algorithm (<https://howardhinnant.github.io/date_algorithms.html>).
-- **SplitMix64 mixing function** (`crates/tla-values/src/key.rs` and test harnesses): public-domain mixer by Guy L. Steele Jr., Doug Lea, and Christine H. Flood (2014) / Sebastiano Vigna.
-- **FxHash mixing step** (`crates/tla-values/src/fast_hash.rs`): independent implementation of the `rustc-hash` / Firefox FxHash rotate-xor-multiply construction (MIT / Apache-2.0).
+- **SplitMix64 mixing function** (`crates/diodor-values/src/key.rs` and test harnesses): public-domain mixer by Guy L. Steele Jr., Doug Lea, and Christine H. Flood (2014) / Sebastiano Vigna.
+- **FxHash mixing step** (`crates/diodor-values/src/fast_hash.rs`): independent implementation of the `rustc-hash` / Firefox FxHash rotate-xor-multiply construction (MIT / Apache-2.0).
 
 ## MIT License Permission Notice
 
