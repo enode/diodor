@@ -27,7 +27,7 @@ CURATED_SPECS: tuple[tuple[str, str], ...] = (
     ("Disruptor/MCDisruptor_MPMC.tla", "Disruptor/MCDisruptor_MPMC.cfg"),
     ("allocator/SimpleAllocator.tla", "allocator/SimpleAllocator.cfg"),
     ("allocator/SchedulingAllocator.tla", "allocator/SchedulingAllocator.cfg"),
-    ("Bakery-Boulangerie/MCBakery.tla", "Bakery-Boulangerie/MCBakery.cfg"),
+    ("ReadersWriters/MC.tla", "ReadersWriters/MC.cfg"),
     ("chang_roberts/MCChangRoberts.tla", "chang_roberts/MCChangRoberts.cfg"),
     ("DieHard/DieHard.tla", "DieHard/DieHard.cfg"),
     (
@@ -35,8 +35,8 @@ CURATED_SPECS: tuple[tuple[str, str], ...] = (
         "DiningPhilosophers/DiningPhilosophers.cfg",
     ),
     ("echo/MCEcho.tla", "echo/MCEcho.cfg"),
-    ("ewd840/EWD840.tla", "ewd840/EWD840.cfg"),
-    ("KeyValueStore/MCKVSSafetySmall.tla", "KeyValueStore/MCKVSSafetySmall.cfg"),
+    ("SimplifiedFastPaxos/FastPaxos.tla", "SimplifiedFastPaxos/FastPaxos.cfg"),
+    ("lamport_mutex/MCLamportMutex.tla", "lamport_mutex/MCLamportMutex.cfg"),
     (
         "MissionariesAndCannibals/MissionariesAndCannibals.tla",
         "MissionariesAndCannibals/MissionariesAndCannibals.cfg",
@@ -114,7 +114,7 @@ def check_spec(
             str(jar),
             "tlc2.TLC",
             "-workers",
-            "1",
+            "auto",
             "-nowarning",
             "-cleanup",
             "-metadir",
