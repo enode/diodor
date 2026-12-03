@@ -3,16 +3,20 @@ name: Public Examples Differential
 on:
   schedule:
     - cron: '17 3 * * *'
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Optional git ref to check out (defaults to the event ref)
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: public-examples-${{ github.ref }}
+  group: public-examples-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +28,7 @@ jobs:
       - name: Check out diodor
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
 
       - name: Check out pinned tlaplus/Examples
