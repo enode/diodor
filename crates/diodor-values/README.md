@@ -22,7 +22,7 @@ TLC can normalize a value in place. Use `contains_normalized` when reproducing m
 
 ## Native evidence
 
-The frozen [design controls](../../baseline/design-controls.json) cover `TRUE = 1`, record/tuple equality, record and tuple conversion to functions, the `CHOOSE`/lookup examples, and the number boundaries. Additional probes used the locally available TLC 1.7.4 jar with SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Simulation with `-simulate num=1 -depth 1 -workers 1` exercised `PrintT` expressions during initialization. Direct calls to the jar's value classes covered comparisons that TLA+ syntax cannot expose directly.
+The frozen [design controls](https://github.com/enode/diodor/blob/main/baseline/design-controls.json) cover `TRUE = 1`, record/tuple equality, record and tuple conversion to functions, the `CHOOSE`/lookup examples, and the number boundaries. Additional probes used the locally available TLC 1.7.4 jar with SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Simulation with `-simulate num=1 -depth 1 -workers 1` exercised `PrintT` expressions during initialization. Direct calls to the jar's value classes covered comparisons that TLA+ syntax cannot expose directly.
 
 | Probe | Observation |
 | --- | --- |

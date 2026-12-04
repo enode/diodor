@@ -48,7 +48,7 @@ the semantic declarations of the JAR members under
 observing intern requests for the corresponding official module and removing
 repeats within that module. These are language tables, independent of any
 checker input. The standard Context histories, class hashes, and source
-digests are recorded in [tests/fixtures/loader-prelude.json](tests/fixtures/loader-prelude.json).
+digests are recorded in [tests/fixtures/loader-prelude.json](https://github.com/enode/diodor/blob/main/crates/diodor-order/tests/fixtures/loader-prelude.json).
 
 | Standard source | SHA-256 |
 | --- | --- |
@@ -63,7 +63,7 @@ spellings follow `SpecProcessor` and the official runtime modules as observed
 on Temurin 25.0.5.1+2. The Context table uses that JVM's `Hashtable` default
 capacity 11 and load factor 0.75, the UTF-16 Java String hash, and its
 threshold, insertion and rehash traversals. The synthetic fixtures include
-full bucket chains and intern allocations ([tests/fixtures/loader-order-controls.json](tests/fixtures/loader-order-controls.json)).
+full bucket chains and intern allocations ([tests/fixtures/loader-order-controls.json](https://github.com/enode/diodor/blob/main/crates/diodor-order/tests/fixtures/loader-order-controls.json)).
 
 ## Verification
 

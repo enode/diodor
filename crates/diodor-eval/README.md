@@ -40,8 +40,8 @@ to reproduce text ordering. `Native::utf16` selects lexical UTF-16 ordering.
 | Standard modules | `Integers`, `Naturals`, `Sequences`, `FiniteSets`, `Bags`, `TLC` (`Print`, `PrintT`, `Assert`, `Permutations`, `SortSeq`, `TLCGet`, `TLCEval`, `:>` and `@@`), `Randomization`, and `SequencesExt` / `FiniteSetsExt` helpers. `Seq` supports membership. | Infinite `Seq` enumeration and unsupported TLC side-effecting helpers (`JavaTime`, `TLCSet`) fail explicitly. |
 
 Tests compare 6 numeric and 9 evaluator cases from
-[design controls](../../baseline/design-controls.json) and 15 from
-[finite-value controls](../../baseline/finite-value-controls.json).
+[design controls](https://github.com/enode/diodor/blob/main/baseline/design-controls.json) and 15 from
+[finite-value controls](https://github.com/enode/diodor/blob/main/baseline/finite-value-controls.json).
 Of those 30 frozen cases, 28 compare evaluation values, effects or error
 classes and 2 preserve SANY-invalid syntax rejection. The independent scalar
 controls cover bracket argument order, visibility and override of arithmetic,
@@ -54,7 +54,7 @@ Each EXCEPT update reads and replaces its path in the value left by the
 previous update. An out-of-domain path skips the replacement. The evaluator
 currently omits the corresponding TLC warning. The held-out cases cover
 overlapping paths, binder order, finite filters, and Print effects.
-[Held-out native cases](../../baseline/compound-expression-controls.json)
+[Held-out native cases](https://github.com/enode/diodor/blob/main/baseline/compound-expression-controls.json)
 
 Bounded declaration lists advance the first dimension fastest. Cartesian
 tuple sets advance the last factor fastest. Quantifiers and constructive
