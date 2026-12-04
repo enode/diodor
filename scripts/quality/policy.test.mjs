@@ -197,6 +197,19 @@ test("every publishable crate archive ships the licence, third-party notices and
     write("crates/checker/README.md", "# diodor\n");
     assert.deepEqual(checkPackageContents(root), []);
 
+    // Integration tests load workspace fixtures that the archive does not carry.
+    write("crates/checker/tests/smoke.rs", "#[test]\nfn smoke() {}\n");
+    assert.deepEqual(checkPackageContents(root), ["diodor ships tests/smoke.rs"]);
+    write("crates/checker/Cargo.toml", manifest.replace("[lints]", 'exclude = ["/tests/"]\n\n[lints]'));
+    assert.deepEqual(checkPackageContents(root), []);
+
+    // A notice that exists but differs from the workspace root does not count.
+    rmSync(join(root, "crates/checker/LICENSE"));
+    write("crates/checker/LICENSE", "");
+    assert.deepEqual(checkPackageContents(root), [
+      "diodor LICENSE differs from the workspace root LICENSE",
+    ]);
+
     // A crate that is never published needs none of them.
     rmSync(join(root, "crates/checker/LICENSE"));
     write("crates/checker/Cargo.toml", manifest.replace("[lints]", "publish = false\n\n[lints]"));
