@@ -1,5 +1,7 @@
 # diodor-config
 
+Internal component of [`diodor`](https://crates.io/crates/diodor). Most users should depend on `diodor`. This crate is released in lockstep with `diodor`, so any 0.x minor release may change its API.
+
 A standard-library-only Rust 2024 parser for TLC configuration syntax (supporting TLC 1.7.4 and TLC 1.8.0 directives including `ALIAS` and `POSTCONDITION`).
 
 ```rust

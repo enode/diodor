@@ -7,26 +7,28 @@ Built for **TLC v1.8.0** compatibility, exact state identity by default, and zer
 
 ## Quickstart
 
-Download release binaries (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`) from [GitHub Releases](https://github.com/enode/diodor/releases), or build from source:
+Install from [crates.io](https://crates.io/crates/diodor):
 
 ```bash
-cargo build --release --locked -p diodor
-# Or install `diodor` onto your PATH:
-# cargo install --locked --path crates/diodor
+cargo install --locked diodor
+# Pure-Rust build without the default C `mimalloc` allocator (no C compiler needed):
+cargo install --locked diodor --no-default-features --features cli
 ```
+
+The default build links the `mimalloc` allocator and needs a C compiler. Release binaries (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`) are on [GitHub Releases](https://github.com/enode/diodor/releases). To build from source, run `cargo build --release --locked -p diodor`.
 
 Run model checking:
 
 ```bash
 # Model-check with exact state identity (default) or 128-bit fingerprints
-./target/release/diodor check -workers auto -config Model.cfg Model.tla
-./target/release/diodor check --fingerprint -workers auto -config Model.cfg Model.tla
+diodor check -workers auto -config Model.cfg Model.tla
+diodor check --fingerprint -workers auto -config Model.cfg Model.tla
 ```
 
 Existing CI scripts can switch to `diodor` without editing `verify.sh` via the `java` shim, which intercepts `tlc2.TLC` invocations on `PATH` and forwards all other `java` calls to the real JVM:
 `export PATH="/path/to/diodor/scripts/drop-in:$PATH"` (optional fallback on unsupported TLC flags: `export DIODOR_FALLBACK_TLC=1`).
 
-Embed directly as a Rust library (`diodor = { git = "https://github.com/enode/diodor", tag = "v0.1.0", default-features = false }`):
+Embed directly as a Rust library (`diodor = { version = "0.2", default-features = false }` in `Cargo.toml`):
 
 ```rust
 use diodor::{CheckOptions, CheckStatus, Sources, StateIdentity, Workers, check};

@@ -1,5 +1,7 @@
 # diodor-search
 
+Internal component of [`diodor`](https://crates.io/crates/diodor). Most users should depend on `diodor`. This crate is released in lockstep with `diodor`, so any 0.x minor release may change its API.
+
 `search(&provider, options, &mut observer) -> Report<P>` runs finite safety BFS to exhaustion or to the first violation or error. `()` is an observer that ignores callbacks. `Workers::Serial` and `Workers::Count(1)` use the FIFO reference path.
 
 ## Evaluator handoff

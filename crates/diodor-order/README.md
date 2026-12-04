@@ -1,5 +1,7 @@
 # Fresh FastTool ordering
 
+Internal component of [`diodor`](https://crates.io/crates/diodor). Most users should depend on `diodor`. This crate is released in lockstep with `diodor`, so any 0.x minor release may change its API.
+
 `FreshOrder::compute` takes a parsed TLC configuration and resolves the root
 and its project modules by name. It reconstructs the fresh FastTool observer's
 intern table through standard override registration, along with the completed

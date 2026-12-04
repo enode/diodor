@@ -1,5 +1,7 @@
 # TLA+ expression evaluator
 
+Internal component of [`diodor`](https://crates.io/crates/diodor). Most users should depend on `diodor`. This crate is released in lockstep with `diodor`, so any 0.x minor release may change its API.
+
 `Evaluator::evaluate` returns a `diodor_values::Value` from a borrowed
 `diodor_syntax::Expr`. `Evaluator::predicate` additionally requires a Boolean.
 Build an `Environment` with constants, declared variables, operator closures

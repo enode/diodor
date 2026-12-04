@@ -23,6 +23,7 @@ run() {
 
 run "Rust idiom ratchet" node scripts/quality/idiom-ratchet.mjs "$@"
 run "Native production dependency edges" node scripts/quality/production-deps.mjs
+run "Crate package contents" node scripts/quality/package-contents.mjs
 run "Workspace formatting" cargo fmt --all --check
 run "Syntax adapter formatting" cargo fmt --manifest-path scripts/quality/idiom-syntax/Cargo.toml --check
 run "Strict Clippy" cargo clippy --locked --workspace --all-targets --all-features --keep-going -- -D warnings
