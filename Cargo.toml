@@ -3,11 +3,14 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
-publish = false
+publish = ["crates-io"]
+# Integration tests load fixtures from the workspace root, so they stay in the
+# repository; published archives carry the library and binary sources only.
+exclude = ["/tests/"]
 repository = "https://github.com/enode/diodor"
 homepage = "https://github.com/enode/diodor#readme"
 readme = "README.md"

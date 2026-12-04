@@ -5,12 +5,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+exclude.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 description = "Native Rust TLA+ model checker library and CLI"
+
+# Document the CLI-gated API without compiling the C allocator.
+[package.metadata.docs.rs]
+no-default-features = true
+features = ["cli"]
 
 [features]
 default = ["cli", "mimalloc"]
@@ -71,14 +77,14 @@ mimalloc = { version = "0.1.52", default-features = false, features = ["no_thp"]
 rayon = { version = "1.12", default-features = false }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_json = { version = "1.0.154", optional = true }
-diodor-config = { version = "=0.1.0", path = "../diodor-config" }
-diodor-eval = { version = "=0.1.0", path = "../diodor-eval" }
-diodor-model = { version = "=0.1.0", path = "../diodor-model" }
-diodor-order = { version = "=0.1.0", path = "../diodor-order" }
-diodor-search = { version = "=0.1.0", path = "../diodor-search" }
-diodor-syntax = { version = "=0.1.0", path = "../diodor-syntax" }
-diodor-temporal = { version = "=0.1.0", path = "../diodor-temporal" }
-diodor-values = { version = "=0.1.0", path = "../diodor-values" }
+diodor-config = { version = "=0.2.0", path = "../diodor-config" }
+diodor-eval = { version = "=0.2.0", path = "../diodor-eval" }
+diodor-model = { version = "=0.2.0", path = "../diodor-model" }
+diodor-order = { version = "=0.2.0", path = "../diodor-order" }
+diodor-search = { version = "=0.2.0", path = "../diodor-search" }
+diodor-syntax = { version = "=0.2.0", path = "../diodor-syntax" }
+diodor-temporal = { version = "=0.2.0", path = "../diodor-temporal" }
+diodor-values = { version = "=0.2.0", path = "../diodor-values" }
 
 [dev-dependencies]
 tempfile = "=3.27.0"

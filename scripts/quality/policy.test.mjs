@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { checkPackageContents } from "./package-contents.mjs";
 import { checkProductionDependencies, checkWorkspaceDag } from "./production-deps.mjs";
 
 const repo = join(import.meta.dirname, "../..");
@@ -175,5 +176,43 @@ ${deps ? `[dependencies]\n${deps}\n` : ""}${devDeps ? `[dev-dependencies]\n${dev
     const unknown = checkWorkspaceDag(root);
     assert.equal(unknown.length, 1);
     assert.match(unknown[0], /Unregistered workspace crate tla-mystery/);
+  });
+});
+
+test("every publishable crate archive ships the licence, third-party notices and a README", () => {
+  fixture(({ cargo, manifest, root, write }) => {
+    write("crates/checker/src/lib.rs", "");
+    assert.equal(cargo(["generate-lockfile"]).status, 0);
+    assert.deepEqual(checkPackageContents(root), [
+      "diodor is missing LICENSE, README.md, THIRD_PARTY_LICENSES.md",
+    ]);
+
+    // Crates link the root files; Cargo packages the link targets.
+    write("LICENSE", "MIT License\n");
+    write("THIRD_PARTY_LICENSES.md", "# Third-Party Licenses\n");
+    symlinkSync("../../LICENSE", join(root, "crates/checker/LICENSE"));
+    symlinkSync("../../THIRD_PARTY_LICENSES.md", join(root, "crates/checker/THIRD_PARTY_LICENSES.md"));
+    assert.deepEqual(checkPackageContents(root), ["diodor is missing README.md"]);
+
+    write("crates/checker/README.md", "# diodor\n");
+    assert.deepEqual(checkPackageContents(root), []);
+
+    // Integration tests load workspace fixtures that the archive does not carry.
+    write("crates/checker/tests/smoke.rs", "#[test]\nfn smoke() {}\n");
+    assert.deepEqual(checkPackageContents(root), ["diodor ships tests/smoke.rs"]);
+    write("crates/checker/Cargo.toml", manifest.replace("[lints]", 'exclude = ["/tests/"]\n\n[lints]'));
+    assert.deepEqual(checkPackageContents(root), []);
+
+    // A notice that exists but differs from the workspace root does not count.
+    rmSync(join(root, "crates/checker/LICENSE"));
+    write("crates/checker/LICENSE", "");
+    assert.deepEqual(checkPackageContents(root), [
+      "diodor LICENSE differs from the workspace root LICENSE",
+    ]);
+
+    // A crate that is never published needs none of them.
+    rmSync(join(root, "crates/checker/LICENSE"));
+    write("crates/checker/Cargo.toml", manifest.replace("[lints]", "publish = false\n\n[lints]"));
+    assert.deepEqual(checkPackageContents(root), []);
   });
 });

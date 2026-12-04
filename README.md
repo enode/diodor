@@ -7,26 +7,28 @@ Built for **TLC v1.8.0** compatibility, exact state identity by default, and zer
 
 ## Quickstart
 
-Download release binaries (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`) from [GitHub Releases](https://github.com/enode/diodor/releases), or build from source:
+Install from [crates.io](https://crates.io/crates/diodor):
 
 ```bash
-cargo build --release --locked -p diodor
-# Or install `diodor` onto your PATH:
-# cargo install --locked --path crates/diodor
+cargo install --locked diodor
+# Pure-Rust build without the default C `mimalloc` allocator (no C compiler needed):
+cargo install --locked diodor --no-default-features --features cli
 ```
 
-Run model checking:
+The default build links the `mimalloc` allocator and needs a C compiler. Release binaries (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`) are on [GitHub Releases](https://github.com/enode/diodor/releases). To build from source, run `cargo build --release --locked -p diodor`; the binary is `./target/release/diodor`, so use that path in place of `diodor` below.
+
+Run model checking with an installed `diodor`:
 
 ```bash
 # Model-check with exact state identity (default) or 128-bit fingerprints
-./target/release/diodor check -workers auto -config Model.cfg Model.tla
-./target/release/diodor check --fingerprint -workers auto -config Model.cfg Model.tla
+diodor check -workers auto -config Model.cfg Model.tla
+diodor check --fingerprint -workers auto -config Model.cfg Model.tla
 ```
 
 Existing CI scripts can switch to `diodor` without editing `verify.sh` via the `java` shim, which intercepts `tlc2.TLC` invocations on `PATH` and forwards all other `java` calls to the real JVM:
 `export PATH="/path/to/diodor/scripts/drop-in:$PATH"` (optional fallback on unsupported TLC flags: `export DIODOR_FALLBACK_TLC=1`).
 
-Embed directly as a Rust library (`diodor = { git = "https://github.com/enode/diodor", tag = "v0.1.0", default-features = false }`):
+Embed directly as a Rust library (`diodor = { version = "0.2", default-features = false }` in `Cargo.toml`):
 
 ```rust
 use diodor::{CheckOptions, CheckStatus, Sources, StateIdentity, Workers, check};
@@ -56,12 +58,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 - **Exact State Identity:** Stores canonical state representations and verifies full structural equality by default, avoiding fingerprint collisions.
 - **128-bit Fingerprint Mode:** Optional `--fingerprint` (`u128`) visited set for reduced memory usage and faster BFS exploration on large safety models.
-- **Differential-Tested Against TLC v1.8.0:** Broad coverage for modules, instances, standard operators, config directives, action properties, and temporal liveness (`WF`/`SF`), differential-tested on every PR/push across 50 specs (18 hand-written + 32 seeded generated) against live TLC `v1.8.0`, plus 15 curated `tlaplus/Examples` specs nightly and at release (TLC `v1.7.4` is retained as the frozen oracle for `FP64` hashing, canonical ordering, and coordinator self-verification; unsupported flags such as `-simulate`, `-continue`, and `-coverage` are listed in [docs/cli-and-compatibility.md](docs/cli-and-compatibility.md)).
+- **Differential-Tested Against TLC v1.8.0:** Broad coverage for modules, instances, standard operators, config directives, action properties, and temporal liveness (`WF`/`SF`), differential-tested on every PR/push across 50 specs (18 hand-written + 32 seeded generated) against live TLC `v1.8.0`, plus 15 curated `tlaplus/Examples` specs nightly and at release (TLC `v1.7.4` is retained as the frozen oracle for `FP64` hashing, canonical ordering, and coordinator self-verification; unsupported flags such as `-simulate`, `-continue`, and `-coverage` are listed in [docs/cli-and-compatibility.md](https://github.com/enode/diodor/blob/main/docs/cli-and-compatibility.md)).
 - **Verified & Safe Rust:** Coordinator protocols model-checked in TLA+ in CI, a checked-in bounded Kani proof on predecessor links (not run in CI), seeded fast-path parity (`1w`/`4w`/`fp128` vs reference), grammar-aware differential fuzzing, and `#![forbid(unsafe_code)]` across all workspace crates (disable the default C `mimalloc` allocator with `--no-default-features --features cli`, or `default-features = false` as a library).
 
 ## Benchmarks
 
-Reproduce the bundled specs with `make bench-quick`, or fetch `tlaplus/Examples` + TLC `v1.8.0` (`make fetch-benchmarks`) and compare with `python3 scripts/bench.py --tlc-jar /tmp/diodor-public-benchmarks/tla2tools-1.8.0.jar --everystate everystate` (see [benchmarks/public/README.md](benchmarks/public/README.md)). Measured as single runs on an idle 8-core Ryzen 7 5800H (Linux, Java 21 OpenJDK with `-XX:+UseParallelGC` for TLC, release build), comparing `diodor v0.1.0`, [`everystate v0.4.6`](https://github.com/mattzcarey/everystate), and TLC `v1.8.0` with exact distinct-state parity verified on every exhaustive benchmark (and matching invariant-violation exit `12` on `SlidingPuzzles`):
+Reproduce the bundled specs with `make bench-quick`, or fetch `tlaplus/Examples` + TLC `v1.8.0` (`make fetch-benchmarks`) and compare with `python3 scripts/bench.py --tlc-jar /tmp/diodor-public-benchmarks/tla2tools-1.8.0.jar --everystate everystate` (see [benchmarks/public/README.md](https://github.com/enode/diodor/blob/main/benchmarks/public/README.md)). Measured as single runs on an idle 8-core Ryzen 7 5800H (Linux, Java 21 OpenJDK with `-XX:+UseParallelGC` for TLC, release build), comparing `diodor v0.1.0`, [`everystate v0.4.6`](https://github.com/mattzcarey/everystate), and TLC `v1.8.0` with exact distinct-state parity verified on every exhaustive benchmark (and matching invariant-violation exit `12` on `SlidingPuzzles`):
 
 | Benchmark | Workers | Distinct states | `diodor` (exact) | `diodor` (`--fingerprint`) | `everystate v0.4.6` | TLC `v1.8.0` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -86,13 +88,13 @@ Notes:
 
 ## Documentation
 
-- [CLI Reference & Compatibility](docs/cli-and-compatibility.md) — Detailed CLI flags, benign TLC options, zero-edit `java` shim, and TLC v1.8.0 compatibility matrix
-- [Architecture & Design](docs/design.md) — System architecture, evaluator, search coordinators, and verification proofs
-- [Rust Quality Standards](docs/rust-quality.md) — Strict idiom ratchet, lint policies, and CI quality gates
-- [Contributing](CONTRIBUTING.md) — Issue guidelines, local development setup, and quality gates
-- [Changelog](CHANGELOG.md) — Version release history and highlights
-- [Security Policy](SECURITY.md) — Vulnerability reporting and security considerations
+- [CLI Reference & Compatibility](https://github.com/enode/diodor/blob/main/docs/cli-and-compatibility.md) — Detailed CLI flags, benign TLC options, zero-edit `java` shim, and TLC v1.8.0 compatibility matrix
+- [Architecture & Design](https://github.com/enode/diodor/blob/main/docs/design.md) — System architecture, evaluator, search coordinators, and verification proofs
+- [Rust Quality Standards](https://github.com/enode/diodor/blob/main/docs/rust-quality.md) — Strict idiom ratchet, lint policies, and CI quality gates
+- [Contributing](https://github.com/enode/diodor/blob/main/CONTRIBUTING.md) — Issue guidelines, local development setup, and quality gates
+- [Changelog](https://github.com/enode/diodor/blob/main/CHANGELOG.md) — Version release history and highlights
+- [Security Policy](https://github.com/enode/diodor/blob/main/SECURITY.md) — Vulnerability reporting and security considerations
 
 ## License
 
-[MIT](LICENSE). Independent open-source project; not affiliated with the TLA+ Foundation.
+[MIT](https://github.com/enode/diodor/blob/main/LICENSE). Independent open-source project; not affiliated with the TLA+ Foundation.

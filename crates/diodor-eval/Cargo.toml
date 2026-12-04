@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+exclude.workspace = true
 repository.workspace = true
 homepage.workspace = true
 keywords.workspace = true
@@ -12,8 +13,8 @@ categories.workspace = true
 description = "TLA+ expression and relation evaluator"
 
 [dependencies]
-diodor-syntax = { version = "=0.1.0", path = "../diodor-syntax" }
-diodor-values = { version = "=0.1.0", path = "../diodor-values" }
+diodor-syntax = { version = "=0.2.0", path = "../diodor-syntax" }
+diodor-values = { version = "=0.2.0", path = "../diodor-values" }
 
 [dev-dependencies]
 serde_json = "=1.0.154"

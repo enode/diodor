@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
+First release on [crates.io](https://crates.io/crates/diodor). Install with `cargo install --locked diodor`, or depend on `diodor = { version = "0.2", default-features = false }`.
+
+### Changed
+- **Breaking:** the internal workspace crates are renamed from `tla-*` to `diodor-*` (`diodor-config`, `diodor-syntax`, `diodor-values`, `diodor-eval`, `diodor-search`, `diodor-temporal`, `diodor-model`, `diodor-order`). `diodor::conformance::Limits::temporal` is now `diodor_temporal::Limits`.
+- All nine crates are published to crates.io and released in lockstep with `diodor`. Depend on `diodor`; the component crates may change their API in any 0.x minor release.
+- MSRV raised from `1.100.0` to `1.100.1`.
+- Every crate archive includes `LICENSE` and `THIRD_PARTY_LICENSES.md`, which carry the notices for the TLC-derived tables. Archives leave out the integration tests under each crate's `tests/`, which need fixtures from the repository root; run them from a repository checkout.
+- The release workflow resolves annotated tags to their commit before building.
+
+### Added
+- Code of Conduct.
+- `docs/cli-and-compatibility.md` lists `TLAPS` proof modules (`EXTENDS TLAPS`) as unsupported.
+
 ## [0.1.0] - 2026-12-02
 
 Initial open-source release of `diodor`.
