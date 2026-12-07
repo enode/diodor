@@ -8,5 +8,5 @@ publish = false
 
 [dependencies]
 proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 syn = { version = "=3.0.10", features = ["full", "visit"] }
