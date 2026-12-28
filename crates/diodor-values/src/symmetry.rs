@@ -48,6 +48,8 @@ pub struct SymmetryGroup {
     perm_masks: Vec<u64>,
     /// Leading `permutations` (identity included) that generate the rest.
     generators: usize,
+    /// Slots in the order TLC compares them, if not the slot order.
+    compare_order: Option<Vec<usize>>,
 }
 
 /// A bijective substitution on model names. Unlisted names are fixed.
@@ -697,6 +699,22 @@ mod tests {
             group.representative(native, &[&fixed_tasks, &mixed]),
             Err(SymmetryError::Value(_))
         ));
+    }
+
+    #[test]
+    fn invariance_check_sorts_nested_sets_on_demand() {
+        let native = Native::utf16();
+        let group = symmetric_group_from_sets(&[&["a", "b"]], native);
+        let pair = |first: Value, second: Value| {
+            let set = Value::set([first]);
+            set.set_insert_unique(second).unwrap()
+        };
+        let record = |low: i32, name: &str| {
+            let numbers = pair(Value::int(low), Value::int(low + 2));
+            Value::record([("k", numbers), ("m", Value::model(name))]).unwrap()
+        };
+        assert!(!group.is_value_invariant(&pair(record(1, "a"), record(2, "b"))));
+        assert!(group.is_value_invariant(&pair(record(1, "a"), record(1, "b"))));
     }
 
     fn symmetric_group_from_sets(sets: &[&[&str]], native: Native<'_>) -> SymmetryGroup {

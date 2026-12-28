@@ -129,6 +129,8 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
                             ValueError::Incompatible { .. }
                                 | ValueError::BooleanIntegerOrdering { .. }
                                 | ValueError::IntervalKey { .. }
+                                | ValueError::ModelTypeMismatch { .. }
+                                | ValueError::TypedModelWithConcrete { .. }
                         )
                 ) {
                     native_error(
@@ -157,7 +159,9 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
             ReductionError::Symmetry(SymmetryError::Value(
                 error @ (ValueError::Incompatible { .. }
                 | ValueError::BooleanIntegerOrdering { .. }
-                | ValueError::IntervalKey { .. }),
+                | ValueError::IntervalKey { .. }
+                | ValueError::ModelTypeMismatch { .. }
+                | ValueError::TypedModelWithConcrete { .. }),
             )) => ProviderError::Evaluation(Diagnostic::Binding(format!(
                 "comparing symmetric images of a state failed: {error}"
             ))),

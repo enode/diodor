@@ -7,6 +7,9 @@ use crate::fast_hash::FastBuildHasher;
 
 use super::{ModelPermutation, SymmetryError, spend};
 
+/// Images held at once. A group this large exceeds the reduction budget anyway.
+const MAX_IMAGES: usize = 1 << 22;
+
 fn at(index: u32) -> usize {
     usize::try_from(index).unwrap_or(usize::MAX)
 }
@@ -52,6 +55,13 @@ pub(super) fn close(
             .and_then(|index| u32::try_from(index).ok())
             .ok_or(SymmetryError::WorkLimit)
     };
+    let check_size = |count: usize| {
+        if names.len().saturating_mul(count) > MAX_IMAGES {
+            return Err(SymmetryError::WorkLimit);
+        }
+        Ok(())
+    };
+    check_size(permutations.len())?;
     let mut group = Vec::with_capacity(permutations.len());
     for permutation in &*permutations {
         let images = names
@@ -75,6 +85,7 @@ pub(super) fn close(
                     *slot = second.images[at(mid)];
                 }
                 if !known.contains(composed.as_slice()) {
+                    check_size(group.len() + 1)?;
                     let images: Box<[u32]> = composed.as_slice().into();
                     known.insert(images.clone());
                     group.push(Dense::new(images));

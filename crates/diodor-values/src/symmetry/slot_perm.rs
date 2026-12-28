@@ -1,5 +1,9 @@
+use std::sync::atomic::Ordering;
+
 use crate::{FastHashMap, Repr, Value};
 
+use super::SymmetryGroup;
+use super::cache::NEXT_SYMMETRY_GROUP_ID;
 use super::group::OrbitInfo;
 use super::signature::mix_u64;
 
@@ -412,4 +416,55 @@ fn build_src_tables(
         }
     }
     Some(tables)
+}
+
+impl SymmetryGroup {
+    /// Derives a new [`SymmetryGroup`] with a fresh cache ID and precomputed
+    /// physical-slot permutation tables for flattened orbit-domain arrays.
+    ///
+    /// Returns `None` if `specs` is not closed under this group or exceeds
+    /// table limits.
+    #[must_use]
+    pub fn with_flat_slots(&self, specs: &[FlatSlotSpec]) -> Option<Self> {
+        let group_id = NEXT_SYMMETRY_GROUP_ID.fetch_add(1, Ordering::Relaxed);
+        if self.permutations.len() <= 1 {
+            let mut orbit_info = self.orbit_info.clone();
+            if let Some(orbit) = &mut orbit_info {
+                orbit.group_id = group_id;
+                orbit.slot_perm = None;
+            }
+            return Some(Self {
+                id: group_id,
+                permutations: self.permutations.clone(),
+                orbit_info,
+                generators: self.generators,
+                compare_order: None,
+                perm_masks: self.perm_masks.clone(),
+            });
+        }
+        let orbit = self.orbit_info.as_ref()?;
+        let slot_perm = match build_flat_slot_perm(specs, orbit)? {
+            BuiltSlotPerm::Identity => None,
+            BuiltSlotPerm::Permuted(perm) => Some(perm),
+        };
+        let mut new_orbit = orbit.clone();
+        new_orbit.group_id = group_id;
+        new_orbit.slot_perm = slot_perm;
+        Some(Self {
+            id: group_id,
+            permutations: self.permutations.clone(),
+            orbit_info: Some(new_orbit),
+            generators: self.generators,
+            compare_order: None,
+            perm_masks: self.perm_masks.clone(),
+        })
+    }
+
+    /// Sets the order in which TLC compares the slots, when it differs from the
+    /// slot order. It decides which comparison between two images comes first.
+    #[must_use]
+    pub fn with_compare_order(mut self, order: Vec<usize>) -> Self {
+        self.compare_order = Some(order);
+        self
+    }
 }

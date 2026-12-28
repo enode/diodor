@@ -74,6 +74,18 @@ if (( print_tlc_sha256 )); then
   exit 0
 fi
 
+# Replaces only an unmodified checkout that this script made from the same source.
+remove_checkout() {
+  local dir="$1" repo="$2"
+  [[ -e "$dir" ]] || return 0
+  if [[ ! -d "$dir/.git" ]] || [[ "$(git -C "$dir" remote get-url origin 2>/dev/null)" != "$repo" ]] \
+    || [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
+    printf 'ERROR: %s is not an unmodified checkout of %s; move it away first\n' "$dir" "$repo" >&2
+    exit 1
+  fi
+  rm -rf "$dir"
+}
+
 mkdir -p "$dest"
 
 examples_dir="$dest/tlaplus-examples"
@@ -81,7 +93,7 @@ if [[ -d "$examples_dir/.git" ]] && [[ "$(git -C "$examples_dir" rev-parse HEAD 
   printf 'tlaplus/Examples already present at %s\n' "$TLAPLUS_EXAMPLES_SHA"
 else
   printf 'Fetching tlaplus/Examples @ %s -> %s\n' "$TLAPLUS_EXAMPLES_SHA" "$examples_dir"
-  rm -rf "$examples_dir"
+  remove_checkout "$examples_dir" "$TLAPLUS_EXAMPLES_REPO"
   git init -q "$examples_dir"
   git -C "$examples_dir" remote add origin "$TLAPLUS_EXAMPLES_REPO"
   git -C "$examples_dir" fetch -q --depth 1 origin "$TLAPLUS_EXAMPLES_SHA"
@@ -96,7 +108,7 @@ for entry in "${SPARSE_SOURCES[@]}"; do
     continue
   fi
   printf 'Fetching %s @ %s -> %s\n' "$name" "$sha" "$source_dir"
-  rm -rf "$source_dir"
+  remove_checkout "$source_dir" "$repo"
   git init -q "$source_dir"
   git -C "$source_dir" remote add origin "$repo"
   read -r -a patterns <<<"$paths"

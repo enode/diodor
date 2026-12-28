@@ -198,14 +198,14 @@ fn native_order_can_use_tlc_tokens_or_utf16() {
 }
 
 #[test]
-fn model_comparison_and_membership_use_different_native_paths() {
+fn typed_model_values_compare_only_with_their_own_type() {
     let plain = Value::model("plain");
     let a = Value::model("a_alpha");
     let b = Value::model("b_beta");
     assert_eq!(a.model_type(), Some(ModelType::Typed('a')));
     assert_eq!(Value::model("a_").model_type(), Some(ModelType::Untyped));
     assert_eq!(Value::model("🐈_x").model_type(), Some(ModelType::Untyped));
-    let tokens = TextOrder::from_interned(["a_alpha", "plain", "b_beta"]);
+    let tokens = TextOrder::from_interned(["a_zeta", "a_alpha", "plain", "b_beta"]);
     let native = Native::interned(&tokens);
     assert_eq!(native.eq(&a, &plain), Ok(false));
     assert_eq!(native.eq(&plain, &int(1)), Ok(false));
@@ -217,16 +217,25 @@ fn model_comparison_and_membership_use_different_native_paths() {
         native.eq(&int(1), &a),
         Err(ValueError::TypedModelWithConcrete { .. })
     ));
-    assert_eq!(native.compare(&b, &a), Ok(Greater));
-    assert_eq!(native.compare(&a, &int(1)), Ok(Less));
-    let models = Value::set([b, plain, a.clone()]);
-    assert_eq!(native.format(&models).unwrap(), "{a_alpha, plain, b_beta}");
+    assert!(matches!(
+        native.compare(&b, &a),
+        Err(ValueError::ModelTypeMismatch { .. })
+    ));
+    assert!(matches!(
+        native.compare(&a, &int(1)),
+        Err(ValueError::TypedModelWithConcrete { .. })
+    ));
+    assert_eq!(native.compare(&plain, &a), Ok(Greater));
+    assert_eq!(native.compare(&plain, &int(1)), Ok(Less));
+    let models = Value::set([plain, a.clone(), Value::model("a_zeta")]);
+    assert_eq!(native.format(&models).unwrap(), "{a_zeta, a_alpha, plain}");
+    native.format(&Value::set([b, a.clone()])).unwrap_err();
     let concrete = Value::set([int(1)]);
     assert!(matches!(
         native.contains(&concrete, &a),
         Err(ValueError::TypedModelWithConcrete { .. })
     ));
-    assert_eq!(native.contains_normalized(&concrete, &a), Ok(false));
+    native.contains_normalized(&concrete, &a).unwrap_err();
     assert_eq!(native.contains(&Value::set([]), &a), Ok(false));
 }
 

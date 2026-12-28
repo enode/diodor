@@ -10,7 +10,6 @@ use super::cache::{
     NEXT_SYMMETRY_GROUP_ID, SymScratch, lookup_perm_hash_cache_in, lookup_sig_fixed_hash_in,
     lookup_slot_perm_hash_id_in, pack_slot_and_perm, store_slot_perm_hash_id_in,
 };
-use super::comparable::may_fail;
 use super::hash::{
     HashCaches, PermRef, eq_permuted, hash_ordered_slot_refs_128, hash_ordered_slot_values_128,
     hash_permuted_value_with_old, mix_raw_hash_hi, mix_slot_hash, mix_slot_hash_hi,
@@ -26,7 +25,7 @@ use super::signature::{
     apply_delta_orbit_sig, apply_delta_orbit_sig_with_old, build_parent_orbit_sig,
     compute_orbit_signatures_cached, fill_parent_orbit_sig, filter_all_by_signatures, mix_u64,
 };
-use super::slot_perm::{FlatSlotPerm, FlatSlotSpec, build_flat_slot_perm};
+use super::slot_perm::FlatSlotPerm;
 use super::{
     ModelPermutation, NESTING_LIMIT, PackedSlotIds, SymmetryError, SymmetryGroup, WORK_LIMIT,
     is_scalar, spend,
@@ -206,6 +205,7 @@ impl SymmetryGroup {
             id: group_id,
             permutations,
             generators,
+            compare_order: None,
             orbit_info,
             perm_masks,
         })
@@ -472,45 +472,6 @@ impl SymmetryGroup {
         })
     }
 
-    /// Derives a new [`SymmetryGroup`] with a fresh cache ID and precomputed
-    /// physical-slot permutation tables for flattened orbit-domain arrays.
-    ///
-    /// Returns `None` if `specs` is not closed under this group or exceeds
-    /// table limits.
-    #[must_use]
-    pub fn with_flat_slots(&self, specs: &[FlatSlotSpec]) -> Option<Self> {
-        let group_id = NEXT_SYMMETRY_GROUP_ID.fetch_add(1, AtomicOrdering::Relaxed);
-        if self.permutations.len() <= 1 {
-            let mut orbit_info = self.orbit_info.clone();
-            if let Some(orbit) = &mut orbit_info {
-                orbit.group_id = group_id;
-                orbit.slot_perm = None;
-            }
-            return Some(Self {
-                id: group_id,
-                permutations: self.permutations.clone(),
-                orbit_info,
-                generators: self.generators,
-                perm_masks: self.perm_masks.clone(),
-            });
-        }
-        let orbit = self.orbit_info.as_ref()?;
-        let slot_perm = match build_flat_slot_perm(specs, orbit)? {
-            super::slot_perm::BuiltSlotPerm::Identity => None,
-            super::slot_perm::BuiltSlotPerm::Permuted(perm) => Some(perm),
-        };
-        let mut new_orbit = orbit.clone();
-        new_orbit.group_id = group_id;
-        new_orbit.slot_perm = slot_perm;
-        Some(Self {
-            id: group_id,
-            permutations: self.permutations.clone(),
-            orbit_info: Some(new_orbit),
-            generators: self.generators,
-            perm_masks: self.perm_masks.clone(),
-        })
-    }
-
     #[inline]
     fn src_slot(&self, perm_idx: usize, dst_slot: usize) -> usize {
         self.orbit_info
@@ -518,7 +479,8 @@ impl SymmetryGroup {
             .map_or(dst_slot, |orbit| orbit.src_slot(perm_idx, dst_slot))
     }
 
-    /// Selects a complete lexicographic minimum in loader slot order.
+    /// Selects one member of the state's orbit, the same for every member.
+    /// [`Native::representative_for_view`] selects the native minimum instead.
     /// `None` means the supplied concrete vector won, including exact ties.
     ///
     /// # Errors
@@ -1952,7 +1914,7 @@ impl SymmetryGroup {
         if let Some(orbit) = &self.orbit_info {
             return self.representative_fast(native, ordered_values, orbit, precomputed_sig);
         }
-        self.representative_sequential(native, ordered_values, WORK_LIMIT)
+        self.representative_sequential(native, ordered_values)
     }
 
     pub(super) fn representative_inner(
@@ -1967,33 +1929,15 @@ impl SymmetryGroup {
         if !observe_sets && let Some(orbit) = &self.orbit_info {
             return self.representative_fast(native, ordered_values, orbit, None);
         }
-        self.representative_sequential(native, ordered_values, WORK_LIMIT)
-    }
-
-    /// Fails where TLC fails to compare the images of a state. The signature
-    /// reductions pick a representative without making those comparisons.
-    fn check_images_comparable(
-        &self,
-        native: Native<'_>,
-        ordered_values: &[&Value],
-        orbit: &OrbitInfo,
-    ) -> Result<(), SymmetryError> {
-        if !may_fail(native, ordered_values, orbit) {
-            return Ok(());
-        }
-        // Nothing is kept from this pass, so it has no work budget.
-        match self.representative_sequential(native, ordered_values, usize::MAX) {
-            Ok(_) | Err(SymmetryError::AmbiguousRepresentative) => Ok(()),
-            Err(error) => Err(error),
-        }
+        self.representative_sequential(native, ordered_values)
     }
 
     fn representative_sequential(
         &self,
         native: Native<'_>,
         ordered_values: &[&Value],
-        mut budget: usize,
     ) -> Result<Option<Vec<Value>>, SymmetryError> {
+        let mut budget = WORK_LIMIT;
         let mut best: Option<Vec<Value>> = None;
         let mut ambiguous = false;
         let mut candidate: Vec<Option<Value>> = Vec::with_capacity(ordered_values.len());
@@ -2057,8 +2001,6 @@ impl SymmetryGroup {
         let use_key_compare = orbit.num_perms >= SIG_PREPRUNE_MIN_ORDER;
         if use_key_compare {
             self.check_images_comparable(native, ordered_values, orbit)?;
-        } else if may_fail(native, ordered_values, orbit) {
-            return self.representative_sequential(native, ordered_values, WORK_LIMIT);
         }
         crate::worker_caches::with(|caches| {
             let mut scratch = caches.sym_scratch.borrow_mut();
@@ -2183,7 +2125,7 @@ impl SymmetryGroup {
             return self.apply_single_winner(winner, ordered_values, native, &mut budget, orbit);
         }
         if orbit.slot_perm.is_some() {
-            return self.representative_sequential(native, ordered_values, WORK_LIMIT);
+            return self.representative_sequential(native, ordered_values);
         }
         if scratch.survivors.len() == 1 {
             return self.apply_single_winner(
@@ -2745,6 +2687,7 @@ fn decompose_orbits(
 #[cfg(test)]
 mod r43_tests {
     use super::*;
+    use crate::FlatSlotSpec;
     use crate::Native;
 
     fn make_s4_group(native: Native<'_>) -> SymmetryGroup {

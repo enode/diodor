@@ -22,13 +22,15 @@ First release on [crates.io](https://crates.io/crates/diodor). Install with `car
 - Leading-guard caches are no longer rebuilt when symmetry pruning alternates between action variants.
 
 ### Fixed
-- `SYMMETRY` over states that mix types, such as a function holding both `0` and `"a"`, stops with an evaluation error (exit `75`) wherever TLC does. It used to pass, or to exit `3` for some small groups. v0.1.0 is affected too.
-- Records, tuples and functions compare as in current TLC v1.8.0: a record compares with a tuple or function as a function, all field names and domain elements are compared before any value, and strings never compare with tuples. This also changes the order in which `CHOOSE` and set enumeration visit records with different fields.
+- `SYMMETRY` over states that mix types, such as a function holding both `0` and `"a"`, stops with an evaluation error (exit `75`) where TLC cannot compare the symmetric images. It used to pass, or to exit `3` for some small groups. v0.1.0 is affected too.
+- Records, tuples and functions compare as in current TLC v1.8.0: a record compares with a tuple or function as a function, all field names and domain elements are compared before any value, strings never compare with tuples, and typed model values compare only with their own type. This also changes the order in which `CHOOSE` and set enumeration visit records with different fields.
+- Two panics under `SYMMETRY`: a function with more than 16 entries that hold compound values, and nested sets sorted on demand.
+- Comparing small sets reports elements of different types, which TLC rejects when it sorts the sets.
 
 ### Added
 - Code of Conduct.
 - Twelve public benchmarks in `scripts/bench.py`, including the bundled synthetic `QuorumVotes`, with TLC distinct-state counts that fail the run on a mismatch. `--reps` reports the fastest of several runs.
-- 37 more cases in the live TLC v1.8.0 differential suite, most of them symmetric specs with values of mixed types.
+- 40 more cases in the live TLC v1.8.0 differential suite, most of them symmetric specs with values of mixed types.
 - `docs/cli-and-compatibility.md` lists `TLAPS` proof modules (`EXTENDS TLAPS`) as unsupported.
 
 ## [0.1.0] - 2026-12-02

@@ -692,6 +692,9 @@ impl Native<'_> {
         if !raw.iter().all(|item| value(item).kind() == kind) {
             return None;
         }
+        if mixes_model_types(raw.iter().map(&value)) {
+            return None;
+        }
         match kind {
             Kind::Int | Kind::Bool => Some(Ok(Indices::from_canonical_slice(raw.len(), canonical))),
             Kind::String | Kind::Model => {
@@ -739,6 +742,16 @@ impl Native<'_> {
             _ => None,
         }
     }
+}
+
+/// Typed model values compare only with their own type.
+fn mixes_model_types<'v>(values: impl Iterator<Item = &'v Value>) -> bool {
+    let mut typed = values
+        .filter_map(Value::model_type)
+        .filter(|model| *model != ModelType::Untyped);
+    typed
+        .next()
+        .is_some_and(|first| typed.any(|model| model != first))
 }
 
 fn small_text_atom_order<'a, T>(

@@ -459,3 +459,42 @@ fn symmetry_over_mixed_types_fails_like_tlc() {
         }
     }
 }
+
+#[test]
+fn symmetry_compares_variables_in_declaration_order() {
+    // TLC compares the images variable by variable and stops at the first
+    // difference, so the untroubled variable shields the mixed one only when it
+    // comes first.
+    for (fun, node, expected) in [("F", "G", 75), ("g", "f", 0)] {
+        let tla = format!(
+            "---- MODULE CompareOrder ----\nEXTENDS Integers, TLC\nCONSTANT P\nVARIABLES {first}, {second}\nSym == Permutations(P)\nInit == {node} \\in P /\\ {fun} = [p \\in P |-> IF p = {node} THEN 0 ELSE \"x\"]\nNext == UNCHANGED <<{fun}, {node}>>\n====",
+            first = fun.min(node),
+            second = fun.max(node),
+        );
+        let cfg = "CONSTANT P = {a, b}\nINIT Init\nNEXT Next\nSYMMETRY Sym\n";
+        for workers in ["1", "4"] {
+            let (code, out) = run_spec("CompareOrder", &tla, cfg, &["-workers", workers]);
+            assert_eq!(code, expected, "{fun}, {node}: {out}");
+        }
+    }
+}
+
+#[test]
+fn symmetry_rejects_model_values_of_different_types() {
+    let tla = "---- MODULE TypedModels ----\nEXTENDS TLC\nCONSTANTS P, A_one, B_two\nVARIABLE f\nSym == Permutations(P)\nInit == f = [p \\in P |-> A_one]\nNext == \\E p \\in P : f' = [f EXCEPT ![p] = B_two]\n====";
+    let cfg =
+        "CONSTANTS\nP = {p, q}\nA_one = A_one\nB_two = B_two\nINIT Init\nNEXT Next\nSYMMETRY Sym\n";
+    for workers in ["1", "4"] {
+        let (code, out) = run_spec("TypedModels", tla, cfg, &["-workers", workers]);
+        assert_eq!(code, 75, "{out}");
+    }
+}
+
+#[test]
+fn comparing_an_unsortable_set_is_an_error() {
+    // TLC sorts both sets before it compares them.
+    let tla = "---- MODULE Unsortable ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x\nInv == {x, \"a\"} # {2, 3}\n====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
+    let (code, out) = run_spec("Unsortable", tla, cfg, &["-workers", "1"]);
+    assert_eq!(code, 75, "{out}");
+}

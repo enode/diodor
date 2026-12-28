@@ -587,7 +587,7 @@ impl<'a, 'p, 'ast, 'src> Model<'a, 'p, 'ast, 'src> {
             // for evaluation at its eventual use site.
             Err(error)
                 if declaration.kind != DeclarationKind::Constant
-                    && startup_evaluation_failed(&error) =>
+                    && crate::startup::evaluation_failed(&error) =>
             {
                 Ok(None)
             }
@@ -1015,26 +1015,6 @@ fn startup_literal(mut body: &Expr<'_>, const_slots: &[Value]) -> bool {
             .is_some_and(|value| value.kind() == diodor_values::Kind::String),
         _ => false,
     }
-}
-
-const fn startup_evaluation_failed(error: &EvalError) -> bool {
-    matches!(
-        error.kind,
-        ErrorKind::AssertionFailed(_)
-            | ErrorKind::Arithmetic(_)
-            | ErrorKind::Type { .. }
-            | ErrorKind::Value(
-                ValueError::OutsideDomain { .. }
-                    | ValueError::MissingField { .. }
-                    | ValueError::NotAFunction { .. }
-                    | ValueError::NotARecord { .. }
-                    | ValueError::WrongIndexKind { .. }
-                    | ValueError::Incompatible { .. }
-                    | ValueError::BooleanIntegerOrdering { .. }
-            )
-            | ErrorKind::EmptyChoice
-            | ErrorKind::NoCaseArm
-    )
 }
 
 fn constructs_string(declaration: &Declaration<'_, '_>) -> bool {

@@ -2163,50 +2163,11 @@ pub(super) fn fast_val_eq_inline(x: &Value, y: &Value, native: Native<'_>) -> Op
     }
     if x.kind() == Kind::Set
         && y.kind() == Kind::Set
-        && let Some(eq) = fast_small_set_eq(x, y, native)
+        && let Some(eq) = super::small_set::fast_small_set_eq(x, y, native)
     {
         return Some(eq);
     }
     fast_scalar_eq(x, y, native)
-}
-
-#[inline]
-fn fast_small_set_eq(x: &Value, y: &Value, native: Native<'_>) -> Option<bool> {
-    let (xr, yr) = (x.explicit_set_raw()?, y.explicit_set_raw()?);
-    if xr.is_empty() {
-        return Some(yr.is_empty());
-    }
-    if yr.is_empty() {
-        return Some(false);
-    }
-    if xr.len() > 8 || yr.len() > 8 {
-        return None;
-    }
-    for a in xr {
-        let mut found = false;
-        for b in yr {
-            if fast_val_eq_leaf(a, b, native)? {
-                found = true;
-                break;
-            }
-        }
-        if !found {
-            return Some(false);
-        }
-    }
-    for b in yr {
-        let mut found = false;
-        for a in xr {
-            if fast_val_eq_leaf(a, b, native)? {
-                found = true;
-                break;
-            }
-        }
-        if !found {
-            return Some(false);
-        }
-    }
-    Some(true)
 }
 
 #[inline]
@@ -2383,7 +2344,7 @@ pub(super) fn fast_explicit_set_contains_cached(
 }
 
 #[inline]
-fn fast_val_eq_leaf(x: &Value, y: &Value, native: Native<'_>) -> Option<bool> {
+pub(super) fn fast_val_eq_leaf(x: &Value, y: &Value, native: Native<'_>) -> Option<bool> {
     if x.ptr_eq(y) {
         return Some(true);
     }

@@ -61,6 +61,19 @@ Next == \\E p \\in P : f' = [f EXCEPT ![p] = {update}]
 """
 
 
+def compare_order_spec(function: str, node: str) -> str:
+    first, second = sorted((function, node))
+    return f"""---- MODULE Spec ----
+EXTENDS Integers, TLC
+CONSTANT P
+VARIABLES {first}, {second}
+Sym == Permutations(P)
+Init == {node} \\in P /\\ {function} = [p \\in P |-> IF p = {node} THEN 0 ELSE "x"]
+Next == UNCHANGED <<{function}, {node}>>
+====
+"""
+
+
 def mixed_symmetry_config(size: int) -> str:
     names = ", ".join(f"p{i}" for i in range(1, size + 1))
     return f"CONSTANTS\nP = {{{names}}}\nNULL = NULL\nINIT Init\nNEXT Next\nSYMMETRY Sym\n"
@@ -224,6 +237,29 @@ Inv == step <= 3
             "symmetry_untyped_model_value_with_integers",
             mixed_symmetry_spec("NULL"),
             mixed_symmetry_config(4),
+        ),
+        SpecCase(
+            "symmetry_mixed_variable_compared_first",
+            compare_order_spec("F", "G"),
+            "CONSTANT P = {a, b}\nINIT Init\nNEXT Next\nSYMMETRY Sym\n",
+        ),
+        SpecCase(
+            "symmetry_mixed_variable_compared_last",
+            compare_order_spec("g", "f"),
+            "CONSTANT P = {a, b}\nINIT Init\nNEXT Next\nSYMMETRY Sym\n",
+        ),
+        SpecCase(
+            "symmetry_differently_typed_model_values",
+            """---- MODULE Spec ----
+EXTENDS TLC
+CONSTANTS P, A_one, B_two
+VARIABLE f
+Sym == Permutations(P)
+Init == f = [p \\in P |-> A_one]
+Next == \\E p \\in P : f' = [f EXCEPT ![p] = B_two]
+====
+""",
+            "CONSTANTS\nP = {p, q}\nA_one = A_one\nB_two = B_two\nINIT Init\nNEXT Next\nSYMMETRY Sym\n",
         ),
         # --- A record compares with a tuple as a function, domains before values ---
         SpecCase(

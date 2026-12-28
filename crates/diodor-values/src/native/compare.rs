@@ -67,25 +67,21 @@ impl Native<'_> {
                 if a.same_text(b) {
                     return Ok(Equal);
                 }
+                if let (ModelType::Typed(x), ModelType::Typed(y)) = (a.model_type, b.model_type)
+                    && x != y
+                {
+                    return Err(ValueError::ModelTypeMismatch {
+                        left: a.model_type,
+                        right: b.model_type,
+                    });
+                }
                 match op {
                     Comparison::Ordering => self.compare_text_data(a, b),
-                    Comparison::Equality => {
-                        let atype = a.model_type;
-                        let btype = b.model_type;
-                        if let (ModelType::Typed(x), ModelType::Typed(y)) = (atype, btype)
-                            && x != y
-                        {
-                            return Err(ValueError::ModelTypeMismatch {
-                                left: atype,
-                                right: btype,
-                            });
-                        }
-                        Ok(a.cmp_lex(b))
-                    }
+                    Comparison::Equality => Ok(a.cmp_lex(b)),
                 }
             }
-            (Repr::Model(name), _) => model_concrete(name.model_type, right, op, Less),
-            (_, Repr::Model(name)) => model_concrete(name.model_type, left, op, Greater),
+            (Repr::Model(name), _) => model_concrete(name.model_type, right, Less),
+            (_, Repr::Model(name)) => model_concrete(name.model_type, left, Greater),
             (Repr::Bool(a), Repr::Bool(b)) => Ok(a.cmp(b)),
             (Repr::Int(a), Repr::Int(b)) => Ok(a.cmp(b)),
             (Repr::String(a), Repr::String(b)) => {
@@ -388,17 +384,7 @@ impl Native<'_> {
                 Ok(c) => c,
                 Err(e) => return Some(Err(e)),
             };
-            for &slot in &order[..left.values.len()] {
-                let s = usize::from(slot);
-                let value_cmp = match self.relate(&left.values[s], &right.values[s], op) {
-                    Ok(c) => c,
-                    Err(e) => return Some(Err(e)),
-                };
-                if !value_cmp.is_eq() {
-                    return Some(Ok(value_cmp));
-                }
-            }
-            return Some(Ok(Equal));
+            return Some(self.relate_values(left, right, (&order, &order), op));
         }
         let (l_order, l_ranks) = match self.cached_record_order(left)? {
             Ok(c) => c,
@@ -430,18 +416,26 @@ impl Native<'_> {
                 return Some(Ok(key_cmp));
             }
         }
-        for i in 0..left.values.len() {
-            let l_idx = usize::from(l_order[i]);
-            let r_idx = usize::from(r_order[i]);
-            let value_cmp = match self.relate(&left.values[l_idx], &right.values[r_idx], op) {
-                Ok(c) => c,
-                Err(e) => return Some(Err(e)),
-            };
-            if !value_cmp.is_eq() {
-                return Some(Ok(value_cmp));
+        Some(self.relate_values(left, right, (&l_order, &r_order), op))
+    }
+
+    /// Compares the values of two records with the same fields, field by field.
+    fn relate_values(
+        self,
+        left: &MapData,
+        right: &MapData,
+        (left_order, right_order): (&[u8], &[u8]),
+        op: Comparison,
+    ) -> Result<Ordering, ValueError> {
+        let fields = left_order.iter().zip(right_order).take(left.values.len());
+        for (&i, &j) in fields {
+            let (i, j) = (usize::from(i), usize::from(j));
+            let cmp = self.relate(&left.values[i], &right.values[j], op)?;
+            if !cmp.is_eq() {
+                return Ok(cmp);
             }
         }
-        Some(Ok(Equal))
+        Ok(Equal)
     }
 
     fn relate_records(
@@ -682,15 +676,14 @@ const fn incompatible(left: &Value, right: &Value, operation: Comparison) -> Val
 const fn model_concrete(
     model: ModelType,
     concrete: &Value,
-    op: Comparison,
     order: Ordering,
 ) -> Result<Ordering, ValueError> {
-    match (op, model) {
-        (Comparison::Equality, ModelType::Typed(_)) => Err(ValueError::TypedModelWithConcrete {
+    match model {
+        ModelType::Typed(_) => Err(ValueError::TypedModelWithConcrete {
             model,
             concrete: concrete.kind(),
         }),
-        _ => Ok(order),
+        ModelType::Untyped => Ok(order),
     }
 }
 

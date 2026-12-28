@@ -14,11 +14,13 @@
 //! Both steps may report a state whose reduction would succeed. Neither misses
 //! one that would fail, so a reported state is settled by the native loop.
 
+use std::cmp::Ordering;
+
 use crate::worker_caches::with;
 use crate::{Map, MapData, ModelType, Native, Repr, SetData, Value};
 
 use super::group::OrbitInfo;
-use super::{NESTING_LIMIT, storage_id};
+use super::{NESTING_LIMIT, SymmetryError, SymmetryGroup, storage_id};
 
 const SEEN_SLOTS: usize = 1024;
 /// Set element pairs compared before giving up on a precise answer.
@@ -48,6 +50,7 @@ enum ChildKey {
 #[derive(Default)]
 struct Scheme {
     types: u16,
+    model_type: Option<ModelType>,
     children: Vec<(ChildKey, usize)>,
 }
 
@@ -59,6 +62,7 @@ type Identity = (usize, u64);
 #[derive(Default)]
 pub(crate) struct TypeSchemes {
     group_id: u64,
+    text_order_id: u64,
     mixed: bool,
     schemes: Vec<Scheme>,
     /// Root scheme and last compound value of each slot.
@@ -82,6 +86,24 @@ fn has_integer_keys(entries: &MapData) -> bool {
     keys.all(|key| matches!(key.0, Repr::Int(_)))
 }
 
+/// The type of a value, or `None` for an untyped model value, which compares
+/// with a value of any type.
+fn type_bit(value: &Value) -> Option<u16> {
+    let bit = match &value.0 {
+        Repr::Bool(_) => BOOL,
+        Repr::Int(_) => INT,
+        Repr::String(_) => STRING,
+        Repr::Model(name) if name.model_type == ModelType::Untyped => return None,
+        Repr::Model(_) => TYPED_MODEL,
+        Repr::Set(_) | Repr::Interval(_) => SET,
+        Repr::Tuple(_) | Repr::IntervalFunction(_) => SEQUENCE,
+        Repr::Function(entries) if has_integer_keys(entries) => SEQUENCE,
+        Repr::Record(_) => RECORD,
+        Repr::Function(_) => FUNCTION,
+    };
+    Some(bit)
+}
+
 fn position(index: usize) -> ChildKey {
     ChildKey::Position(index.min(SEQUENCE_SCHEMES))
 }
@@ -91,9 +113,10 @@ impl TypeSchemes {
         *self = Self::default();
     }
 
-    fn start(&mut self, orbit: &OrbitInfo, slots: usize) {
+    fn start(&mut self, native: Native<'_>, orbit: &OrbitInfo, slots: usize) {
         self.clear();
         self.group_id = orbit.group_id;
+        self.text_order_id = native.text_order_id();
         self.seen = vec![((0, 0), usize::MAX); SEEN_SLOTS];
         let mut groups: Vec<(u16, usize)> = Vec::new();
         for slot in 0..slots {
@@ -109,9 +132,12 @@ impl TypeSchemes {
     }
 
     /// Adds a state and returns whether some position now has two types.
-    fn observe(&mut self, ordered: &[&Value], orbit: &OrbitInfo) -> bool {
-        if self.group_id != orbit.group_id || self.slots.len() != ordered.len() {
-            self.start(orbit, ordered.len());
+    fn observe(&mut self, native: Native<'_>, ordered: &[&Value], orbit: &OrbitInfo) -> bool {
+        if self.group_id != orbit.group_id
+            || self.text_order_id != native.text_order_id()
+            || self.slots.len() != ordered.len()
+        {
+            self.start(native, orbit, ordered.len());
         }
         if self.mixed {
             return true;
@@ -145,22 +171,17 @@ impl TypeSchemes {
     }
 
     fn add(&mut self, scheme: usize, value: &Value, id: Option<Identity>, depth: usize) {
-        let type_bit = match &value.0 {
-            Repr::Bool(_) => BOOL,
-            Repr::Int(_) => INT,
-            Repr::String(_) => STRING,
-            // An untyped model value compares with a value of any type.
-            Repr::Model(name) if name.model_type == ModelType::Untyped => return,
-            Repr::Model(_) => TYPED_MODEL,
-            Repr::Set(_) | Repr::Interval(_) => SET,
-            Repr::Tuple(_) | Repr::IntervalFunction(_) => SEQUENCE,
-            Repr::Function(entries) if has_integer_keys(entries) => SEQUENCE,
-            Repr::Record(_) => RECORD,
-            Repr::Function(_) => FUNCTION,
+        let Some(type_bit) = type_bit(value) else {
+            return;
         };
-        let types = &mut self.schemes[scheme].types;
-        *types |= type_bit;
-        if *types != type_bit || depth == 0 {
+        let known = &mut self.schemes[scheme];
+        known.types |= type_bit;
+        if let Some(model_type) = value.model_type()
+            && *known.model_type.get_or_insert(model_type) != model_type
+        {
+            self.mixed = true;
+        }
+        if known.types != type_bit || depth == 0 {
             self.mixed = true;
         }
         if self.mixed {
@@ -255,10 +276,10 @@ impl TypeSchemes {
 }
 
 /// Whether TLC's comparisons between the images of `ordered` could fail.
-pub(super) fn may_fail(native: Native<'_>, ordered: &[&Value], orbit: &OrbitInfo) -> bool {
+fn may_fail(native: Native<'_>, ordered: &[&Value], orbit: &OrbitInfo) -> bool {
     if !with(|caches| {
         let mut schemes = caches.type_schemes.borrow_mut();
-        schemes.observe(ordered, orbit)
+        schemes.observe(native, ordered, orbit)
     }) {
         return false;
     }
@@ -273,6 +294,55 @@ pub(super) fn may_fail(native: Native<'_>, ordered: &[&Value], orbit: &OrbitInfo
         }
         storage_id(value).is_some() && images.self_fails(value)
     })
+}
+
+impl SymmetryGroup {
+    /// Fails where TLC fails to compare the images of a state. The signature
+    /// reductions pick a representative without making those comparisons.
+    pub(super) fn check_images_comparable(
+        &self,
+        native: Native<'_>,
+        ordered_values: &[&Value],
+        orbit: &OrbitInfo,
+    ) -> Result<(), SymmetryError> {
+        if may_fail(native, ordered_values, orbit) {
+            self.compare_images(native, ordered_values)?;
+        }
+        Ok(())
+    }
+
+    /// TLC's loop over the images of a state, for the error it may end in. It
+    /// keeps nothing, so it has no work budget.
+    fn compare_images(&self, native: Native<'_>, ordered: &[&Value]) -> Result<(), SymmetryError> {
+        let mut budget = usize::MAX;
+        let mut minimum: Vec<Value> = ordered.iter().map(|&value| value.clone()).collect();
+        'permutation: for (perm_idx, permutation) in self.permutations.iter().enumerate().skip(1) {
+            let mut images = minimum.clone();
+            let mut result = Ordering::Equal;
+            for step in 0..ordered.len() {
+                let slot = self
+                    .compare_order
+                    .as_ref()
+                    .map_or(step, |order| order[step]);
+                let orbit = self.orbit_info.as_ref();
+                let value = ordered[orbit.map_or(slot, |orbit| orbit.src_slot(perm_idx, slot))];
+                let image = permutation
+                    .apply_inner(value, native, &mut budget, NESTING_LIMIT)?
+                    .unwrap_or_else(|| value.clone());
+                if result.is_eq() {
+                    result = native.compare(&image, &minimum[slot])?;
+                    if result.is_gt() {
+                        continue 'permutation;
+                    }
+                }
+                images[slot] = image;
+            }
+            if result.is_lt() {
+                minimum = images;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What a comparison between an image of one value and an image of another does.
@@ -318,6 +388,11 @@ impl Images<'_> {
         }
         match (&left.0, &right.0) {
             (Repr::Model(a), Repr::Model(b)) => {
+                if let (ModelType::Typed(x), ModelType::Typed(y)) = (a.model_type, b.model_type)
+                    && x != y
+                {
+                    return Relation::Fails;
+                }
                 match (self.orbit.lookup_model(a), self.orbit.lookup_model(b)) {
                     (Some(_), Some(_)) => Relation::MayEqual,
                     (None, None) if a.same_text(b) => Relation::MayEqual,

@@ -289,7 +289,9 @@ pub(super) fn compute_guard_masks(
     if compiled.guard_index.is_empty() {
         return Default::default();
     }
-    let use_cache = compiled.all_guards_direct
+    let packed_row = context.packed_row();
+    // Unpacked direct guards are evaluated without the cache.
+    let use_cache = (compiled.all_guards_direct && packed_row.is_none())
         || caches
             .guard_dispatch_cache
             .borrow_mut()
@@ -297,7 +299,7 @@ pub(super) fn compute_guard_masks(
             .admits(compiled.compile_id);
     let mut combined = if !use_cache {
         eval_direct_guard_slots(compiled, slots, native)
-    } else if let Some((packer_id, row)) = context.packed_row() {
+    } else if let Some((packer_id, row)) = packed_row {
         compute_guard_masks_packed(caches, compiled, (packer_id, row), slots, native)
     } else {
         compute_guard_masks_unpacked(caches, compiled, slots, native)

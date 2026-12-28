@@ -456,10 +456,10 @@ fn inspect_plan_mappings_with_symmetry(tla: &str, cfg: &str) -> Vec<(String, Str
     let provider = ConfiguredProvider::from_order(&model, &order);
     let native = provider.native;
     assert!(is_flatten_eligible(&provider, false, false));
-    let base_sym = match super::probe_symmetry_group(&provider) {
-        super::SymmetryProbe::None => None,
-        super::SymmetryProbe::Group(group) => Some(*group),
-        super::SymmetryProbe::Fallback => panic!("probe sym fallback"),
+    let base_sym = match super::sym_prune::probe_symmetry_group(&provider) {
+        super::sym_prune::SymmetryProbe::None => None,
+        super::sym_prune::SymmetryProbe::Group(group) => Some(*group),
+        super::sym_prune::SymmetryProbe::Fallback => panic!("probe sym fallback"),
     };
     let init_states = probe_init_states(
         provider.initial.as_ref(),
@@ -477,7 +477,7 @@ fn inspect_plan_mappings_with_symmetry(tla: &str, cfg: &str) -> Vec<(String, Str
             return Vec::new();
         };
         if let Some(group) = &base_sym
-            && plan.build_flat_symmetry(group).is_none()
+            && plan.build_flat_symmetry(group, &provider).is_none()
         {
             return Vec::new();
         }

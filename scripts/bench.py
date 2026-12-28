@@ -669,7 +669,7 @@ def main(argv: list[str]) -> int:
                 )
                 for _ in range(args.reps)
             ]
-            return check_expected(spec, fastest(runs))
+            return fastest([check_expected(spec, run) for run in runs])
 
         exact_res = diodor_run(fingerprint=False)
         if exact_res.error:

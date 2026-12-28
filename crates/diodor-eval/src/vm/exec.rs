@@ -20,6 +20,7 @@ mod powerset;
 mod powerset_mask;
 mod scalar;
 mod set_iter;
+mod small_set;
 
 /// Zero-copy state slot accessor supporting `ValueFrame` slices, lazy
 /// `PackedRows::U8` stack views, and O(1) indexed borrowed delta overlays.
