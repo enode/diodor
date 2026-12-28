@@ -19,6 +19,8 @@ pub(crate) const fn evaluation_failed(error: &EvalError) -> bool {
                     | ValueError::Incompatible { .. }
                     | ValueError::BooleanIntegerOrdering { .. }
                     | ValueError::IntervalKey { .. }
+                    | ValueError::ModelTypeMismatch { .. }
+                    | ValueError::TypedModelWithConcrete { .. }
             )
             | ErrorKind::EmptyChoice
             | ErrorKind::NoCaseArm

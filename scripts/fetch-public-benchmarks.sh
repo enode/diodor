@@ -74,13 +74,16 @@ if (( print_tlc_sha256 )); then
   exit 0
 fi
 
+# Marks a checkout as made by this script, so a later run may replace it.
+mark_checkout() { : >"$1/.git/diodor-benchmarks"; }
+
 # Replaces only an unmodified checkout that this script made from the same source.
 remove_checkout() {
   local dir="$1" repo="$2"
   [[ -e "$dir" ]] || return 0
-  if [[ ! -d "$dir/.git" ]] || [[ "$(git -C "$dir" remote get-url origin 2>/dev/null)" != "$repo" ]] \
+  if [[ ! -f "$dir/.git/diodor-benchmarks" ]] || [[ "$(git -C "$dir" remote get-url origin 2>/dev/null)" != "$repo" ]] \
     || [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
-    printf 'ERROR: %s is not an unmodified checkout of %s; move it away first\n' "$dir" "$repo" >&2
+    printf 'ERROR: %s is not an unmodified checkout of %s made by this script; move it away first\n' "$dir" "$repo" >&2
     exit 1
   fi
   rm -rf "$dir"
@@ -95,6 +98,7 @@ else
   printf 'Fetching tlaplus/Examples @ %s -> %s\n' "$TLAPLUS_EXAMPLES_SHA" "$examples_dir"
   remove_checkout "$examples_dir" "$TLAPLUS_EXAMPLES_REPO"
   git init -q "$examples_dir"
+  mark_checkout "$examples_dir"
   git -C "$examples_dir" remote add origin "$TLAPLUS_EXAMPLES_REPO"
   git -C "$examples_dir" fetch -q --depth 1 origin "$TLAPLUS_EXAMPLES_SHA"
   git -C "$examples_dir" checkout -q FETCH_HEAD
@@ -110,6 +114,7 @@ for entry in "${SPARSE_SOURCES[@]}"; do
   printf 'Fetching %s @ %s -> %s\n' "$name" "$sha" "$source_dir"
   remove_checkout "$source_dir" "$repo"
   git init -q "$source_dir"
+  mark_checkout "$source_dir"
   git -C "$source_dir" remote add origin "$repo"
   read -r -a patterns <<<"$paths"
   git -C "$source_dir" sparse-checkout set --no-cone "${patterns[@]}" "/LICENSE*"

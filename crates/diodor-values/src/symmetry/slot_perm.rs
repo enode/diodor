@@ -461,10 +461,19 @@ impl SymmetryGroup {
     }
 
     /// Sets the order in which TLC compares the slots, when it differs from the
-    /// slot order. It decides which comparison between two images comes first.
+    /// slot order. It decides which comparison between two images comes first,
+    /// and so whether one fails. Representatives do not depend on it.
+    ///
+    /// Returns `None` unless `order` lists each slot up to its length once.
     #[must_use]
-    pub fn with_compare_order(mut self, order: Vec<usize>) -> Self {
+    pub fn with_compare_order(mut self, order: Vec<usize>) -> Option<Self> {
+        let mut listed = vec![false; order.len()];
+        for &slot in &order {
+            if std::mem::replace(listed.get_mut(slot)?, true) {
+                return None;
+            }
+        }
         self.compare_order = Some(order);
-        self
+        Some(self)
     }
 }

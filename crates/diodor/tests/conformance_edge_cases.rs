@@ -493,8 +493,20 @@ fn symmetry_rejects_model_values_of_different_types() {
 #[test]
 fn comparing_an_unsortable_set_is_an_error() {
     // TLC sorts both sets before it compares them.
-    let tla = "---- MODULE Unsortable ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x\nInv == {x, \"a\"} # {2, 3}\n====";
-    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
-    let (code, out) = run_spec("Unsortable", tla, cfg, &["-workers", "1"]);
-    assert_eq!(code, 75, "{out}");
+    for other in ["{2, 3}", "{}"] {
+        let tla = format!(
+            "---- MODULE Unsortable ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x\nInv == {{x, \"a\"}} # {other}\n===="
+        );
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
+        let (code, out) = run_spec("Unsortable", &tla, cfg, &["-workers", "1"]);
+        assert_eq!(code, 75, "{other}: {out}");
+    }
+}
+
+#[test]
+fn unused_definition_comparing_typed_model_values_is_ignored() {
+    let tla = "---- MODULE StartupTyped ----\nEXTENDS TLC\nCONSTANTS A, B\nVARIABLE x\nUnused == IF {A, B} = {A} THEN PrintT(0) ELSE TRUE\nInit == x = 0\nNext == UNCHANGED x\n====";
+    let cfg = "CONSTANTS A = A_one B = B_two\nINIT Init\nNEXT Next\n";
+    let (code, out) = run_spec("StartupTyped", tla, cfg, &["-workers", "1"]);
+    assert_eq!(code, 0, "{out}");
 }

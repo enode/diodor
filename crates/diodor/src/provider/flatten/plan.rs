@@ -634,11 +634,9 @@ impl FlattenPlan {
             }
         }
         let order = self.compare_order(&provider.loader_slots().ok()?, provider.native)?;
-        Some(
-            base_group
-                .with_flat_slots(&specs)?
-                .with_compare_order(order),
-        )
+        base_group
+            .with_flat_slots(&specs)?
+            .with_compare_order(order)
     }
 
     /// Physical slots in the order TLC compares the original variables: by

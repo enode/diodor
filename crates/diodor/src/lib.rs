@@ -174,6 +174,7 @@ pub enum ViolationKind {
 
 /// A concrete counterexample trace witnessing a violation.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Counterexample {
     /// What property or check was violated.
     pub kind: ViolationKind,
@@ -185,6 +186,7 @@ pub struct Counterexample {
 
 /// One state along a counterexample trace.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TraceStep {
     /// Name of the action that led to this state (`None` for the initial state or stuttering).
     pub action: Option<String>,

@@ -306,9 +306,12 @@ def parse_distinct(output: str) -> int | None:
 
 
 def fastest(runs: list[RunResult]) -> RunResult:
-    """Return the first failure, or the fastest of the successful runs."""
+    """Return the first failure, or the fastest of runs that agree on the result."""
     for run in runs:
         if run.error:
+            return run
+        if run.exit_code == 0 and run.distinct != runs[0].distinct:
+            run.error = f"count {run.distinct}, earlier run {runs[0].distinct}"
             return run
     return min(runs, key=lambda run: run.elapsed_s or 0.0)
 

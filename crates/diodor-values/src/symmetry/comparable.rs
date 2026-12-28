@@ -323,7 +323,9 @@ impl SymmetryGroup {
                 let slot = self
                     .compare_order
                     .as_ref()
-                    .map_or(step, |order| order[step]);
+                    .and_then(|order| order.get(step))
+                    .copied()
+                    .unwrap_or(step);
                 let orbit = self.orbit_info.as_ref();
                 let value = ordered[orbit.map_or(slot, |orbit| orbit.src_slot(perm_idx, slot))];
                 let image = permutation
