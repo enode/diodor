@@ -624,7 +624,7 @@ Projection == /\ Alpha \in z.bag
     let modules = [parse_module(source).unwrap()];
     let program = Program::check("Shared", &modules).unwrap();
     let executable = program.lower().unwrap();
-    let config = diodor_config::parse("INIT Init NEXT Next CONSTANTS A = a B = b Alpha = A_alpha Beta = B_beta SYMMETRY Sym VIEW Projection").unwrap();
+    let config = diodor_config::parse("INIT Init NEXT Next CONSTANTS A = a B = b Alpha = A_alpha Beta = A_beta SYMMETRY Sym VIEW Projection").unwrap();
     let model = executable.bind(&config).unwrap();
     let native = Native::utf16();
     let mut evaluator = Evaluator::new(native);
@@ -649,7 +649,7 @@ Projection == Left \in a
     let modules = [parse_module(source).unwrap()];
     let program = Program::check("Compared", &modules).unwrap();
     let executable = program.lower().unwrap();
-    let config = diodor_config::parse("INIT Init NEXT Next CONSTANTS Left = A_left Right = A_right Beta = B_beta SYMMETRY Sym VIEW Projection").unwrap();
+    let config = diodor_config::parse("INIT Init NEXT Next CONSTANTS Left = A_left Right = A_right Beta = A_beta SYMMETRY Sym VIEW Projection").unwrap();
     let model = executable.bind(&config).unwrap();
     let native = Native::utf16();
     let mut evaluator = Evaluator::new(native);
@@ -657,4 +657,27 @@ Projection == Left \in a
     let [state]: [ValueFrame; 1] = initials(&model, native).try_into().unwrap();
     let reduced = reduction.reduce(&state, &mut evaluator).unwrap();
     assert_eq!(reduced.view().unwrap().as_bool(), Some(true));
+}
+
+#[test]
+fn comparing_images_rejects_model_values_of_different_types() {
+    let source = r"---- MODULE Mixed ----
+EXTENDS TLC
+VARIABLE a
+CONSTANTS Left, Right, Beta
+Init == a = {Beta, Right}
+Next == UNCHANGED a
+Sym == Permutations({Left, Right})
+Projection == Left \in a
+====";
+    let modules = [parse_module(source).unwrap()];
+    let program = Program::check("Mixed", &modules).unwrap();
+    let executable = program.lower().unwrap();
+    let config = diodor_config::parse("INIT Init NEXT Next CONSTANTS Left = A_left Right = A_right Beta = B_beta SYMMETRY Sym VIEW Projection").unwrap();
+    let model = executable.bind(&config).unwrap();
+    let native = Native::utf16();
+    let mut evaluator = Evaluator::new(native);
+    let reduction = model.state_reduction(&mut evaluator, &["a"]).unwrap();
+    let [state]: [ValueFrame; 1] = initials(&model, native).try_into().unwrap();
+    reduction.reduce(&state, &mut evaluator).unwrap_err();
 }

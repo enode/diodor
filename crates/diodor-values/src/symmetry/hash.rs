@@ -993,7 +993,7 @@ fn cmp_permuted_records(
     Ordering::Equal
 }
 
-fn eq_permuted_sets(a: &SetData, perm_l: PermRef<'_>, b: &SetData, orbit: &OrbitInfo) -> bool {
+fn eq_permuted_sets(a: &SetData, perm_l: PermRef<'_>, b: &Arc<SetData>, orbit: &OrbitInfo) -> bool {
     if a.key_range.is_some() || b.key_range.is_some() {
         return a.key_range == b.key_range;
     }
@@ -1011,7 +1011,7 @@ fn eq_permuted_sets(a: &SetData, perm_l: PermRef<'_>, b: &SetData, orbit: &Orbit
     ) {
         return bits_a == bits_b;
     }
-    let canon_b = b.elements.canonical_order_cow();
+    let canon_b = crate::canonical_slice_for(b);
     let raw_b = &b.elements.raw;
     let contains_permuted = |elem: &Value| -> bool {
         if n <= 4 {

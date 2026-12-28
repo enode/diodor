@@ -324,7 +324,7 @@ pub(super) fn resolve_symmetry_fp128_overlay(
     let mut ordered = [first; 64];
     fill_ordered_overlay(env_slots, parent_slots, updates, &mut ordered)?;
     let ordered_slice = &ordered[..env_slots.len()];
-    let canon_fp = if group.order() >= 5 {
+    let canon_fp = if group.order() > 1 {
         resolve_symmetry_fp128_large(
             native,
             (group, env_slots),

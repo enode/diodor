@@ -480,3 +480,24 @@ fn tie_aware_direct_product_s4_and_s4_x_s3_orbit_invariance() {
         assert_orbit_and_fp128_invariance(&s4_x_s3, native, state);
     }
 }
+
+#[test]
+fn functions_with_many_compound_entries_reduce() {
+    let native = Native::utf16();
+    let group =
+        SymmetryGroup::from_value(&Value::set([cycle(&["m0", "m1"], &["m1", "m0"])]), native)
+            .unwrap();
+    let names: Vec<String> = (0..17).map(|i| format!("m{i}")).collect();
+    let entries = names.iter().map(|name| {
+        let key = Value::model(name.as_str());
+        let value = Value::tuple([key.clone()]).unwrap();
+        (key, value)
+    });
+    let function = Value::function(entries).unwrap();
+    assert!(
+        group
+            .representative(native, &[&function])
+            .unwrap()
+            .is_none()
+    );
+}

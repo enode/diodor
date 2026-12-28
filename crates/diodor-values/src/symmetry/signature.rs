@@ -1285,8 +1285,7 @@ fn sig_walk_function(
     let map_inv = mix_u64(0x2003_u64, sum);
     let map_ctx = mix_u64(ctx_hash, map_inv);
     if need_second_pass {
-        let slice =
-            (entries.values.len() <= INLINE_ENTRY_CAP).then_some(&saved[..entries.values.len()]);
+        let slice = saved.get(..entries.values.len());
         sig_walk_function_entries(entries, slice, ctx, map_ctx, depth, sig)?;
     } else {
         apply_direct_function_sigs(

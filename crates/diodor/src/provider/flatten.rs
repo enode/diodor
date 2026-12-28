@@ -79,10 +79,10 @@ pub(super) fn try_check_flattened<'m, 'c, 'p, 'ast, 'src>(
     if !is_flatten_eligible(provider, retain_edges, retain_states) {
         return None;
     }
-    let base_sym = match probe_symmetry_group(provider) {
-        SymmetryProbe::None => None,
-        SymmetryProbe::Group(group) => Some(*group),
-        SymmetryProbe::Fallback => return None,
+    let base_sym = match sym_prune::probe_symmetry_group(provider) {
+        sym_prune::SymmetryProbe::None => None,
+        sym_prune::SymmetryProbe::Group(group) => Some(*group),
+        sym_prune::SymmetryProbe::Fallback => return None,
     };
     let init_states = probe_init_states(
         provider.initial.as_ref(),
@@ -98,7 +98,7 @@ pub(super) fn try_check_flattened<'m, 'c, 'p, 'ast, 'src>(
     while !candidates.is_empty() {
         let plan = build_plan(provider.model, &candidates)?;
         let flat_symmetry = match &base_sym {
-            Some(group) => Some(plan.build_flat_symmetry(group)?),
+            Some(group) => Some(plan.build_flat_symmetry(group, provider)?),
             None => None,
         };
         let flat_action_props = build_flat_action_props(provider, &plan)?;
@@ -166,37 +166,6 @@ fn is_flatten_eligible(
         && provider.online_edgeless.get().is_none()
         && !matches!(model.behavior.selected, BehaviorSelection::None)
         && model.variables().count() > 0
-}
-
-enum SymmetryProbe {
-    None,
-    Group(Box<SymmetryGroup>),
-    Fallback,
-}
-
-/// Silently evaluate `SYMMETRY` if configured.
-fn probe_symmetry_group(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> SymmetryProbe {
-    if provider.model.symmetry.is_none() {
-        return SymmetryProbe::None;
-    }
-    let Ok(slots) = provider.loader_slots() else {
-        return SymmetryProbe::Fallback;
-    };
-    let mut evaluator = Evaluator::new(provider.native);
-    let Ok(reduction) = provider.model.state_reduction(&mut evaluator, &slots) else {
-        return SymmetryProbe::Fallback;
-    };
-    if !evaluator.take_effects().is_empty() {
-        return SymmetryProbe::Fallback;
-    }
-    let Some(group) = reduction.symmetry() else {
-        return SymmetryProbe::Fallback;
-    };
-    let dummy_specs = vec![diodor_values::FlatSlotSpec::Fixed; 1];
-    match group.with_flat_slots(&dummy_specs) {
-        Some(cloned) => SymmetryProbe::Group(Box::new(cloned)),
-        None => SymmetryProbe::Fallback,
-    }
 }
 
 const fn fast_inv_supports_direct_remap(check: &FastInvCheck) -> bool {
@@ -1186,6 +1155,7 @@ where
         }
         let raw_fp = hash_compact_slots_128(slots);
         let res = group.representative_fp128_and_winner(
+            self.base.native,
             (&self.flat_env_slots, &ordered[..n]),
             (raw_fp, None),
             None,
@@ -1615,6 +1585,10 @@ where
         from: diodor_search::StateId,
         edge: &Transition<State, Action>,
     ) -> io::Result<()> {
+        // Rebuilding the unflattened state is wasted on an uninterested observer.
+        if !self.inner.observes_raw_successors() {
+            return Ok(());
+        }
         let logical_edge = Transition {
             target: self.plan.unflatten_state(&edge.target, self.orig_env),
             action: edge.action.clone(),

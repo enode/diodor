@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 
 use diodor_eval::relation::CompiledNext;
-use diodor_eval::{Environment, Parameter};
+use diodor_eval::{Environment, Evaluator, Parameter};
 use diodor_model::{Model, Predicate, PropertyCheck};
 use diodor_syntax::{
     Binder, Bound, ExceptSelector, Expr, ExprKind, LocalDefinitionKind, OperatorKind, OperatorName,
@@ -22,9 +22,42 @@ use diodor_syntax::{
 };
 use diodor_values::{SymmetryGroup, Value};
 
-use super::super::Action;
+use super::super::{Action, ConfiguredProvider};
 
 const MAX_SYM_WALK_DEPTH: usize = 24;
+
+pub(super) enum SymmetryProbe {
+    None,
+    Group(Box<SymmetryGroup>),
+    Fallback,
+}
+
+/// Silently evaluate `SYMMETRY` if configured.
+pub(super) fn probe_symmetry_group(
+    provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
+) -> SymmetryProbe {
+    if provider.model.symmetry.is_none() {
+        return SymmetryProbe::None;
+    }
+    let Ok(slots) = provider.loader_slots() else {
+        return SymmetryProbe::Fallback;
+    };
+    let mut evaluator = Evaluator::new(provider.native);
+    let Ok(reduction) = provider.model.state_reduction(&mut evaluator, &slots) else {
+        return SymmetryProbe::Fallback;
+    };
+    if !evaluator.take_effects().is_empty() {
+        return SymmetryProbe::Fallback;
+    }
+    let Some(group) = reduction.symmetry() else {
+        return SymmetryProbe::Fallback;
+    };
+    let dummy_specs = vec![diodor_values::FlatSlotSpec::Fixed; 1];
+    match group.with_flat_slots(&dummy_specs) {
+        Some(cloned) => SymmetryProbe::Group(Box::new(cloned)),
+        None => SymmetryProbe::Fallback,
+    }
+}
 
 /// Top-level rewritten disjunct group produced by `rewrite_next` when symmetry
 /// is active.

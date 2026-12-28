@@ -428,3 +428,85 @@ Inv ==
         "expected 3 distinct states, got: {out}"
     );
 }
+
+#[test]
+fn symmetry_over_mixed_types_fails_like_tlc() {
+    // TLC compares the symmetric images of each state, and stops with an
+    // evaluation error (75) when that compares values of different types. An
+    // untyped model value compares with everything.
+    for (update, expected) in [
+        ("IF f[p] = 0 THEN 1 ELSE \"a\"", 75),
+        ("<<p>>", 75),
+        ("IF f[p] = 0 THEN [k |-> p] ELSE <<p>>", 75),
+        ("NULL", 0),
+        ("IF f[p] = 0 THEN 1 ELSE NULL", 0),
+    ] {
+        let tla = format!(
+            "---- MODULE MixedSymmetry ----\nEXTENDS Integers, TLC\nCONSTANTS P, NULL\nVARIABLE f\nSym == Permutations(P)\nInit == f = [p \\in P |-> 0]\nNext == \\E p \\in P : f' = [f EXCEPT ![p] = {update}]\n===="
+        );
+        for names in ["p1, p2", "p1, p2, p3", "p1, p2, p3, p4"] {
+            let cfg = format!(
+                "CONSTANTS\nP = {{{names}}}\nNULL = NULL\nINIT Init\nNEXT Next\nSYMMETRY Sym\n"
+            );
+            for args in [
+                &["-workers", "1"][..],
+                &["-workers", "4"],
+                &["-workers", "1", "--fingerprint"],
+            ] {
+                let (code, out) = run_spec("MixedSymmetry", &tla, &cfg, args);
+                assert_eq!(code, expected, "{update} over {names} with {args:?}: {out}");
+            }
+        }
+    }
+}
+
+#[test]
+fn symmetry_compares_variables_in_declaration_order() {
+    // TLC compares the images variable by variable and stops at the first
+    // difference, so the untroubled variable shields the mixed one only when it
+    // comes first.
+    for (fun, node, expected) in [("F", "G", 75), ("g", "f", 0)] {
+        let tla = format!(
+            "---- MODULE CompareOrder ----\nEXTENDS Integers, TLC\nCONSTANT P\nVARIABLES {first}, {second}\nSym == Permutations(P)\nInit == {node} \\in P /\\ {fun} = [p \\in P |-> IF p = {node} THEN 0 ELSE \"x\"]\nNext == UNCHANGED <<{fun}, {node}>>\n====",
+            first = fun.min(node),
+            second = fun.max(node),
+        );
+        let cfg = "CONSTANT P = {a, b}\nINIT Init\nNEXT Next\nSYMMETRY Sym\n";
+        for workers in ["1", "4"] {
+            let (code, out) = run_spec("CompareOrder", &tla, cfg, &["-workers", workers]);
+            assert_eq!(code, expected, "{fun}, {node}: {out}");
+        }
+    }
+}
+
+#[test]
+fn symmetry_rejects_model_values_of_different_types() {
+    let tla = "---- MODULE TypedModels ----\nEXTENDS TLC\nCONSTANTS P, A_one, B_two\nVARIABLE f\nSym == Permutations(P)\nInit == f = [p \\in P |-> A_one]\nNext == \\E p \\in P : f' = [f EXCEPT ![p] = B_two]\n====";
+    let cfg =
+        "CONSTANTS\nP = {p, q}\nA_one = A_one\nB_two = B_two\nINIT Init\nNEXT Next\nSYMMETRY Sym\n";
+    for workers in ["1", "4"] {
+        let (code, out) = run_spec("TypedModels", tla, cfg, &["-workers", workers]);
+        assert_eq!(code, 75, "{out}");
+    }
+}
+
+#[test]
+fn comparing_an_unsortable_set_is_an_error() {
+    // TLC sorts both sets before it compares them.
+    for other in ["{2, 3}", "{}"] {
+        let tla = format!(
+            "---- MODULE Unsortable ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x\nInv == {{x, \"a\"}} # {other}\n===="
+        );
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
+        let (code, out) = run_spec("Unsortable", &tla, cfg, &["-workers", "1"]);
+        assert_eq!(code, 75, "{other}: {out}");
+    }
+}
+
+#[test]
+fn unused_definition_comparing_typed_model_values_is_ignored() {
+    let tla = "---- MODULE StartupTyped ----\nEXTENDS TLC\nCONSTANTS A, B\nVARIABLE x\nUnused == IF {A, B} = {A} THEN PrintT(0) ELSE TRUE\nInit == x = 0\nNext == UNCHANGED x\n====";
+    let cfg = "CONSTANTS A = A_one B = B_two\nINIT Init\nNEXT Next\n";
+    let (code, out) = run_spec("StartupTyped", tla, cfg, &["-workers", "1"]);
+    assert_eq!(code, 0, "{out}");
+}

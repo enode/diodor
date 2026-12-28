@@ -6,6 +6,7 @@ mod layer_batch;
 mod packed;
 mod parallel;
 mod serial;
+mod serial_commit;
 mod trace;
 pub(crate) mod visited;
 
@@ -753,7 +754,19 @@ impl<
         };
 
         let checked = self.check_edge(state, &edge, new || !admitted);
-        let retain_edge = admitted && self.graph.edges.is_some();
+        self.record_successor(parent, edge, (target_id, new), checked)
+    }
+
+    /// Store a checked successor in the graph, then report its violation or
+    /// error. An unadmitted successor has no target ID.
+    fn record_successor(
+        &mut self,
+        parent: StateId,
+        edge: NextEdge<P>,
+        (target_id, new): (Option<StateId>, bool),
+        checked: SearchResult<P, Option<Violation<P::Property>>>,
+    ) -> SearchResult<P> {
+        let retain_edge = target_id.is_some() && self.graph.edges.is_some();
         if !new && !retain_edge && !matches!(checked, Ok(Some(_))) {
             return checked.map(|_| ());
         }

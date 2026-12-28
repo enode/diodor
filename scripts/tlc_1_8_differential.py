@@ -49,6 +49,72 @@ class Rng:
         return bool(self.next_u64() & 1)
 
 
+def mixed_symmetry_spec(update: str) -> str:
+    return f"""---- MODULE Spec ----
+EXTENDS Integers, TLC
+CONSTANTS P, NULL
+VARIABLE f
+Sym == Permutations(P)
+Init == f = [p \\in P |-> 0]
+Next == \\E p \\in P : f' = [f EXCEPT ![p] = {update}]
+====
+"""
+
+
+def compare_order_spec(function: str, node: str) -> str:
+    first, second = sorted((function, node))
+    return f"""---- MODULE Spec ----
+EXTENDS Integers, TLC
+CONSTANT P
+VARIABLES {first}, {second}
+Sym == Permutations(P)
+Init == {node} \\in P /\\ {function} = [p \\in P |-> IF p = {node} THEN 0 ELSE "x"]
+Next == UNCHANGED <<{function}, {node}>>
+====
+"""
+
+
+def mixed_symmetry_config(size: int) -> str:
+    names = ", ".join(f"p{i}" for i in range(1, size + 1))
+    return f"CONSTANTS\nP = {{{names}}}\nNULL = NULL\nINIT Init\nNEXT Next\nSYMMETRY Sym\n"
+
+
+# Values that TLC can compare with only some of the others.
+MIXED_VALUES = (
+    "0", "1", '"a"', "p", "NULL", "{p}", '{"a"}', "<<0>>", '<<p, "a">>', "<<p, 0>>",
+    "[k |-> 0]", '[k |-> "a"]', "[k |-> p]",
+)
+
+
+def mixed_symmetry_cases(count: int = 32) -> list[SpecCase]:
+    """Symmetric specs that store two random values in a function and a set."""
+    rng = Rng(0x5EED_F071_BE50)
+    out: list[SpecCase] = []
+    for i in range(count):
+        updates = []
+        for _ in range(2):
+            value = MIXED_VALUES[rng.randint(0, len(MIXED_VALUES) - 1)]
+            element = f"[who |-> p, val |-> {value}]" if rng.coin() else f"<<p, {value}>>"
+            updates.append(
+                f"f' = [f EXCEPT ![p] = {value}] /\\ UNCHANGED s"
+                if rng.coin()
+                else f"s' = s \\cup {{{element}}} /\\ UNCHANGED f"
+            )
+        tla = f"""---- MODULE Spec ----
+EXTENDS Integers, FiniteSets, TLC
+CONSTANTS P, NULL
+VARIABLES f, s
+Sym == Permutations(P)
+Init == f = [p \\in P |-> 0] /\\ s = {{}}
+Next == \\E p \\in P : ({updates[0]}) \\/ ({updates[1]})
+Small == Cardinality(s) <= 2
+====
+"""
+        cfg = mixed_symmetry_config(rng.randint(2, 4)) + "CONSTRAINT Small\nCHECK_DEADLOCK FALSE\n"
+        out.append(SpecCase(f"gen_mixed_{i:02d}", tla, cfg))
+    return out
+
+
 def curated_cases() -> list[SpecCase]:
     cases: list[SpecCase] = [
         # --- TLC v1.8.0 SANY `@` rejection in all 6 positions ---
@@ -155,6 +221,82 @@ Inv == step <= 3
 ====
 """,
             "CONSTANT Nodes = {a, b, c}\nINIT Init\nNEXT Next\nSYMMETRY Sym\nVIEW V\nINVARIANT Inv\n",
+        ),
+        SpecCase(
+            "v180_precedence_subset_set_difference",
+            "---- MODULE Spec ----\nVARIABLE x\nInit == x = {}\nNext == x' \\in SUBSET {1, 2} \\ {{}}\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        ),
+        SpecCase(
+            "v180_precedence_subset_plus",
+            "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = {}\nNext == x' \\in SUBSET 1..1 + 1\n====\n",
+            "INIT Init\nNEXT Next\n",
+        ),
+        # --- Values of different types under SYMMETRY (75 where TLC compares them) ---
+        SpecCase(
+            "symmetry_mixed_types_order_2",
+            mixed_symmetry_spec('IF f[p] = 0 THEN 1 ELSE "a"'),
+            mixed_symmetry_config(2),
+        ),
+        SpecCase(
+            "symmetry_mixed_types_order_24",
+            mixed_symmetry_spec('IF f[p] = 0 THEN 1 ELSE "a"'),
+            mixed_symmetry_config(4),
+        ),
+        SpecCase(
+            "symmetry_untyped_model_value_with_integers",
+            mixed_symmetry_spec("NULL"),
+            mixed_symmetry_config(4),
+        ),
+        SpecCase(
+            "symmetry_mixed_variable_compared_first",
+            compare_order_spec("F", "G"),
+            "CONSTANT P = {a, b}\nINIT Init\nNEXT Next\nSYMMETRY Sym\n",
+        ),
+        SpecCase(
+            "symmetry_mixed_variable_compared_last",
+            compare_order_spec("g", "f"),
+            "CONSTANT P = {a, b}\nINIT Init\nNEXT Next\nSYMMETRY Sym\n",
+        ),
+        SpecCase(
+            "symmetry_differently_typed_model_values",
+            """---- MODULE Spec ----
+EXTENDS TLC
+CONSTANTS P, A_one, B_two
+VARIABLE f
+Sym == Permutations(P)
+Init == f = [p \\in P |-> A_one]
+Next == \\E p \\in P : f' = [f EXCEPT ![p] = B_two]
+====
+""",
+            "CONSTANTS\nP = {p, q}\nA_one = A_one\nB_two = B_two\nINIT Init\nNEXT Next\nSYMMETRY Sym\n",
+        ),
+        # --- A record compares with a tuple as a function, domains before values ---
+        SpecCase(
+            "record_tuple_comparison",
+            """---- MODULE Spec ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+Init == x = 0
+Next == x = 0 /\\ x' = Cardinality({[k |-> 0], <<1, 2>>}) + (IF [k |-> 0] = <<1, 2>> THEN 1 ELSE 2)
+Inv == x # 4
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        ),
+        SpecCase(
+            "record_order_compares_fields_first",
+            """---- MODULE Spec ----
+EXTENDS Integers
+VARIABLE x
+Records == {[a |-> 2, c |-> 0], [a |-> 1, d |-> 0], [a |-> "x", e |-> 0]}
+Init == x = 0
+Next == x = 0 /\\ x' = IF "c" \\in DOMAIN (CHOOSE r \\in Records : TRUE) THEN 1 ELSE 2
+Inv == x # 1
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
         ),
         # --- Verdicts: assumption (10), deadlock (11), safety (12), liveness (13) ---
         SpecCase(
@@ -433,7 +575,7 @@ def main() -> int:
     if args.expected_sha256 is not None:
         verify_sha256(args.jar, args.expected_sha256)
 
-    cases = curated_cases() + generated_cases(32)
+    cases = curated_cases() + generated_cases(32) + mixed_symmetry_cases(32)
     t0 = time.monotonic()
     failures: list[tuple[str, str]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:

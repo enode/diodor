@@ -38,6 +38,7 @@ mod program;
 mod reduction;
 mod resolve;
 mod standard;
+mod startup;
 pub mod temporal;
 
 use std::{fmt, path::PathBuf};

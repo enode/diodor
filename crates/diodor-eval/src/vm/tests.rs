@@ -1477,7 +1477,7 @@ Reconfig(i, cfg) ==
 Next ==
     \/ \E i, j \in Server : Rollback(i, j)
     \/ \E i, j \in Server : UpdateTerm(i, j)
-    \/ \E i \in Server : \E aye \in (SUBSET Server \ {Server}) : BecomePrimary(i, aye)
+    \/ \E i \in Server : \E aye \in ((SUBSET Server) \ {Server}) : BecomePrimary(i, aye)
     \/ \E i \in Server : \E cfg \in SUBSET Server : Reconfig(i, cfg)
 ====
 "#;
@@ -1746,7 +1746,7 @@ Filtered == {v \in vs : Round(v) = r - 1}
 fn bitset_powerset_filter_emits_on_raft_actions() {
     let (env, cur) = build_raft_vm_test_fixture();
     let native = Native::utf16();
-    let dom = parse_expression(r"SUBSET Server \ {Server}").expect("parse dom");
+    let dom = parse_expression(r"(SUBSET Server) \ {Server}").expect("parse dom");
     let guard = parse_expression(r"s1 \in aye").expect("parse guard");
     let assign = parse_expression("currentTerm").expect("parse assign");
     let body_ops = vec![
@@ -1857,7 +1857,7 @@ fn bitset_powerset_strict_subset_does_not_skip_guard() {
 fn algebraic_powerset_forall_and_quorum_emits_and_matches() {
     let (env, cur) = build_raft_vm_test_fixture();
     let native = Native::utf16();
-    let dom = parse_expression(r"SUBSET Server \ {Server}").expect("dom");
+    let dom = parse_expression(r"(SUBSET Server) \ {Server}").expect("dom");
     let g0 = parse_expression(r"s1 \in aye").expect("g0");
     let g1 = parse_expression(r"\A j \in aye : currentTerm[j] <= currentTerm[s1]").expect("g1");
     let g2 = parse_expression(r"aye \in Quorum(s1)").expect("g2");
@@ -5228,7 +5228,7 @@ fn set_subset_verified_rhs_fast_path_preserves_errors_and_strict_parity() {
 #[test]
 fn review_regressions_record_miss_set_max_let_and_repeat_leak() {
     let native = Native::utf16();
-    // 1. Same-length different-schema record membership probe must deopt (not return FALSE).
+    // 1. A record with other field names is not a member, whatever its values are.
     let env_rec = Environment::default()
         .with_standard(StandardModule::Integers)
         .with_variables(["s"]);
@@ -5238,9 +5238,9 @@ fn review_regressions_record_miss_set_max_let_and_repeat_leak() {
     let cur_rec = make_frame(&env_rec, &[("s", set8)]);
     let probe = parse_expression(r"[a |-> TRUE, c |-> 0] \in s").expect("parse");
     let prog = compile_predicate(&probe, &env_rec, &Scope::default(), native, false).expect("prog");
-    assert!(
-        eval_bool(&prog, cur_rec.compact_slots().expect("s"), None, native).is_none(),
-        "same-length different-schema probe with incompatible shared field must deopt"
+    assert_eq!(
+        eval_bool(&prog, cur_rec.compact_slots().expect("s"), None, native),
+        Some(false)
     );
 
     // 2. Maximum({(LET y == x + 1 IN y) : x \in 1..n}) must clear lazy LET per iteration.
@@ -5305,9 +5305,9 @@ fn review_regressions_schema_hit_and_outer_const_shadowing() {
     let cur_rec = make_frame(&env_rec, &[("s", Value::set(elems))]);
     let probe = parse_expression(r"[a |-> 99, b |-> 0] \in s").expect("parse");
     let prog = compile_predicate(&probe, &env_rec, &Scope::default(), native, false).expect("prog");
-    assert!(
-        eval_bool(&prog, cur_rec.compact_slots().expect("s"), None, native).is_none(),
-        "same-length conflicting schemas in set must deopt on absent schema-hit probe"
+    assert_eq!(
+        eval_bool(&prog, cur_rec.compact_slots().expect("s"), None, native),
+        Some(false)
     );
 
     // 7a. Multi-witness existential prefix before Or must decline MultiPlan::Or so

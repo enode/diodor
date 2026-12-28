@@ -16,7 +16,7 @@ description = "Parallel breadth-first state-space search engine for TLA+"
 rayon = { version = "1.12", default-features = false }
 
 [dev-dependencies]
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 
 [lints]
 workspace = true

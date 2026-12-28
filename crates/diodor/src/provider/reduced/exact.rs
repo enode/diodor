@@ -55,7 +55,7 @@ pub(super) fn build_symmetry_frame_key_delta<'m, 'p: 'm, P: ReducedFastProvider<
     let mut ordered = [first; 64];
     fill_ordered_overlay(env_slots, parent_slots, updates, &mut ordered)?;
     let mut child_sig = [0_u64; 64];
-    let precomputed_sig = (group.order() >= 5)
+    let precomputed_sig = (group.order() > 1)
         .then(|| {
             fp_parent.ensure_packed_parent(sink);
             fp_parent
@@ -349,7 +349,7 @@ pub(super) fn try_prefilter_symmetry_exact_delta<'m, 'p: 'm, P: ReducedFastProvi
     let ordered_slice = &ordered[..n];
     let mut child_sig = [0_u64; 64];
     let mut child_packed_buf = [u32::MAX; 64];
-    let (precomputed_sig, packed, parent_reuse) = if group.order() >= 5 {
+    let (precomputed_sig, packed, parent_reuse) = if group.order() > 1 {
         fp_parent.ensure_packed_parent(sink);
         let dirty_mask = fp_parent.delta_orbit_sig(
             group,

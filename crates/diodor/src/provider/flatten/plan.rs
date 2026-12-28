@@ -8,7 +8,9 @@ use diodor_eval::relation::{Event, Invocation, Relation};
 use diodor_eval::{Context, Environment, ValueFrame};
 use diodor_model::Model;
 use diodor_syntax::Expr;
-use diodor_values::{FlatSlotSpec, Kind, Native, SymmetryGroup, Value};
+use diodor_values::{Enumeration, FlatSlotSpec, Kind, Native, SymmetryGroup, Value};
+
+use super::super::ConfiguredProvider;
 
 pub(super) const MAX_INIT_PROBE_STATES: usize = 64;
 const INIT_PROBE_WORK_LIMIT: usize = 500_000;
@@ -29,6 +31,20 @@ pub(super) struct DomainSpec {
 }
 
 impl DomainSpec {
+    /// Positions of the keys in native order.
+    fn native_positions(&self, native: Native<'_>) -> Option<impl Iterator<Item = usize>> {
+        let mut positions = Vec::with_capacity(self.keys.len());
+        let domain = Value::set(self.keys.iter().cloned());
+        for key in native.enumerate(&domain, Enumeration::Normalized).ok()? {
+            let found = self
+                .keys
+                .iter()
+                .position(|k| diodor_values::equal_value(k, &key));
+            positions.push(found?);
+        }
+        Some(positions.into_iter())
+    }
+
     fn from_function(val: &Value, native: Native<'_>) -> Option<(Self, Vec<Value>)> {
         if val.kind() != Kind::Function {
             return None;
@@ -586,7 +602,11 @@ impl FlattenPlan {
 
     /// Derive a symmetry group equipped with [`FlatSlotSpec`] slot-permutation
     /// tables matching this flattened physical layout.
-    pub(super) fn build_flat_symmetry(&self, base_group: &SymmetryGroup) -> Option<SymmetryGroup> {
+    pub(super) fn build_flat_symmetry(
+        &self,
+        base_group: &SymmetryGroup,
+        provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
+    ) -> Option<SymmetryGroup> {
         let mut specs = vec![FlatSlotSpec::Fixed; self.phys_names.len()];
         for (orig_slot, mapping) in self.orig_to_phys.iter().enumerate() {
             let var_group = u32::try_from(orig_slot).ok()?;
@@ -613,7 +633,36 @@ impl FlattenPlan {
                 }
             }
         }
-        base_group.with_flat_slots(&specs)
+        let order = self.compare_order(&provider.loader_slots().ok()?, provider.native)?;
+        base_group
+            .with_flat_slots(&specs)?
+            .with_compare_order(order)
+    }
+
+    /// Physical slots in the order TLC compares the original variables: by
+    /// loader slot, and by native key order within a function.
+    fn compare_order(&self, loader_slots: &[&str], native: Native<'_>) -> Option<Vec<usize>> {
+        let mut order = Vec::with_capacity(self.phys_names.len());
+        for name in loader_slots {
+            let orig_slot = self.orig_var_names.iter().position(|orig| orig == name)?;
+            match &self.orig_to_phys[orig_slot] {
+                OrigVarMapping::Direct { phys_slot } => order.push(*phys_slot),
+                OrigVarMapping::Flat1D { dom1, phys_slots } => {
+                    order.extend(dom1.native_positions(native)?.map(|i| phys_slots[i]));
+                }
+                OrigVarMapping::Flat2D {
+                    dom1,
+                    dom2,
+                    phys_slots,
+                } => {
+                    let inner: Vec<_> = dom2.native_positions(native)?.collect();
+                    for i in dom1.native_positions(native)? {
+                        order.extend(inner.iter().map(|j| phys_slots[i * dom2.keys.len() + j]));
+                    }
+                }
+            }
+        }
+        (order.len() == self.phys_names.len()).then_some(order)
     }
 }
 

@@ -676,3 +676,63 @@ Inv == score <= 1
     };
     assert_parity(&spec);
 }
+
+/// A grow-only set of vote records under a symmetry group of order 12, large
+/// enough for the canonical-fingerprint visited table on one worker as well as
+/// on several, with a separately compiled action per validator and block.
+fn symmetric_vote_spec(name: &str, invariant: &str, extra_cfg: &str) -> GeneratedSpec {
+    GeneratedSpec {
+        name: name.to_owned(),
+        tla: format!(
+            r#"---- MODULE Spec ----
+EXTENDS Naturals, FiniteSets, TLC
+CONSTANTS Voters, Blocks
+VARIABLES msgs, voted
+Votes(k, b) == {{m.from : m \in {{x \in msgs : x.kind = k /\ x.block = b}}}}
+Init == msgs = {{}} /\ voted = [v \in Voters |-> "none"]
+Vote(v, b) == /\ voted[v] = "none"
+              /\ voted' = [voted EXCEPT ![v] = "first"]
+              /\ msgs' = msgs \cup {{[kind |-> "first", from |-> v, block |-> b]}}
+Confirm(v, b) == /\ voted[v] = "first"
+                 /\ Cardinality(Votes("first", b)) >= 2
+                 /\ voted' = [voted EXCEPT ![v] = "second"]
+                 /\ msgs' = msgs \cup {{[kind |-> "second", from |-> v, block |-> b]}}
+Next == \E v \in Voters, b \in Blocks : Vote(v, b) \/ Confirm(v, b)
+Symmetry == Permutations(Voters) \cup Permutations(Blocks)
+Small == Cardinality(msgs) < 4
+Inv == {invariant}
+====
+"#
+        ),
+        cfg: format!(
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nSYMMETRY Symmetry\nCONSTANTS\nVoters = {{v1, v2, v3}}\nBlocks = {{b1, b2}}\n{extra_cfg}\n"
+        ),
+    }
+}
+
+#[test]
+fn symmetric_vote_sets_match_reference_on_one_and_many_workers() {
+    let holds = "Cardinality(msgs) <= 6";
+    let no_deadlock = "CHECK_DEADLOCK FALSE";
+    for (name, invariant, extra) in [
+        ("votes_hold", holds, no_deadlock),
+        ("votes_deadlock", holds, ""),
+        (
+            "votes_constrained",
+            holds,
+            "CONSTRAINT Small\nCHECK_DEADLOCK FALSE",
+        ),
+        (
+            "votes_violated",
+            r#"\A b \in Blocks : Cardinality(Votes("second", b)) < 2"#,
+            no_deadlock,
+        ),
+        (
+            "votes_eval_error",
+            r#"Cardinality(Votes("second", CHOOSE b \in Blocks : TRUE)) < 2 \/ msgs = 1"#,
+            no_deadlock,
+        ),
+    ] {
+        assert_parity(&symmetric_vote_spec(name, invariant, extra));
+    }
+}

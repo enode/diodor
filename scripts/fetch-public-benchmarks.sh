@@ -14,8 +14,16 @@ set -euo pipefail
 TLAPLUS_EXAMPLES_REPO="https://github.com/tlaplus/Examples.git"
 TLAPLUS_EXAMPLES_SHA="b4f5c74b7cdd9cc7735ed9451858901d330b7815"
 
-RAFT_BASE_URL="https://raw.githubusercontent.com/will62794/tla-web/8193eb0/specs"
-RAFT_SHA="8193eb0"
+
+# Specs from other public repositories: directory, repository, commit, and the
+# paths to check out. Each checkout keeps its upstream licence file.
+SPARSE_SOURCES=(
+  "tidb-tla-plus|https://github.com/pingcap/tla-plus.git|5649f86df14c73b0ab8773dda3802bc1937ace8d|/Percolator/ /RaftMerge/"
+  "ccf|https://github.com/microsoft/CCF.git|a5d04970798a1a7e18def7916801d53bedb531ae|/tla/consistency/"
+  "bookkeeper-tlaplus|https://github.com/Vanlightly/bookkeeper-tlaplus.git|fe199dc717b5723f5308aca74eda6ab3b03917e5|/LedgerChaining.*"
+  "neon|https://github.com/neondatabase/neon.git|fa504217c61bbcaf5c512d75830564541f917f8f|/safekeeper/spec/"
+  "community-modules|https://github.com/tlaplus/CommunityModules.git|1208ecff78e617762ca5d85d2bcdd75a06cc7a13|/modules/*.tla"
+)
 
 # Upstream tlaplus v1.8.0 is a rolling prerelease whose tla2tools.jar digest
 # advances with upstream builds. Set TLC_1_8_0_SHA256 to pin a specific snapshot;
@@ -64,6 +72,21 @@ if (( print_tlc_sha256 )); then
   exit 0
 fi
 
+# Marks a checkout as made by this script, so a later run may replace it.
+mark_checkout() { : >"$1/.git/diodor-benchmarks"; }
+
+# Replaces only an unmodified checkout that this script made from the same source.
+remove_checkout() {
+  local dir="$1" repo="$2"
+  [[ -e "$dir" ]] || return 0
+  if [[ ! -f "$dir/.git/diodor-benchmarks" ]] || [[ "$(git -C "$dir" remote get-url origin 2>/dev/null)" != "$repo" ]] \
+    || [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
+    printf 'ERROR: %s is not an unmodified checkout of %s made by this script; move it away first\n' "$dir" "$repo" >&2
+    exit 1
+  fi
+  rm -rf "$dir"
+}
+
 mkdir -p "$dest"
 
 examples_dir="$dest/tlaplus-examples"
@@ -71,23 +94,30 @@ if [[ -d "$examples_dir/.git" ]] && [[ "$(git -C "$examples_dir" rev-parse HEAD 
   printf 'tlaplus/Examples already present at %s\n' "$TLAPLUS_EXAMPLES_SHA"
 else
   printf 'Fetching tlaplus/Examples @ %s -> %s\n' "$TLAPLUS_EXAMPLES_SHA" "$examples_dir"
-  rm -rf "$examples_dir"
+  remove_checkout "$examples_dir" "$TLAPLUS_EXAMPLES_REPO"
   git init -q "$examples_dir"
+  mark_checkout "$examples_dir"
   git -C "$examples_dir" remote add origin "$TLAPLUS_EXAMPLES_REPO"
   git -C "$examples_dir" fetch -q --depth 1 origin "$TLAPLUS_EXAMPLES_SHA"
   git -C "$examples_dir" checkout -q FETCH_HEAD
 fi
 
-raft_dir="$dest/raft"
-mkdir -p "$raft_dir"
-for ext in tla cfg; do
-  target="$raft_dir/RaftWithReconfigSingleServer.$ext"
-  if [[ -f "$target" ]]; then
-    printf 'RaftWithReconfigSingleServer.%s already present (%s)\n' "$ext" "$RAFT_SHA"
-  else
-    printf 'Fetching RaftWithReconfigSingleServer.%s @ %s\n' "$ext" "$RAFT_SHA"
-    curl -fsSL -o "$target" "$RAFT_BASE_URL/RaftWithReconfigSingleServer.$ext"
+for entry in "${SPARSE_SOURCES[@]}"; do
+  IFS='|' read -r name repo sha paths <<<"$entry"
+  source_dir="$dest/$name"
+  if [[ -d "$source_dir/.git" ]] && [[ "$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || true)" == "$sha" ]]; then
+    printf '%s already present at %s\n' "$name" "$sha"
+    continue
   fi
+  printf 'Fetching %s @ %s -> %s\n' "$name" "$sha" "$source_dir"
+  remove_checkout "$source_dir" "$repo"
+  git init -q "$source_dir"
+  mark_checkout "$source_dir"
+  git -C "$source_dir" remote add origin "$repo"
+  read -r -a patterns <<<"$paths"
+  git -C "$source_dir" sparse-checkout set --no-cone "${patterns[@]}" "/LICENSE*"
+  git -C "$source_dir" fetch -q --depth 1 --filter=blob:none origin "$sha"
+  git -C "$source_dir" checkout -q FETCH_HEAD
 done
 
 if (( with_tlc )); then

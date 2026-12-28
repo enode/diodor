@@ -43,10 +43,9 @@ fn measured_native_equality_is_separate_from_extensional_identity() {
     let int_fcn = function([(int(2), int(8)), (int(1), int(7))]);
     assert_eq!(
         native.eq(&record, &seq),
-        Err(ValueError::Incompatible {
+        Err(ValueError::IntervalKey {
             operation: Comparison::Equality,
-            left: Kind::Record,
-            right: Kind::Tuple,
+            actual: Kind::String,
         })
     );
     assert_eq!(
@@ -118,21 +117,13 @@ fn empty_domains_share_keys_and_keep_native_forms() {
         assert_eq!(native.eq(&seq, value), Ok(true));
         assert_eq!(native.domain(value).unwrap().key(), Value::set([]).key());
     }
-    assert_eq!(
-        native.eq(&record, &range_fcn),
-        Err(ValueError::Incompatible {
-            operation: Comparison::Equality,
-            left: Kind::Record,
-            right: Kind::Function,
-        })
-    );
+    assert_eq!(native.eq(&record, &range_fcn), Ok(true));
     assert_eq!(native.eq(&range_fcn, &record), Ok(true));
-    assert_eq!(native.compare(&seq, &range_fcn), Ok(Less));
-    assert_eq!(native.compare(&range_fcn, &seq), Ok(Greater));
+    assert_eq!(native.compare(&seq, &range_fcn), Ok(Equal));
+    assert_eq!(native.compare(&range_fcn, &seq), Ok(Equal));
     assert_eq!(native.format(&seq).unwrap(), "<<>>");
     assert_eq!(native.format(&empty).unwrap(), "<< >>");
     assert_eq!(native.format(&native.domain(&seq).unwrap()).unwrap(), "{}");
-    assert_eq!(native.eq(&seq, &Value::string("")), Ok(true));
     assert_ne!(seq.key(), Value::string("").key());
 }
 
@@ -207,14 +198,14 @@ fn native_order_can_use_tlc_tokens_or_utf16() {
 }
 
 #[test]
-fn model_comparison_and_membership_use_different_native_paths() {
+fn typed_model_values_compare_only_with_their_own_type() {
     let plain = Value::model("plain");
     let a = Value::model("a_alpha");
     let b = Value::model("b_beta");
     assert_eq!(a.model_type(), Some(ModelType::Typed('a')));
     assert_eq!(Value::model("a_").model_type(), Some(ModelType::Untyped));
     assert_eq!(Value::model("🐈_x").model_type(), Some(ModelType::Untyped));
-    let tokens = TextOrder::from_interned(["a_alpha", "plain", "b_beta"]);
+    let tokens = TextOrder::from_interned(["a_zeta", "a_alpha", "plain", "b_beta"]);
     let native = Native::interned(&tokens);
     assert_eq!(native.eq(&a, &plain), Ok(false));
     assert_eq!(native.eq(&plain, &int(1)), Ok(false));
@@ -226,16 +217,25 @@ fn model_comparison_and_membership_use_different_native_paths() {
         native.eq(&int(1), &a),
         Err(ValueError::TypedModelWithConcrete { .. })
     ));
-    assert_eq!(native.compare(&b, &a), Ok(Greater));
-    assert_eq!(native.compare(&a, &int(1)), Ok(Less));
-    let models = Value::set([b, plain, a.clone()]);
-    assert_eq!(native.format(&models).unwrap(), "{a_alpha, plain, b_beta}");
+    assert!(matches!(
+        native.compare(&b, &a),
+        Err(ValueError::ModelTypeMismatch { .. })
+    ));
+    assert!(matches!(
+        native.compare(&a, &int(1)),
+        Err(ValueError::TypedModelWithConcrete { .. })
+    ));
+    assert_eq!(native.compare(&plain, &a), Ok(Greater));
+    assert_eq!(native.compare(&plain, &int(1)), Ok(Less));
+    let models = Value::set([plain, a.clone(), Value::model("a_zeta")]);
+    assert_eq!(native.format(&models).unwrap(), "{a_zeta, a_alpha, plain}");
+    native.format(&Value::set([b, a.clone()])).unwrap_err();
     let concrete = Value::set([int(1)]);
     assert!(matches!(
         native.contains(&concrete, &a),
         Err(ValueError::TypedModelWithConcrete { .. })
     ));
-    assert_eq!(native.contains_normalized(&concrete, &a), Ok(false));
+    native.contains_normalized(&concrete, &a).unwrap_err();
     assert_eq!(native.contains(&Value::set([]), &a), Ok(false));
 }
 
@@ -443,27 +443,50 @@ fn domain_and_comparison_are_ordered_in_the_callers_context() {
 }
 
 #[test]
-fn native_string_tuple_conversion_is_directional() {
+fn strings_and_tuples_do_not_compare() {
     let native = Native::utf16();
     let seq = tuple([Value::string("a"), Value::string("b")]);
     let text = Value::string("ab");
-    assert_eq!(native.eq(&seq, &text), Ok(true));
-    assert_eq!(native.compare(&seq, &text), Ok(Equal));
-    assert_ne!(seq.key(), text.key());
-    assert_eq!(
-        native.eq(&text, &seq),
-        Err(ValueError::Incompatible {
-            operation: Comparison::Equality,
-            left: Kind::String,
-            right: Kind::Tuple,
-        })
-    );
-    let astral = Value::string("\u{10000}");
-    assert_eq!(native.eq(&tuple([]), &astral), Ok(false));
-    assert_eq!(
-        native.eq(&seq, &astral),
-        Err(ValueError::UnsupportedStringTupleUnit)
-    );
+    for (left, right) in [(&seq, &text), (&text, &seq)] {
+        for (operation, result) in [
+            (Comparison::Equality, native.eq(left, right).map(|_| ())),
+            (
+                Comparison::Ordering,
+                native.compare(left, right).map(|_| ()),
+            ),
+        ] {
+            assert_eq!(
+                result,
+                Err(ValueError::Incompatible {
+                    operation,
+                    left: left.kind(),
+                    right: right.kind(),
+                })
+            );
+        }
+    }
+}
+
+#[test]
+fn records_compare_as_functions_with_domains_before_values() {
+    let native = Native::utf16();
+    let record = |fields: [(&str, Value); 2]| Value::record(fields).unwrap();
+    // The names differ, so the incomparable values of `a` are never reached.
+    let left = record([("a", int(0)), ("c", int(0))]);
+    let right = record([("a", Value::string("x")), ("b", int(0))]);
+    assert_eq!(native.compare(&left, &right), Ok(Greater));
+    assert_eq!(native.eq(&left, &right), Ok(false));
+    // The later name decides before the values of `a` do.
+    let larger = record([("a", int(2)), ("c", int(0))]);
+    let smaller = record([("a", int(1)), ("d", int(0))]);
+    assert_eq!(native.compare(&larger, &smaller), Ok(Less));
+
+    let one = tuple([int(1)]);
+    let two = tuple([int(1), int(2)]);
+    let single = Value::record([("k", int(0))]).unwrap();
+    assert_eq!(native.eq(&single, &two), Ok(false));
+    assert_eq!(native.compare(&single, &two), Ok(Less));
+    native.eq(&single, &one).unwrap_err();
 }
 
 #[test]
@@ -531,8 +554,8 @@ fn uniform_tuple_and_record_set_membership_preserves_tlc_semantics() {
                 .contains(&vs, &tuple([Value::model("n2"), int(2)]))
                 .unwrap()
         );
-        // Empty string equals empty tuple in TLC.
-        assert!(native.contains(&vs, &Value::string("")).unwrap());
+        // A string does not compare with a tuple, not even when both are empty.
+        native.contains(&vs, &Value::string("")).unwrap_err();
         // Incompatible field type must still error.
         assert!(matches!(
             native.contains(&vs, &tuple([Value::model("n1"), Value::string("bad")])),

@@ -17,7 +17,7 @@ use crate::relation::direct_cache::{
     ADAPT_SIZE, CacheEntry, DeferredEnumCacheEntry, DirectTable, GlobalOpCacheEntry,
     GroupCacheEntry, GuardCacheEntry, PureCallCacheEntry,
 };
-use crate::relation::solve::delta::{DenseGuardCache, GuardDispatchCache};
+use crate::relation::solve::guard_masks::{DenseGuardCache, GuardDispatchCache};
 use crate::relation::solve::vm_bridge::MultiOutBuf;
 use crate::vm::value::VmScratch;
 use crate::vm::{ActionProjCache, ActionVerdictCache, MultiAdaptEntry, MultiCacheEntry};

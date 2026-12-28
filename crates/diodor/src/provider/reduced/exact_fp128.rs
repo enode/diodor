@@ -126,6 +126,7 @@ fn emit_sym_fp_exact_unseen<'m, 'p: 'm, P: ReducedFastProvider<'m, 'p>>(
 }
 
 fn compute_sym_fp_exact_overlay(
+    native: diodor_values::Native<'_>,
     (group, env_slots): (&diodor_values::SymmetryGroup, &[usize]),
     (parent_slots, updates): (
         &[Option<diodor_values::Value>],
@@ -156,6 +157,7 @@ fn compute_sym_fp_exact_overlay(
     let parent_reuse = dirty_mask.map(|mask| (&mut fp_parent.parent_sig, parent_slots, mask));
     group
         .representative_fp128_and_winner(
+            native,
             (env_slots, ordered_slice),
             (raw_fp, dirty_mask.map(|_| &child_sig)),
             packed,
@@ -205,6 +207,7 @@ pub(super) fn try_symmetry_exact_fp128_delta<'m, 'p: 'm, P: ReducedFastProvider<
         }
     }
     let (canon_fp, winner) = compute_sym_fp_exact_overlay(
+        provider.native(),
         (group, env_slots),
         (parent_slots, updates),
         ordered_slice,

@@ -11,10 +11,10 @@ help:
 	@printf 'Targets:\n'
 	@printf '  make check             Run core Rust quality gates (scripts/quality.sh --core-only)\n'
 	@printf '  make parity            Run fast-path & VM parity suite (DIODOR_VM=check)\n'
-	@printf '  make diff-1.8          Run live TLC v1.8.0 differential suite (50 cases)\n'
+	@printf '  make diff-1.8          Run live TLC v1.8.0 differential suite (92 cases)\n'
 	@printf '  make fetch-benchmarks  Fetch pinned external public benchmarks (+ TLC v1.8.0)\n'
-	@printf '  make bench             Run full 13-benchmark public suite (exact & --fingerprint)\n'
-	@printf '  make bench-quick       Run 3 bundled MIT-licensed benchmarks (no network needed)\n'
+	@printf '  make bench             Run full public suite (exact & --fingerprint)\n'
+	@printf '  make bench-quick       Run bundled MIT-licensed benchmarks (no network needed)\n'
 	@printf '  make release-build     Build locked release binary (target/release/diodor)\n'
 
 check:

@@ -1078,8 +1078,7 @@ pub(crate) fn canonical_slice_for(data: &Arc<SetData>) -> CanonSlice<'_> {
     }
 }
 
-/// Return the canonical index permutation for `data`, caching lazy sorts per
-/// worker thread with strong `Arc<SetData>` ownership (zero interior mutability).
+/// Return the canonical index permutation for `data`, caching lazy sorts per worker.
 #[inline]
 pub(crate) fn canonical_arc_for(data: &Arc<SetData>) -> Option<Arc<[usize]>> {
     match &data.elements.canonical {
@@ -1088,17 +1087,18 @@ pub(crate) fn canonical_arc_for(data: &Arc<SetData>) -> Option<Arc<[usize]>> {
         CanonicalState::LazyUnique => {
             let slot_idx = set_canon_slot(data);
             worker_caches::with(|caches| {
-                let mut slots = caches.set_canon_cache.borrow_mut();
-                if let Some(hit) = slots[slot_idx].as_ref()
+                if let Some(hit) = caches.set_canon_cache.borrow()[slot_idx].as_ref()
                     && Arc::ptr_eq(&hit.set, data)
                 {
                     return hit.order.clone();
                 }
+                // Sorting can compare nested sets, which use this cache too.
                 let order = compute_canonical_indices(&data.elements.raw, key::compare, true);
-                slots[slot_idx] = Some(worker_caches::SetCanonCacheSlot {
-                    set: Arc::clone(data),
-                    order: order.clone(),
-                });
+                caches.set_canon_cache.borrow_mut()[slot_idx] =
+                    Some(worker_caches::SetCanonCacheSlot {
+                        set: Arc::clone(data),
+                        order: order.clone(),
+                    });
                 order
             })
         }

@@ -9,9 +9,10 @@ use super::super::{FAST_RECORD_LIMIT, Native};
 use super::{
     FlatRecordDomain, MAX_APPEND_PROV_ADDED, MAX_RECORD_SCHEMAS, RecordProbeMatch,
     SET_COMPOUND_CACHE_MASK, SET_COMPOUND_MIN_LEN, SetCompoundCacheSlot, SetCompoundShape,
-    atoms_eq_safe, binary_search_set, classify_set_compound, lookup_set_append_prov,
-    probe_matches_elem_type, record_matches_schema, searchable_atom, set_cache_slot,
-    try_classify_flat_scalar_records,
+    atoms_eq_safe, binary_search_set,
+    compound_shape::{classify_set_compound, merge_int_function},
+    lookup_set_append_prov, probe_matches_elem_type, record_matches_schema, searchable_atom,
+    set_cache_slot, try_classify_flat_scalar_records,
 };
 
 #[inline]
@@ -81,7 +82,10 @@ pub(super) fn contains_uniform_compound(
     if data.elements.raw.len() < SET_COMPOUND_MIN_LEN {
         return None;
     }
-    if !matches!(element.0, Repr::Tuple(_) | Repr::Record(_)) {
+    if !matches!(
+        element.0,
+        Repr::Tuple(_) | Repr::Record(_) | Repr::Function(_) | Repr::IntervalFunction(_)
+    ) {
         return None;
     }
     let slot_idx = set_cache_slot(data, SET_COMPOUND_CACHE_MASK);
@@ -112,6 +116,10 @@ fn match_compound_shape(
     match shape {
         SetCompoundShape::UniformTuple(ty) => {
             probe_matches_elem_type(element, ty).then(|| binary_search_set(data, element))
+        }
+        SetCompoundShape::IntFunctions(atom) => {
+            let mut probe_atom = *atom;
+            merge_int_function(&mut probe_atom, element).then(|| binary_search_set(data, element))
         }
         SetCompoundShape::UniformRecords(schemas) => {
             let Repr::Record(entries) = &element.0 else {

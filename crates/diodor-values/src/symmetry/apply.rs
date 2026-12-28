@@ -53,28 +53,6 @@ impl ModelPermutation {
         Ok(Self(renamed))
     }
 
-    /// Apply self and then right. Their domains may overlap.
-    pub(super) fn then(&self, right: &Self, budget: &mut usize) -> Result<Self, SymmetryError> {
-        spend(budget, 1 + self.0.len() + right.0.len())?;
-        let mut result = BTreeMap::new();
-        for (source, mid) in &self.0 {
-            let target = right.0.get(mid).unwrap_or(mid);
-            if source != target {
-                result.insert(Arc::clone(source), Arc::clone(target));
-            }
-        }
-        for (source, target) in &right.0 {
-            if !self.0.contains_key(source) {
-                result.insert(Arc::clone(source), Arc::clone(target));
-            }
-        }
-        debug_assert!(
-            result.iter().all(|(k, v)| k != v),
-            "composed ModelPermutation must not store fixed points"
-        );
-        Ok(Self(result))
-    }
-
     /// Returns the image of a model name, or the name itself when fixed.
     #[must_use]
     pub fn image_name<'a>(&'a self, name: &'a str) -> &'a str {
@@ -423,12 +401,9 @@ fn try_apply_moved_model_set(
     depth: usize,
     ctx: FastPermCtx<'_>,
 ) -> Result<Option<(Option<Value>, ChildSummary)>, SymmetryError> {
-    let n = set.elements.canonical_len();
-    let canon = set.elements.canonical_order_cow();
     let mut src_mask = 0_u64;
     let mut img_mask = 0_u64;
-    for i in 0..n {
-        let elem = &set.elements.raw[canon.as_deref().map_or(i, |o| o[i])];
+    for elem in &set.elements.raw {
         let Repr::Model(name) = &elem.0 else {
             return Ok(None);
         };
@@ -438,6 +413,9 @@ fn try_apply_moved_model_set(
         src_mask |= 1_u64 << id;
         img_mask |= 1_u64 << ctx.perm_table[usize::from(id)];
     }
+    // Sorting a lazily ordered set is only worthwhile once it is all models.
+    let n = set.elements.canonical_len();
+    let canon = set.elements.canonical_order_cow();
     depth.checked_sub(1).ok_or(SymmetryError::NestingLimit)?;
     spend(budget, set.elements.raw.len())?;
     let child = ChildSummary {
