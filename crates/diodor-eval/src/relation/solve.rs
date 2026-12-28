@@ -2,6 +2,7 @@ mod compiled_run;
 pub(crate) mod delta;
 mod delta_exists;
 mod direct_exec;
+pub(crate) mod guard_masks;
 mod solver;
 mod solver_ops;
 mod speculate;

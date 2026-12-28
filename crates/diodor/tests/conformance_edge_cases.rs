@@ -428,3 +428,34 @@ Inv ==
         "expected 3 distinct states, got: {out}"
     );
 }
+
+#[test]
+fn symmetry_over_mixed_types_fails_like_tlc() {
+    // TLC compares the symmetric images of each state, and stops with an
+    // evaluation error (75) when that compares values of different types. An
+    // untyped model value compares with everything.
+    for (update, expected) in [
+        ("IF f[p] = 0 THEN 1 ELSE \"a\"", 75),
+        ("<<p>>", 75),
+        ("IF f[p] = 0 THEN [k |-> p] ELSE <<p>>", 75),
+        ("NULL", 0),
+        ("IF f[p] = 0 THEN 1 ELSE NULL", 0),
+    ] {
+        let tla = format!(
+            "---- MODULE MixedSymmetry ----\nEXTENDS Integers, TLC\nCONSTANTS P, NULL\nVARIABLE f\nSym == Permutations(P)\nInit == f = [p \\in P |-> 0]\nNext == \\E p \\in P : f' = [f EXCEPT ![p] = {update}]\n===="
+        );
+        for names in ["p1, p2", "p1, p2, p3", "p1, p2, p3, p4"] {
+            let cfg = format!(
+                "CONSTANTS\nP = {{{names}}}\nNULL = NULL\nINIT Init\nNEXT Next\nSYMMETRY Sym\n"
+            );
+            for args in [
+                &["-workers", "1"][..],
+                &["-workers", "4"],
+                &["-workers", "1", "--fingerprint"],
+            ] {
+                let (code, out) = run_spec("MixedSymmetry", &tla, &cfg, args);
+                assert_eq!(code, expected, "{update} over {names} with {args:?}: {out}");
+            }
+        }
+    }
+}

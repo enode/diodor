@@ -1,6 +1,7 @@
 use std::cmp::Ordering::{Equal, Greater, Less};
 use std::sync::{Arc, PoisonError, Weak};
 
+mod compound_shape;
 mod flat_fast;
 
 use crate::{
@@ -956,6 +957,8 @@ struct FlatRecordDomain {
 #[derive(Clone)]
 enum SetCompoundShape {
     UniformTuple(ElemType),
+    /// Int-interval-domain functions whose values share one merged atom type.
+    IntFunctions(Option<SearchableAtom>),
     UniformRecords(Box<[RecordElemSchema]>),
     FlatScalarRecords(Box<[FlatRecordDomain]>),
     Unsupported,
@@ -1206,30 +1209,6 @@ fn record_matches_schema(entries: &MapData, schema: &RecordElemSchema) -> Record
     RecordProbeMatch::Matched
 }
 
-fn classify_set_compound(data: &SetData) -> SetCompoundShape {
-    let raw = &data.elements.raw;
-    match raw.first().map(|v| &v.0) {
-        Some(Repr::Tuple(_)) => {
-            let Some(mut ty) = classify_elem_type(&raw[0], MAX_ELEM_TYPE_DEPTH) else {
-                return SetCompoundShape::Unsupported;
-            };
-            for elem in &raw[1..] {
-                let Some(next_ty) = classify_elem_type(elem, MAX_ELEM_TYPE_DEPTH) else {
-                    return SetCompoundShape::Unsupported;
-                };
-                if !merge_elem_types(&mut ty, &next_ty) {
-                    return SetCompoundShape::Unsupported;
-                }
-            }
-            SetCompoundShape::UniformTuple(ty)
-        }
-        Some(Repr::Record(_)) if !super::record::exceeds_record_widths(raw, MAX_RECORD_SCHEMAS) => {
-            classify_record_set(raw)
-        }
-        _ => SetCompoundShape::Unsupported,
-    }
-}
-
 fn classify_record_set(raw: &[Value]) -> SetCompoundShape {
     let mut schemas: Vec<RecordElemSchema> = Vec::new();
     for elem in raw {
@@ -1292,7 +1271,7 @@ fn is_uniform_record_set(data: &Arc<SetData>) -> bool {
             .is_some_and(|cached| Arc::ptr_eq(&cached.set, data));
         if !hit {
             let shape = try_classify_flat_scalar_records(&data.elements.raw)
-                .unwrap_or_else(|| classify_set_compound(data));
+                .unwrap_or_else(|| compound_shape::classify_set_compound(data));
             slots[slot_idx] = Some(SetCompoundCacheSlot {
                 set: Arc::clone(data),
                 shape,

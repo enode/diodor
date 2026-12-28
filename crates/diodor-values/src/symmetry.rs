@@ -9,6 +9,8 @@ use crate::{
 
 mod apply;
 pub(crate) mod cache;
+mod closure;
+pub(crate) mod comparable;
 mod group;
 mod hash;
 mod prune;
@@ -44,6 +46,8 @@ pub struct SymmetryGroup {
     permutations: Vec<ModelPermutation>,
     orbit_info: Option<OrbitInfo>,
     perm_masks: Vec<u64>,
+    /// Leading `permutations` (identity included) that generate the rest.
+    generators: usize,
 }
 
 /// A bijective substitution on model names. Unlisted names are fixed.
@@ -641,7 +645,7 @@ mod tests {
         ]);
         assert!(matches!(
             native.representative_for_view(None, &[&different]),
-            Err(SymmetryError::NormalizationAlias)
+            Err(SymmetryError::Value(crate::ValueError::Incompatible { .. }))
         ));
     }
 
@@ -666,38 +670,26 @@ mod tests {
         .unwrap();
         let ab_record = Value::record([("k", b.clone()), ("status", Value::int(1))]).unwrap();
 
-        let rep = group
-            .representative(native, &[&fixed_tasks, &ab_record, &d])
-            .unwrap()
-            .unwrap();
-        assert_eq!(storage_id(&rep[0]), storage_id(&fixed_tasks));
-        assert_eq!(native.field(&rep[1], "k").unwrap().model_name(), Some("a"));
-        assert_eq!(rep[2].model_name(), Some("c"));
+        let representative = |state: [&Value; 3]| {
+            let rep = group.representative(native, &state).unwrap();
+            rep.unwrap_or_else(|| state.into_iter().cloned().collect())
+        };
+        let swapped = Value::record([("k", a.clone()), ("status", Value::int(1))]).unwrap();
+        let rep = representative([&fixed_tasks, &ab_record, &d]);
+        for state in [
+            [&fixed_tasks, &ab_record, &c],
+            [&fixed_tasks, &swapped, &c],
+            [&fixed_tasks, &swapped, &d],
+        ] {
+            let other = representative(state);
+            assert_eq!(storage_id(&other[0]), storage_id(&fixed_tasks));
+            assert!(crate::equal_value(&other[1], &rep[1]));
+            assert!(crate::equal_value(&other[2], &rep[2]));
+        }
 
-        // Second call exercises the subvalue summary cache hit path.
-        let rep2 = group
-            .representative(native, &[&fixed_tasks, &ab_record, &c])
-            .unwrap()
-            .unwrap();
-        assert_eq!(storage_id(&rep2[0]), storage_id(&fixed_tasks));
-        assert_eq!(native.field(&rep2[1], "k").unwrap().model_name(), Some("a"));
-        assert_eq!(rep2[2].model_name(), Some("c"));
-
-        // Exact identity tie returns None; extensionally distinct tie still errors.
-        assert!(
-            group
-                .representative(native, &[&fixed_tasks, &a, &c])
-                .unwrap()
-                .is_none()
-        );
-        let sym_tie =
-            Value::function([(a.clone(), Value::int(1)), (b.clone(), Value::int(1))]).unwrap();
+        // A state equal to its images keeps its storage.
+        let sym_tie = Value::function([(a, Value::int(1)), (b, Value::int(1))]).unwrap();
         assert!(group.representative(native, &[&sym_tie]).unwrap().is_none());
-        let asym =
-            Value::function([(a.clone(), Value::int(2)), (b.clone(), Value::int(1))]).unwrap();
-        let asym_rep = group.representative(native, &[&asym]).unwrap().unwrap();
-        assert_eq!(native.apply(&asym_rep[0], &a).unwrap().as_int(), Some(1));
-        assert_eq!(native.apply(&asym_rep[0], &b).unwrap().as_int(), Some(2));
 
         // Mixed unorderable set still errors even when fixed by the group.
         let mixed = Value::set([Value::int(1), Value::bool(true)]);

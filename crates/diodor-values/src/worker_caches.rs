@@ -19,6 +19,7 @@ use crate::symmetry::cache::{
     PermElemCacheEntry, PermHashCacheEntry, RANK_DOMAIN_CACHE_SIZE, RankDomainCacheEntry,
     SigFixedCacheEntry, SlotPermHashIdEntry, SlotSigIdEntry, SubvalueCacheEntry, SymScratch,
 };
+use crate::symmetry::comparable::TypeSchemes;
 use crate::{
     FastHashMap, IntervalFunction, MAP_INTERN_MASK, MapData, SetData, TextData, TupleData,
 };
@@ -72,6 +73,7 @@ pub(crate) struct WorkerCaches {
     pub(crate) slot_perm_hash_id_cache: RefCell<Vec<SlotPermHashIdEntry>>,
     pub(crate) rank_domain_cache: RefCell<[Option<RankDomainCacheEntry>; RANK_DOMAIN_CACHE_SIZE]>,
     pub(crate) sym_scratch: RefCell<SymScratch>,
+    pub(crate) type_schemes: RefCell<TypeSchemes>,
     pub(crate) record_order_cache:
         RefCell<[Option<RecordOrderCacheSlot>; RECORD_ORDER_CACHE_MASK + 1]>,
 }
@@ -102,6 +104,7 @@ impl WorkerCaches {
             slot_perm_hash_id_cache: RefCell::new(Vec::new()),
             rank_domain_cache: RefCell::new([const { None }; RANK_DOMAIN_CACHE_SIZE]),
             sym_scratch: RefCell::new(SymScratch::default()),
+            type_schemes: RefCell::new(TypeSchemes::default()),
             record_order_cache: RefCell::new([const { None }; RECORD_ORDER_CACHE_MASK + 1]),
         }
     }
@@ -151,6 +154,7 @@ impl WorkerCaches {
         clear_field!(19, self.rank_domain_cache, |s| s.fill_with(|| None));
         clear_field!(20, self.sym_scratch, SymScratch::clear);
         clear_field!(21, self.record_order_cache, |s| s.fill_with(|| None));
+        clear_field!(22, self.type_schemes, TypeSchemes::clear);
         self.dirty_mask.set(dirty);
     }
 }

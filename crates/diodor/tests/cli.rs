@@ -1805,48 +1805,31 @@ fn parallel_packed_invariant_violation_is_never_dropped() {
 }
 
 #[test]
-fn slot_field_eq_slot_preserves_operand_order_and_incomparable_set_filter_errors() {
-    // 1a. `s = r.f` (<<"a">> = "a") is TRUE in TLC (directional tuple-vs-string conversion),
-    //     so `step' = 1` is reached (2 distinct states, exit 0).
+fn slot_field_eq_slot_and_set_filter_reject_incomparable_values() {
+    // 1. TLC cannot compare a string with a tuple in either order (exit 75).
     let dir = Fixture::new();
-    let root_ok = dir.write(
-        "FieldEqOrderOk.tla",
-        "---- MODULE FieldEqOrderOk ----\n\
-         VARIABLES r, s, step\n\
-         Init == r = [f |-> \"a\"] /\\ s = <<\"a\">> /\\ step = 0\n\
-         Next == step = 0 /\\ s = r.f /\\ step' = 1 /\\ UNCHANGED <<r, s>>\n\
-         ====\n",
-    );
-    let cfg_ok = dir.write("FieldEqOrderOk.cfg", "INIT Init\nNEXT Next\n");
-    let out_ok = invoke(&[
-        "-workers",
-        "1",
-        "-deadlock",
-        "-config",
-        cfg_ok.to_str().unwrap(),
-        root_ok.to_str().unwrap(),
-    ]);
-    checked(out_ok, 0, "2 distinct states found");
-
-    // 1b. `r.f = s` ("a" = <<"a">>) raises TLC's incomparable-value eval error (exit 75).
-    let root_err = dir.write(
-        "FieldEqOrderErr.tla",
-        "---- MODULE FieldEqOrderErr ----\n\
-         VARIABLES r, s, step\n\
-         Init == r = [f |-> \"a\"] /\\ s = <<\"a\">> /\\ step = 0\n\
-         Next == step = 0 /\\ r.f = s /\\ step' = 1 /\\ UNCHANGED <<r, s>>\n\
-         ====\n",
-    );
-    let cfg_err = dir.write("FieldEqOrderErr.cfg", "INIT Init\nNEXT Next\n");
-    let out_err = invoke(&[
-        "-workers",
-        "1",
-        "-deadlock",
-        "-config",
-        cfg_err.to_str().unwrap(),
-        root_err.to_str().unwrap(),
-    ]);
-    assert_eq!(out_err.status.code(), Some(75));
+    for (name, guard) in [("TupleFirst", "s = r.f"), ("StringFirst", "r.f = s")] {
+        let root = dir.write(
+            &format!("{name}.tla"),
+            &format!(
+                "---- MODULE {name} ----\n\
+                 VARIABLES r, s, step\n\
+                 Init == r = [f |-> \"a\"] /\\ s = <<\"a\">> /\\ step = 0\n\
+                 Next == step = 0 /\\ {guard} /\\ step' = 1 /\\ UNCHANGED <<r, s>>\n\
+                 ====\n"
+            ),
+        );
+        let cfg = dir.write(&format!("{name}.cfg"), "INIT Init\nNEXT Next\n");
+        let output = invoke(&[
+            "-workers",
+            "1",
+            "-deadlock",
+            "-config",
+            cfg.to_str().unwrap(),
+            root.to_str().unwrap(),
+        ]);
+        assert_eq!(output.status.code(), Some(75), "{name}: {output:?}");
+    }
 
     // 2. Guarded set-filter invariant with incomparable constant domain `{<<"a">>, "a"}`
     //    must raise TLC's binding-normalization error when guard flips TRUE, never caching a false pass.

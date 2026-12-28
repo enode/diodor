@@ -2,11 +2,11 @@ use std::ops::ControlFlow;
 
 use super::super::Action;
 use super::delta::{
-    DeltaKernel, DeltaRunState, MAX_PACKED_GUARD_DICT_ID, materialize_delta_slots,
-    record_direct_event_state,
+    DeltaKernel, DeltaRunState, materialize_delta_slots, record_direct_event_state,
 };
 use super::delta_exists::run_solver_fallback_delta;
 use super::direct_exec::try_run_direct_fast;
+use super::guard_masks::MAX_PACKED_GUARD_DICT_ID;
 use super::{Goal, Halt, SearchResult};
 use crate::{Context, ValueFrame};
 

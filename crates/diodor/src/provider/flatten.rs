@@ -1186,6 +1186,7 @@ where
         }
         let raw_fp = hash_compact_slots_128(slots);
         let res = group.representative_fp128_and_winner(
+            self.base.native,
             (&self.flat_env_slots, &ordered[..n]),
             (raw_fp, None),
             None,
@@ -1615,6 +1616,10 @@ where
         from: diodor_search::StateId,
         edge: &Transition<State, Action>,
     ) -> io::Result<()> {
+        // Rebuilding the unflattened state is wasted on an uninterested observer.
+        if !self.inner.observes_raw_successors() {
+            return Ok(());
+        }
         let logical_edge = Transition {
             target: self.plan.unflatten_state(&edge.target, self.orig_env),
             action: edge.action.clone(),

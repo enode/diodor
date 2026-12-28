@@ -10,9 +10,10 @@ use crate::{
 use super::commit::eval_invariant_from_parent;
 use super::decoded_parent::DecodedParent;
 use super::packed::{is_known_prior_packed_row, is_known_prior_packed_row_u8};
+use super::serial_commit::{commit_serial_packed_row, commit_serial_packed_row_slice};
 use super::trace::commit_callback;
 use super::visited::{DirectVisited, WorkerLocalDedup};
-use super::{Search, SearchResult};
+use super::{NextEdge, Search, SearchResult};
 
 impl<
     P: TransitionProvider,
@@ -943,41 +944,6 @@ fn finish_serial_packed_commit<P: TransitionProvider, O, F, S>(
     }
 }
 
-fn commit_serial_packed_row_slice<P: TransitionProvider, O, F, S>(
-    search: &mut Search<'_, P, O, F, S>,
-    parent: StateId,
-    (hash, ord, vacant): (u64, u32, Option<(usize, usize)>),
-    row: PackedRowSlice<'_>,
-) -> bool {
-    let Some(packer) = search.packed.as_deref_mut() else {
-        return false;
-    };
-    let depth = packer.depth(parent) + 1;
-    let next_id = StateId(packer.len());
-    search
-        .direct_visited
-        .insert_unique_at_vacant(hash, next_id, vacant);
-    match row {
-        PackedRowSlice::U8(r) => packer.append_packed_row_u8_ordinal(r, parent, ord, depth),
-        PackedRowSlice::U16(r) => packer.append_packed_row_u16_ordinal(r, parent, ord, depth),
-        PackedRowSlice::U32(r) => packer.append_packed_row_ordinal(r, parent, ord, depth),
-    }
-    search.max_depth = search.max_depth.max(depth);
-    search.ready = packer.len();
-    search.generated += 1;
-    true
-}
-
-fn commit_serial_packed_row<P: TransitionProvider, O, F, S>(
-    search: &mut Search<'_, P, O, F, S>,
-    parent: StateId,
-    (hash, ord, packed_u8, vacant): (u64, u32, bool, Option<(usize, usize)>),
-    (row_buf_u8, row_buf): (&[u8], &[u32]),
-) -> bool {
-    let row = packed_row_slice(packed_u8, row_buf_u8, row_buf);
-    commit_serial_packed_row_slice(search, parent, (hash, ord, vacant), row)
-}
-
 #[inline]
 pub(super) fn probe_packed_dedup_row(
     packed_dedup: &PackedRowDedup,
@@ -1107,6 +1073,39 @@ impl<
             .visited
             .probe_by_u64_hash(key_hash_u64, |k| matches(k))
             .is_some()
+    }
+
+    #[inline]
+    fn supports_sym_fp_exact(&self) -> bool {
+        self.search.serial_sym_fp_active()
+    }
+
+    fn probe_sym_fp_exact(
+        &mut self,
+        canon_fp: u128,
+        matches_packed: &mut dyn FnMut(&dyn std::any::Any, StateId, u16) -> Option<bool>,
+        matches_state: &mut dyn FnMut(&P::State, u16) -> bool,
+    ) -> Option<bool> {
+        let scratch = (&mut *self.probe_row, &mut *self.probe_buf);
+        self.search
+            .probe_sym_fp(canon_fp, scratch, matches_packed, matches_state)
+    }
+
+    fn emit_unseen_sym_fp_exact(
+        &mut self,
+        edge: NextEdge<P>,
+        canon_fp: u128,
+        cand_perm: u16,
+        prove_inv: &mut dyn FnMut() -> bool,
+    ) -> Result<ControlFlow<()>, NextEdge<P>> {
+        if !self.search.serial_sym_fp_active() {
+            return Err(edge);
+        }
+        let parent = (self.parent, self.parent_state);
+        Ok(commit_callback::<P>(self.committed, || {
+            self.search
+                .commit_unseen_sym_fp(parent, edge, (canon_fp, cand_perm), prove_inv)
+        }))
     }
 
     #[inline]

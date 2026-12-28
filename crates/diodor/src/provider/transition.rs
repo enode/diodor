@@ -128,6 +128,7 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
                         | ErrorKind::Value(
                             ValueError::Incompatible { .. }
                                 | ValueError::BooleanIntegerOrdering { .. }
+                                | ValueError::IntervalKey { .. }
                         )
                 ) {
                     native_error(
@@ -152,6 +153,14 @@ impl<'m, 'p> ConfiguredProvider<'m, '_, 'p, '_, '_> {
             ReductionError::Symmetry(SymmetryError::WorkLimit | SymmetryError::NestingLimit) => {
                 ProviderError::Resource(Diagnostic::Binding(error.to_string()))
             }
+            // TLC compares the symmetric images of every state it keys.
+            ReductionError::Symmetry(SymmetryError::Value(
+                error @ (ValueError::Incompatible { .. }
+                | ValueError::BooleanIntegerOrdering { .. }
+                | ValueError::IntervalKey { .. }),
+            )) => ProviderError::Evaluation(Diagnostic::Binding(format!(
+                "comparing symmetric images of a state failed: {error}"
+            ))),
             other => ProviderError::Unsupported(Diagnostic::Unsupported(other.to_string())),
         }
     }

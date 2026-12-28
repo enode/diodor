@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-04
+## [0.2.0] - 2026-12-28
 
 First release on [crates.io](https://crates.io/crates/diodor). Install with `cargo install --locked diodor`, or depend on `diodor = { version = "0.2", default-features = false }`.
 
@@ -16,9 +16,19 @@ First release on [crates.io](https://crates.io/crates/diodor). Install with `car
 - MSRV raised from `1.100.0` to `1.100.1`.
 - Every crate archive includes `LICENSE` and `THIRD_PARTY_LICENSES.md`, which carry the notices for the TLC-derived tables. Archives leave out the integration tests under each crate's `tests/`, which need fixtures from the repository root; run them from a repository checkout.
 - The release workflow resolves annotated tags to their commit before building.
+- Exact-state checking with `SYMMETRY` on one worker uses the canonical-fingerprint visited table that parallel runs already used, with full equality checks on every match. Groups of order 2 to 4 use the same fast path as larger ones.
+- `SYMMETRY` groups close under composition on index arrays instead of name maps, which shortens startup for large groups.
+- Membership in a large explicit set of integer-domain functions uses binary search.
+- Leading-guard caches are no longer rebuilt when symmetry pruning alternates between action variants.
+
+### Fixed
+- `SYMMETRY` over states that mix types, such as a function holding both `0` and `"a"`, stops with an evaluation error (exit `75`) wherever TLC does. It used to pass, or to exit `3` for some small groups. v0.1.0 is affected too.
+- Records, tuples and functions compare as in current TLC v1.8.0: a record compares with a tuple or function as a function, all field names and domain elements are compared before any value, and strings never compare with tuples. This also changes the order in which `CHOOSE` and set enumeration visit records with different fields.
 
 ### Added
 - Code of Conduct.
+- Twelve public benchmarks in `scripts/bench.py`, including the bundled synthetic `QuorumVotes`, with TLC distinct-state counts that fail the run on a mismatch. `--reps` reports the fastest of several runs.
+- 37 more cases in the live TLC v1.8.0 differential suite, most of them symmetric specs with values of mixed types.
 - `docs/cli-and-compatibility.md` lists `TLAPS` proof modules (`EXTENDS TLAPS`) as unsupported.
 
 ## [0.1.0] - 2026-12-02

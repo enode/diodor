@@ -101,7 +101,6 @@ impl Native<'_> {
                 self.relate_sets(left, right, op)
             }
             (Repr::Tuple(a), Repr::Tuple(b)) => self.relate_tuples(a, b, op),
-            (Repr::Tuple(a), Repr::String(b)) => self.relate_tuple_string(&a.elements, &b.text, op),
             (
                 Repr::Tuple(_) | Repr::Record(_) | Repr::Function(_) | Repr::IntervalFunction(_),
                 _,
@@ -134,29 +133,6 @@ impl Native<'_> {
         }
         for (av, bv) in a.elements.iter().zip(b.elements.iter()) {
             let cmp = self.relate(av, bv, op)?;
-            if !cmp.is_eq() {
-                return Ok(cmp);
-            }
-        }
-        Ok(Equal)
-    }
-
-    fn relate_tuple_string(
-        self,
-        left: &[Value],
-        right: &str,
-        op: Comparison,
-    ) -> Result<Ordering, ValueError> {
-        let len = left.len().cmp(&right.encode_utf16().count());
-        if !len.is_eq() {
-            return Ok(len);
-        }
-        for (a, unit) in left.iter().zip(right.encode_utf16()) {
-            let ch =
-                char::from_u32(u32::from(unit)).ok_or(ValueError::UnsupportedStringTupleUnit)?;
-            let mut bytes = [0; 4];
-            let b = Value::string(&*ch.encode_utf8(&mut bytes));
-            let cmp = self.relate(a, &b, op)?;
             if !cmp.is_eq() {
                 return Ok(cmp);
             }
@@ -453,6 +429,10 @@ impl Native<'_> {
             if !key_cmp.is_eq() {
                 return Some(Ok(key_cmp));
             }
+        }
+        for i in 0..left.values.len() {
+            let l_idx = usize::from(l_order[i]);
+            let r_idx = usize::from(r_order[i]);
             let value_cmp = match self.relate(&left.values[l_idx], &right.values[r_idx], op) {
                 Ok(c) => c,
                 Err(e) => return Some(Err(e)),
@@ -513,6 +493,10 @@ impl Native<'_> {
             if !key_cmp.is_eq() {
                 return Ok(key_cmp);
             }
+        }
+        for i in 0..left_len {
+            let l_idx = left_order[i];
+            let r_idx = right_order[i];
             let value_cmp = self.relate(&left.values[l_idx], &right.values[r_idx], op)?;
             if !value_cmp.is_eq() {
                 return Ok(value_cmp);
@@ -628,82 +612,59 @@ impl Native<'_> {
                 return self.relate_records(a, b, op);
             }
         }
+        // A record and a tuple or function are compared as functions.
         let right_map = right.map().map_err(|_| incompatible(left, right, op))?;
-        let mut right_view = None;
-        if left.kind() == Kind::Record {
-            // Record equality asks the RHS for a record before inspecting length.
-            // A literal empty tuple also supports that conversion.
-            match &right.0 {
-                Repr::Record(_) => {}
-                Repr::Tuple(values) if values.elements.is_empty() => {}
-                Repr::Function(entries) => {
-                    right_view = Some(self.map_view(right_map)?);
-                    if entries.domain.keys.iter().any(|key| key.as_str().is_none()) {
-                        return Err(incompatible(left, right, op));
-                    }
-                }
-                _ => return Err(incompatible(left, right, op)),
-            }
-        }
-        if let (Repr::Tuple(values), Repr::Record(entries)) = (&left.0, &right.0)
-            && entries.values.is_empty()
-        {
-            return Ok(values.elements.len().cmp(&0));
-        }
         let left_map = left.map()?;
         let a = self.map_view(left_map)?;
-        let b = match right_view {
-            Some(view) => view,
-            None => self.map_view(right_map)?,
-        };
+        let b = self.map_view(right_map)?;
         let len = a.len().cmp(&b.len());
         if !len.is_eq() {
             return Ok(len);
         }
-        self.relate_map_entries(left, left_map, right_map, &a, &b, op)
+        self.relate_map_entries(left_map, right_map, &a, &b, op)
     }
 
+    /// TLC compares the two domains first, and values only if they are equal.
     fn relate_map_entries(
         self,
-        left: &Value,
         left_map: Map<'_>,
         right_map: Map<'_>,
         a: &super::MapView<'_>,
         b: &super::MapView<'_>,
         op: Comparison,
     ) -> Result<Ordering, ValueError> {
-        let both_ranges = match (left_map, right_map) {
+        match (left_map, right_map) {
             (Map::Range(a, _), Map::Range(b, _)) => {
-                let cmp = match op {
-                    Comparison::Ordering => a.low.wrapping_sub(b.low).cmp(&0),
-                    Comparison::Equality if a.is_empty() => Equal,
-                    Comparison::Equality => a.low.cmp(&b.low),
+                let cmp = if a.is_empty() {
+                    Equal
+                } else {
+                    a.low.cmp(&b.low)
                 };
                 if !cmp.is_eq() {
                     return Ok(cmp);
                 }
-                true
             }
-            _ => false,
-        };
-        let one_range = left.kind() != Kind::Record
-            && (matches!(left_map, Map::Range(..)) || matches!(right_map, Map::Range(..)));
-        for i in 0..a.len() {
-            let (ak, av) = a.at(i);
-            let (bk, bv) = b.at(i);
-            if !both_ranges {
-                let key_cmp = if one_range {
-                    interval_key_compare(&ak, &bk, op)?
-                } else {
-                    self.relate(&ak, &bk, op)?
-                };
-                if !key_cmp.is_eq() {
-                    return Ok(key_cmp);
+            (Map::Range(..), _) | (_, Map::Range(..)) => {
+                for i in 0..a.len() {
+                    let cmp = interval_key_compare(&a.at(i).0, &b.at(i).0, op)?;
+                    if !cmp.is_eq() {
+                        return Ok(cmp);
+                    }
                 }
             }
-            let value_cmp = self.relate(av, bv, op)?;
-            if !value_cmp.is_eq() {
-                return Ok(value_cmp);
+            _ => {
+                for i in 0..a.len() {
+                    let cmp = self.relate(&a.at(i).0, &b.at(i).0, op)?;
+                    if !cmp.is_eq() {
+                        return Ok(cmp);
+                    }
+                }
+            }
+        }
+        for i in 0..a.len() {
+            let cmp = self.relate(a.at(i).1, b.at(i).1, op)?;
+            if !cmp.is_eq() {
+                return Ok(cmp);
             }
         }
         Ok(Equal)
@@ -746,8 +707,5 @@ fn interval_key_compare(
     };
     let a = convert(left)?;
     let b = convert(right)?;
-    Ok(match operation {
-        Comparison::Equality => a.cmp(&b),
-        Comparison::Ordering => a.wrapping_sub(b).cmp(&0),
-    })
+    Ok(a.cmp(&b))
 }

@@ -57,7 +57,7 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 ## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 50 cases in CI — 18 hand-written edge cases + 32 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 87 cases in CI — 23 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 
@@ -84,6 +84,11 @@ See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
 | Simulation mode (`-simulate`) & `-lncheck` during-search | Unsupported | Explicit BFS + final liveness check only |
 | Distributed TLC / checkpoint resume | Unsupported | Single-node multicore execution |
 | `TLAPS` proof modules (`EXTENDS TLAPS`) | Unsupported | External proof libraries (such as `Bakery-Boulangerie/MCBakery` and `ewd840/EWD840` in `tlaplus/Examples`) are not bundled in `tla2tools.jar` or `diodor` |
+
+### Known differences from TLC
+
+- TLC stops with an evaluation error when a reachable state holds a set it cannot sort, such as `{1, TRUE}`. `diodor` accepts the state unless something compares the elements.
+- TLC cannot compare a function over an integer interval such as `1..2` with a function of the same size that has a non-integer domain element. `diodor` finds them unequal when that element is a model value.
 
 ## Related Documentation
 

@@ -17,6 +17,16 @@ TLAPLUS_EXAMPLES_SHA="b4f5c74b7cdd9cc7735ed9451858901d330b7815"
 RAFT_BASE_URL="https://raw.githubusercontent.com/will62794/tla-web/8193eb0/specs"
 RAFT_SHA="8193eb0"
 
+# Specs from other public repositories: directory, repository, commit, and the
+# paths to check out. Each checkout keeps its upstream licence file.
+SPARSE_SOURCES=(
+  "tidb-tla-plus|https://github.com/pingcap/tla-plus.git|5649f86df14c73b0ab8773dda3802bc1937ace8d|/Percolator/ /RaftMerge/"
+  "ccf|https://github.com/microsoft/CCF.git|a5d04970798a1a7e18def7916801d53bedb531ae|/tla/consistency/"
+  "bookkeeper-tlaplus|https://github.com/Vanlightly/bookkeeper-tlaplus.git|fe199dc717b5723f5308aca74eda6ab3b03917e5|/LedgerChaining.*"
+  "neon|https://github.com/neondatabase/neon.git|fa504217c61bbcaf5c512d75830564541f917f8f|/safekeeper/spec/"
+  "community-modules|https://github.com/tlaplus/CommunityModules.git|1208ecff78e617762ca5d85d2bcdd75a06cc7a13|/modules/*.tla"
+)
+
 # Upstream tlaplus v1.8.0 is a rolling prerelease whose tla2tools.jar digest
 # advances with upstream builds. Set TLC_1_8_0_SHA256 to pin a specific snapshot;
 # otherwise the script checks against the GitHub release API's sha256 digest.
@@ -77,6 +87,23 @@ else
   git -C "$examples_dir" fetch -q --depth 1 origin "$TLAPLUS_EXAMPLES_SHA"
   git -C "$examples_dir" checkout -q FETCH_HEAD
 fi
+
+for entry in "${SPARSE_SOURCES[@]}"; do
+  IFS='|' read -r name repo sha paths <<<"$entry"
+  source_dir="$dest/$name"
+  if [[ -d "$source_dir/.git" ]] && [[ "$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || true)" == "$sha" ]]; then
+    printf '%s already present at %s\n' "$name" "$sha"
+    continue
+  fi
+  printf 'Fetching %s @ %s -> %s\n' "$name" "$sha" "$source_dir"
+  rm -rf "$source_dir"
+  git init -q "$source_dir"
+  git -C "$source_dir" remote add origin "$repo"
+  read -r -a patterns <<<"$paths"
+  git -C "$source_dir" sparse-checkout set --no-cone "${patterns[@]}" "/LICENSE*"
+  git -C "$source_dir" fetch -q --depth 1 --filter=blob:none origin "$sha"
+  git -C "$source_dir" checkout -q FETCH_HEAD
+done
 
 raft_dir="$dest/raft"
 mkdir -p "$raft_dir"

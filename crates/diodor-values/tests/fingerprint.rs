@@ -258,12 +258,10 @@ fn malformed_inputs_fail_explicitly() {
     ));
     let sequence = Value::tuple([Value::string("x"), Value::string("y")]).unwrap();
     let mixed = Value::set([Value::string("😀"), sequence]);
-    assert_eq!(
+    assert!(matches!(
         fp.fingerprint_value(&mixed),
-        Err(FingerprintError::Value(
-            ValueError::UnsupportedStringTupleUnit
-        ))
-    );
+        Err(FingerprintError::Value(ValueError::Incompatible { .. }))
+    ));
 
     let x = Value::int(1);
     let y = Value::int(2);

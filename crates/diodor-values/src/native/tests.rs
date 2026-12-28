@@ -665,7 +665,7 @@ fn two_field_index_poisons_missing_second_field_and_keeps_other_buckets_fast() {
 
 #[test]
 fn multi_schema_contains_and_two_field_preserve_incompatible_and_wide_missing_order() {
-    // Same-width multi-schema unnormalized set must not skip Incompatible on an earlier schema.
+    // Different field names settle a comparison before `a |-> TRUE` meets `a |-> 1`.
     let order = TextOrder::from_interned(["a", "b", "c", "d", "e", "x", "y", "z"]);
     let native = Native::interned(&order);
     let r_bad = Value::record([("a", Value::bool(true)), ("z", Value::int(0))]).unwrap();
@@ -677,13 +677,10 @@ fn multi_schema_contains_and_two_field_preserve_incompatible_and_wide_missing_or
         Value::record([("d", Value::int(0))]).unwrap(),
         Value::record([("e", Value::int(0))]).unwrap(),
     ]);
-    assert!(matches!(
-        native.contains(&set, &r_probe),
-        Err(ValueError::Incompatible { .. })
-    ));
+    assert_eq!(native.contains(&set, &r_probe), Ok(true));
 
     // Partially poisoned two-field lookup must still raise Incompatible when same-width
-    // records disagree on an earlier-ranked field during domain normalization.
+    // records disagree on the type of an earlier-ranked field during domain normalization.
     let mut mixed: Vec<Value> = (1..=7_i32)
         .map(|i| {
             Value::record([
@@ -698,7 +695,7 @@ fn multi_schema_contains_and_two_field_preserve_incompatible_and_wide_missing_or
         Value::record([
             ("a", Value::bool(true)),
             ("x", Value::int(0)),
-            ("z", Value::int(0)),
+            ("y", Value::int(0)),
         ])
         .unwrap(),
     );

@@ -364,10 +364,9 @@ mod tests {
                 assert_eq!(fixture["native_exit"], 75);
                 assert_eq!(
                     result.unwrap_err().kind,
-                    ErrorKind::Value(ValueError::Incompatible {
+                    ErrorKind::Value(ValueError::IntervalKey {
                         operation: Comparison::Equality,
-                        left: Kind::Record,
-                        right: Kind::Tuple,
+                        actual: Kind::String,
                     })
                 );
             } else {

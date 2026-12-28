@@ -2,9 +2,9 @@
 """Reproducible public TLA+ benchmark runner for diodor (exact & --fingerprint),
 optional TLC v1.8.0, optional everystate, and optional tla-ts.
 
-Runs the 3 MIT-licensed benchmarks bundled in benchmarks/public/tla-ts/ and
-optionally the 10 external public benchmarks fetched by
-scripts/fetch-public-benchmarks.sh into /tmp/diodor-public-benchmarks.
+Runs the MIT-licensed benchmarks bundled in benchmarks/public/ and optionally the
+external public benchmarks fetched by scripts/fetch-public-benchmarks.sh into
+/tmp/diodor-public-benchmarks.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ TLA_TS_DISTINCT_RE = re.compile(r"(\d[\d,]*)\s+distinct\s+states", re.IGNORECASE
 @dataclass(frozen=True)
 class BenchmarkSpec:
     name: str
-    source: str  # "bundled" | "examples" | "raft"
+    source: str  # "bundled" or a directory in SOURCE_DIRS
     tla_rel: str
     cfg_rel: str
     workers: int
@@ -41,6 +41,21 @@ class BenchmarkSpec:
     extra_args: tuple[str, ...] = ()
     expected_exit: tuple[int, ...] = (0,)
     notes: str = ""
+    # Distinct states recorded by TLC. A different count fails the run.
+    expected_distinct: int | None = None
+    community_modules: bool = False
+
+
+# Checkout directory of each external source below --public-dir.
+SOURCE_DIRS = {
+    "examples": "tlaplus-examples",
+    "raft": "raft",
+    "tidb": "tidb-tla-plus",
+    "ccf": "ccf",
+    "bookkeeper": "bookkeeper-tlaplus",
+    "neon": "neon",
+}
+COMMUNITY_MODULES_DIR = "community-modules/modules"
 
 
 BENCHMARKS: tuple[BenchmarkSpec, ...] = (
@@ -141,6 +156,120 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         cfg_rel="RaftWithReconfigSingleServer.cfg",
         workers=4,
     ),
+    BenchmarkSpec(
+        name="QuorumVotes",
+        source="bundled",
+        tla_rel="benchmarks/public/synthetic/quorum-votes/QuorumVotes.tla",
+        cfg_rel="benchmarks/public/synthetic/quorum-votes/QuorumVotes.cfg",
+        workers=4,
+        notes="vote-record sets + SYMMETRY",
+        expected_distinct=829_648,
+    ),
+    BenchmarkSpec(
+        name="AllocatorImplementation",
+        source="examples",
+        tla_rel="specifications/allocator/AllocatorImplementation.tla",
+        cfg_rel="specifications/allocator/AllocatorImplementation.cfg",
+        workers=4,
+        supports_fp=False,
+        notes="temporal refinement through INSTANCE",
+        expected_distinct=17_701,
+    ),
+    BenchmarkSpec(
+        name="CoffeeCan1000Beans",
+        source="examples",
+        tla_rel="specifications/CoffeeCan/CoffeeCan.tla",
+        cfg_rel="specifications/CoffeeCan/CoffeeCan1000Beans.cfg",
+        workers=4,
+        supports_fp=False,
+        notes="liveness over many initial states",
+        expected_distinct=501_500,
+    ),
+    BenchmarkSpec(
+        name="GameOfLife",
+        source="examples",
+        tla_rel="specifications/GameOfLife/GameOfLife.tla",
+        cfg_rel="specifications/GameOfLife/GameOfLife.cfg",
+        workers=4,
+        notes="functions over tuple domains",
+        expected_distinct=65_536,
+    ),
+    BenchmarkSpec(
+        name="SlushSmall",
+        source="examples",
+        tla_rel="specifications/SlushProtocol/Slush.tla",
+        cfg_rel="specifications/SlushProtocol/SlushSmall.cfg",
+        workers=4,
+        notes="PlusCal processes + message sets",
+        expected_distinct=274_678,
+    ),
+    BenchmarkSpec(
+        name="LeastCircularSubstring",
+        source="examples",
+        tla_rel="specifications/LeastCircularSubstring/MCLeastCircularSubstring.tla",
+        cfg_rel="specifications/LeastCircularSubstring/MCLeastCircularSubstringMedium.cfg",
+        workers=4,
+        notes="membership in a large set of functions",
+        expected_distinct=1_007_232,
+    ),
+    BenchmarkSpec(
+        name="CheckpointCoordination",
+        source="examples",
+        tla_rel="specifications/CheckpointCoordination/MCCheckpointCoordination.tla",
+        cfg_rel="specifications/CheckpointCoordination/MCCheckpointCoordination.cfg",
+        workers=4,
+        notes="nested functions + SYMMETRY",
+        expected_distinct=901_692,
+    ),
+    BenchmarkSpec(
+        name="Percolator",
+        source="tidb",
+        tla_rel="Percolator/Test1.tla",
+        cfg_rel="Percolator/Test1.cfg",
+        workers=4,
+        extra_args=("-deadlock",),
+        notes="nested EXCEPT + SYMMETRY",
+        expected_distinct=773_718,
+    ),
+    BenchmarkSpec(
+        name="RaftMerge",
+        source="tidb",
+        tla_rel="RaftMerge/RaftMerge.tla",
+        cfg_rel="RaftMerge/Test1.cfg",
+        workers=4,
+        extra_args=("-deadlock",),
+        notes="sequences, SelectSeq and LAMBDA",
+        expected_distinct=908_413,
+    ),
+    BenchmarkSpec(
+        name="CCFSingleNodeReads",
+        source="ccf",
+        tla_rel="tla/consistency/MCSingleNodeReads.tla",
+        cfg_rel="tla/consistency/MCSingleNodeReads.cfg",
+        workers=4,
+        community_modules=True,
+        notes="record sequences + history invariants",
+        expected_distinct=210_806,
+    ),
+    BenchmarkSpec(
+        name="LedgerChaining",
+        source="bookkeeper",
+        tla_rel="LedgerChaining.tla",
+        cfg_rel="LedgerChaining.cfg",
+        workers=4,
+        community_modules=True,
+        notes="sequences, CHOOSE and SUBSET",
+        expected_distinct=375_963,
+    ),
+    BenchmarkSpec(
+        name="NeonProposerAcceptor",
+        source="neon",
+        tla_rel="safekeeper/spec/MCProposerAcceptorStatic.tla",
+        cfg_rel="safekeeper/spec/models/MCProposerAcceptorStatic_p2_a3_t2_l2.cfg",
+        workers=4,
+        notes="@@, CHOOSE and SUBSET",
+        expected_distinct=61_403,
+    ),
 )
 
 
@@ -154,16 +283,13 @@ class RunResult:
 
 def resolve_spec_paths(spec: BenchmarkSpec, public_dir: Path) -> tuple[Path, Path] | None:
     if spec.source == "bundled":
-        tla = REPO_ROOT / spec.tla_rel
-        cfg = REPO_ROOT / spec.cfg_rel
-    elif spec.source == "examples":
-        tla = public_dir / "tlaplus-examples" / spec.tla_rel
-        cfg = public_dir / "tlaplus-examples" / spec.cfg_rel
-    elif spec.source == "raft":
-        tla = public_dir / "raft" / spec.tla_rel
-        cfg = public_dir / "raft" / spec.cfg_rel
+        base = REPO_ROOT
     else:
-        return None
+        base = public_dir / SOURCE_DIRS[spec.source]
+        if spec.community_modules and not (public_dir / COMMUNITY_MODULES_DIR).is_dir():
+            return None
+    tla = base / spec.tla_rel
+    cfg = base / spec.cfg_rel
     if tla.is_file() and cfg.is_file():
         return tla, cfg
     return None
@@ -177,6 +303,20 @@ def parse_distinct(output: str) -> int | None:
     if m:
         return int(m[-1].replace(",", ""))
     return None
+
+
+def fastest(runs: list[RunResult]) -> RunResult:
+    """Return the first failure, or the fastest of the successful runs."""
+    for run in runs:
+        if run.error:
+            return run
+    return min(runs, key=lambda run: run.elapsed_s or 0.0)
+
+
+def check_expected(spec: BenchmarkSpec, run: RunResult) -> RunResult:
+    if not run.error and spec.expected_distinct not in (None, run.distinct):
+        run.error = f"count {run.distinct}, expected {spec.expected_distinct}"
+    return run
 
 
 def run_cmd(cmd: list[str], cwd: Path, expected_exit: tuple[int, ...], timeout_s: int) -> RunResult:
@@ -221,6 +361,7 @@ def run_diodor(
     workers: int,
     fingerprint: bool,
     timeout_s: int,
+    library: Path | None = None,
 ) -> RunResult:
     with tempfile.TemporaryDirectory(prefix="diodor-bench-") as tmpdir:
         cmd = [
@@ -235,6 +376,8 @@ def run_diodor(
         ]
         if fingerprint:
             cmd.append("--fingerprint")
+        if library is not None:
+            cmd.extend(["-I", str(library)])
         cmd.append(str(tla))
         return run_cmd(cmd, cwd=tla.parent, expected_exit=spec.expected_exit, timeout_s=timeout_s)
 
@@ -247,11 +390,13 @@ def run_tlc(
     cfg: Path,
     workers: int,
     timeout_s: int,
+    library: Path | None = None,
 ) -> RunResult:
     with tempfile.TemporaryDirectory(prefix="tlc-bench-") as tmpdir:
         cmd = [
             java,
             "-XX:+UseParallelGC",
+            *([f"-DTLA-Library={library}"] if library is not None else []),
             "-cp",
             str(jar),
             "tlc2.TLC",
@@ -424,7 +569,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--quick",
         action="store_true",
-        help="Run only the 3 bundled MIT-licensed tla-ts benchmarks (no network fetch needed)",
+        help="Run only the bundled MIT-licensed benchmarks (no network fetch needed)",
     )
     parser.add_argument(
         "--workers",
@@ -436,6 +581,12 @@ def main(argv: list[str]) -> int:
         "--no-fp",
         action="store_true",
         help="Skip the diodor --fingerprint column",
+    )
+    parser.add_argument(
+        "--reps",
+        type=int,
+        default=1,
+        help="Runs per checker and benchmark; the fastest is reported (default: 1)",
     )
     parser.add_argument(
         "--timeout",
@@ -463,6 +614,10 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
+
+    if args.reps < 1:
+        print("ERROR: --reps must be at least 1", file=sys.stderr)
+        return 2
 
     selected = list(BENCHMARKS)
     if args.quick:
@@ -505,17 +660,24 @@ def main(argv: list[str]) -> int:
         workers = args.workers if args.workers is not None else spec.workers
 
         print(f"Running {spec.name} ({workers}w)...", file=sys.stderr, flush=True)
-        exact_res = run_diodor(
-            args.diodor, spec, tla, cfg, workers, fingerprint=False, timeout_s=args.timeout
-        )
+        library = args.public_dir / COMMUNITY_MODULES_DIR if spec.community_modules else None
+
+        def diodor_run(fingerprint: bool) -> RunResult:
+            runs = [
+                run_diodor(
+                    args.diodor, spec, tla, cfg, workers, fingerprint, args.timeout, library
+                )
+                for _ in range(args.reps)
+            ]
+            return check_expected(spec, fastest(runs))
+
+        exact_res = diodor_run(fingerprint=False)
         if exact_res.error:
             run_failures += 1
 
         fp_res: RunResult | None = None
         if not args.no_fp and spec.supports_fp:
-            fp_res = run_diodor(
-                args.diodor, spec, tla, cfg, workers, fingerprint=True, timeout_s=args.timeout
-            )
+            fp_res = diodor_run(fingerprint=True)
             if fp_res.error:
                 run_failures += 1
             if not check_parity(spec.name, "--fingerprint", exact_res, fp_res):
@@ -523,7 +685,12 @@ def main(argv: list[str]) -> int:
 
         ev_res: RunResult | None = None
         if everystate_cmd:
-            ev_res = run_cli_checker(everystate_cmd, spec, tla, cfg, workers, timeout_s=args.timeout)
+            ev_res = fastest(
+                [
+                    run_cli_checker(everystate_cmd, spec, tla, cfg, workers, args.timeout)
+                    for _ in range(args.reps)
+                ]
+            )
             if ev_res.error:
                 run_failures += 1
             if not check_parity(spec.name, "everystate", exact_res, ev_res):
@@ -531,8 +698,13 @@ def main(argv: list[str]) -> int:
 
         tlc_res: RunResult | None = None
         if args.tlc_jar:
-            tlc_res = run_tlc(
-                args.java, args.tlc_jar, spec, tla, cfg, workers, timeout_s=args.timeout
+            tlc_res = fastest(
+                [
+                    run_tlc(
+                        args.java, args.tlc_jar, spec, tla, cfg, workers, args.timeout, library
+                    )
+                    for _ in range(args.reps)
+                ]
             )
             if tlc_res.error:
                 run_failures += 1
@@ -541,7 +713,12 @@ def main(argv: list[str]) -> int:
 
         ts_res: RunResult | None = None
         if tla_ts_cmd:
-            ts_res = run_cli_checker(tla_ts_cmd, spec, tla, cfg, workers, timeout_s=args.timeout)
+            ts_res = fastest(
+                [
+                    run_cli_checker(tla_ts_cmd, spec, tla, cfg, workers, args.timeout)
+                    for _ in range(args.reps)
+                ]
+            )
             if ts_res.error:
                 run_failures += 1
             if not check_parity(spec.name, "tla-ts", exact_res, ts_res):

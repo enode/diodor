@@ -10,6 +10,7 @@ use super::cache::{
     NEXT_SYMMETRY_GROUP_ID, SymScratch, lookup_perm_hash_cache_in, lookup_sig_fixed_hash_in,
     lookup_slot_perm_hash_id_in, pack_slot_and_perm, store_slot_perm_hash_id_in,
 };
+use super::comparable::may_fail;
 use super::hash::{
     HashCaches, PermRef, eq_permuted, hash_ordered_slot_refs_128, hash_ordered_slot_values_128,
     hash_permuted_value_with_old, mix_raw_hash_hi, mix_slot_hash, mix_slot_hash_hi,
@@ -31,7 +32,7 @@ use super::{
     is_scalar, spend,
 };
 
-const SIG_PREPRUNE_MIN_ORDER: usize = 5;
+const SIG_PREPRUNE_MIN_ORDER: usize = 2;
 const DENSE_CANON_MAX_SPAN: usize = 128;
 
 #[derive(Clone, Debug)]
@@ -78,6 +79,14 @@ impl OrbitInfo {
             .as_ref()
             .map_or(src_slot, |sp| sp.dst_slot(perm_idx, src_slot))
     }
+
+    /// Slots that share a group exchange their values under the symmetry.
+    #[inline]
+    pub(super) fn slot_group(&self, slot: usize) -> Option<u16> {
+        let group = *self.slot_perm.as_ref()?.slot_group_idx.get(slot)?;
+        (group != u16::MAX).then_some(group)
+    }
+
     #[inline]
     pub(super) fn lookup_model(&self, data: &crate::TextData) -> Option<u8> {
         let canon_id = data.canon_id();
@@ -189,28 +198,14 @@ impl SymmetryGroup {
             }
         }
 
-        // In a finite permutation monoid, positive powers also give each
-        // inverse. Compose the original generators with each new batch.
         let generators = permutations.len();
-        let mut start = 1;
-        while start < permutations.len() {
-            let end = permutations.len();
-            for generator in 1..generators {
-                for right in start..end {
-                    let permutation =
-                        permutations[generator].then(&permutations[right], &mut budget)?;
-                    if known.insert(permutation.clone()) {
-                        permutations.push(permutation);
-                    }
-                }
-            }
-            start = end;
-        }
+        super::closure::close(&mut permutations, &mut budget)?;
         let group_id = NEXT_SYMMETRY_GROUP_ID.fetch_add(1, AtomicOrdering::Relaxed);
         let (orbit_info, perm_masks) = build_orbit_info(group_id, &permutations);
         Ok(Self {
             id: group_id,
             permutations,
+            generators,
             orbit_info,
             perm_masks,
         })
@@ -252,13 +247,9 @@ impl SymmetryGroup {
         if scan_moved_mask(value, orbit) == 0 {
             return true;
         }
-        for perm_idx in 1..orbit.num_perms {
-            let perm = PermRef::from_orbit(orbit, perm_idx);
-            if !eq_permuted(value, perm, value, orbit) {
-                return false;
-            }
-        }
-        true
+        // Invariance under the generators implies it under their products.
+        (1..self.generators.min(orbit.num_perms))
+            .all(|idx| eq_permuted(value, PermRef::from_orbit(orbit, idx), value, orbit))
     }
 
     /// Computes all non-identity permutations in the stabilizer
@@ -499,6 +490,7 @@ impl SymmetryGroup {
                 id: group_id,
                 permutations: self.permutations.clone(),
                 orbit_info,
+                generators: self.generators,
                 perm_masks: self.perm_masks.clone(),
             });
         }
@@ -514,6 +506,7 @@ impl SymmetryGroup {
             id: group_id,
             permutations: self.permutations.clone(),
             orbit_info: Some(new_orbit),
+            generators: self.generators,
             perm_masks: self.perm_masks.clone(),
         })
     }
@@ -779,6 +772,7 @@ impl SymmetryGroup {
     #[must_use]
     pub fn representative_fp128_and_winner(
         &self,
+        native: Native<'_>,
         (env_slots, ordered_values): (&[usize], &[&Value]),
         (raw_fp, precomputed_sig): (u128, Option<&[u64; 64]>),
         packed: Option<PackedSlotIds<'_>>,
@@ -791,6 +785,9 @@ impl SymmetryGroup {
             || ordered_values.len() > 64
         {
             return None;
+        }
+        if let Err(error) = self.check_images_comparable(native, ordered_values, orbit) {
+            return Some(Err(error));
         }
         crate::worker_caches::with(|caches| {
             let winner = {
@@ -896,7 +893,7 @@ impl SymmetryGroup {
     }
 
     /// Zero-clone canonical representative probe for `exact` symmetry mode when
-    /// signature pre-pruning is active (`order >= 5`, `<= 64` slots).
+    /// signature pre-pruning is active (up to 64 slots).
     ///
     /// Computes the winning permutation, stream-hashes all permuted slots into
     /// `canon_hash` without materializing compound `Value` trees, and invokes
@@ -959,6 +956,9 @@ impl SymmetryGroup {
             || ordered_values.len() > 64
         {
             return None;
+        }
+        if let Err(error) = self.check_images_comparable(native, ordered_values, orbit) {
+            return Some(Err(error));
         }
         crate::worker_caches::with(|caches| {
             let winner = {
@@ -1032,7 +1032,7 @@ impl SymmetryGroup {
 impl SymmetryGroup {
     /// Selects the canonical symmetry representative's 128-bit slot
     /// fingerprint directly without allocating permuted `Value` trees when
-    /// signature pre-pruning is active (`order >= 5`), falling back to
+    /// signature pre-pruning is active, falling back to
     /// [`Self::representative`] for small groups or edge cases.
     ///
     /// # Errors
@@ -1100,14 +1100,16 @@ impl SymmetryGroup {
         if let Some(orbit) = &self.orbit_info
             && orbit.num_perms >= SIG_PREPRUNE_MIN_ORDER
             && env_slots.len() == ordered_values.len()
-            && let Some(res) = self.representative_fp128_in_caches(
+        {
+            self.check_images_comparable(native, ordered_values, orbit)?;
+            if let Some(res) = self.representative_fp128_in_caches(
                 (env_slots, ordered_values),
                 (raw_fp, precomputed_sig),
                 (packed, parent_reuse),
                 orbit,
-            )
-        {
-            return res;
+            ) {
+                return res;
+            }
         }
         match self.representative(native, ordered_values)? {
             Some(values) => Ok(hash_ordered_slot_values_128(env_slots, &values)),
@@ -1950,7 +1952,7 @@ impl SymmetryGroup {
         if let Some(orbit) = &self.orbit_info {
             return self.representative_fast(native, ordered_values, orbit, precomputed_sig);
         }
-        self.representative_sequential(native, ordered_values)
+        self.representative_sequential(native, ordered_values, WORK_LIMIT)
     }
 
     pub(super) fn representative_inner(
@@ -1965,15 +1967,33 @@ impl SymmetryGroup {
         if !observe_sets && let Some(orbit) = &self.orbit_info {
             return self.representative_fast(native, ordered_values, orbit, None);
         }
-        self.representative_sequential(native, ordered_values)
+        self.representative_sequential(native, ordered_values, WORK_LIMIT)
+    }
+
+    /// Fails where TLC fails to compare the images of a state. The signature
+    /// reductions pick a representative without making those comparisons.
+    fn check_images_comparable(
+        &self,
+        native: Native<'_>,
+        ordered_values: &[&Value],
+        orbit: &OrbitInfo,
+    ) -> Result<(), SymmetryError> {
+        if !may_fail(native, ordered_values, orbit) {
+            return Ok(());
+        }
+        // Nothing is kept from this pass, so it has no work budget.
+        match self.representative_sequential(native, ordered_values, usize::MAX) {
+            Ok(_) | Err(SymmetryError::AmbiguousRepresentative) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     fn representative_sequential(
         &self,
         native: Native<'_>,
         ordered_values: &[&Value],
+        mut budget: usize,
     ) -> Result<Option<Vec<Value>>, SymmetryError> {
-        let mut budget = WORK_LIMIT;
         let mut best: Option<Vec<Value>> = None;
         let mut ambiguous = false;
         let mut candidate: Vec<Option<Value>> = Vec::with_capacity(ordered_values.len());
@@ -2035,6 +2055,11 @@ impl SymmetryGroup {
         precomputed_sig: Option<&[u64; 64]>,
     ) -> Result<Option<Vec<Value>>, SymmetryError> {
         let use_key_compare = orbit.num_perms >= SIG_PREPRUNE_MIN_ORDER;
+        if use_key_compare {
+            self.check_images_comparable(native, ordered_values, orbit)?;
+        } else if may_fail(native, ordered_values, orbit) {
+            return self.representative_sequential(native, ordered_values, WORK_LIMIT);
+        }
         crate::worker_caches::with(|caches| {
             let mut scratch = caches.sym_scratch.borrow_mut();
             self.representative_fast_with_scratch(
@@ -2158,7 +2183,7 @@ impl SymmetryGroup {
             return self.apply_single_winner(winner, ordered_values, native, &mut budget, orbit);
         }
         if orbit.slot_perm.is_some() {
-            return self.representative_sequential(native, ordered_values);
+            return self.representative_sequential(native, ordered_values, WORK_LIMIT);
         }
         if scratch.survivors.len() == 1 {
             return self.apply_single_winner(
@@ -3097,6 +3122,7 @@ mod r43_tests {
                 let raw_fp = hash_ordered_slot_values_128(&env_slots, st);
                 let (fp, w) = group
                     .representative_fp128_and_winner(
+                        native,
                         (&env_slots, &slot_refs),
                         (raw_fp, None),
                         None,

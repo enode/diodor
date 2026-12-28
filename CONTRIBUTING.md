@@ -28,7 +28,7 @@ make check
 # Run the seeded fast-path parity & Tier 2 VM parity suites
 make parity
 
-# Run the 3 bundled MIT-licensed benchmarks
+# Run the bundled MIT-licensed benchmarks
 make bench-quick
 ```
 
