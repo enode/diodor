@@ -17,6 +17,7 @@ First release on [crates.io](https://crates.io/crates/diodor). Install with `car
 - MSRV raised from `1.100.0` to `1.100.1`.
 - Every crate archive includes `LICENSE` and `THIRD_PARTY_LICENSES.md`, which carry the notices for the TLC-derived tables. Archives leave out the integration tests under each crate's `tests/`, which need fixtures from the repository root; run them from a repository checkout.
 - The release workflow resolves annotated tags to their commit before building.
+- The README benchmarks cover 24 specs and compare with current `everystate`, `tla-ts` and TLC.
 - Exact-state checking with `SYMMETRY` on one worker uses the canonical-fingerprint visited table that parallel runs already used, with full equality checks on every match. Groups of order 2 to 4 use the same fast path as larger ones.
 - `SYMMETRY` groups close under composition on index arrays instead of name maps, which shortens startup for large groups.
 - Membership in a large explicit set of integer-domain functions uses binary search.
@@ -25,13 +26,14 @@ First release on [crates.io](https://crates.io/crates/diodor). Install with `car
 ### Fixed
 - `SYMMETRY` over states that mix types, such as a function holding both `0` and `"a"`, stops with an evaluation error (exit `75`) where TLC cannot compare the symmetric images. It used to pass, or to exit `3` for some small groups. v0.1.0 is affected too.
 - Records, tuples and functions compare as in current TLC v1.8.0: a record compares with a tuple or function as a function, all field names and domain elements are compared before any value, strings never compare with tuples, and typed model values compare only with their own type. This also changes the order in which `CHOOSE` and set enumeration visit records with different fields.
+- `SUBSET`, `UNION` and `DOMAIN` have the precedence that TLC v1.8.0 gives them. `SUBSET S \ T` now needs parentheses, and `SUBSET 1..n` means the subsets of `1..n`.
 - Two panics under `SYMMETRY`: a function with more than 16 entries that hold compound values, and nested sets sorted on demand.
 - Comparing small sets reports elements of different types, which TLC rejects when it sorts the sets.
 
 ### Added
 - Code of Conduct.
 - Twelve public benchmarks in `scripts/bench.py`, including the bundled synthetic `QuorumVotes`, with TLC distinct-state counts that fail the run on a mismatch. `--reps` reports the fastest of several runs.
-- 40 more cases in the live TLC v1.8.0 differential suite, most of them symmetric specs with values of mixed types.
+- 42 more cases in the live TLC v1.8.0 differential suite, most of them symmetric specs with values of mixed types.
 - `docs/cli-and-compatibility.md` lists `TLAPS` proof modules (`EXTENDS TLAPS`) as unsupported.
 
 ## [0.1.0] - 2026-12-02

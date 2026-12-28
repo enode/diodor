@@ -14,8 +14,6 @@ set -euo pipefail
 TLAPLUS_EXAMPLES_REPO="https://github.com/tlaplus/Examples.git"
 TLAPLUS_EXAMPLES_SHA="b4f5c74b7cdd9cc7735ed9451858901d330b7815"
 
-RAFT_BASE_URL="https://raw.githubusercontent.com/will62794/tla-web/8193eb0/specs"
-RAFT_SHA="8193eb0"
 
 # Specs from other public repositories: directory, repository, commit, and the
 # paths to check out. Each checkout keeps its upstream licence file.
@@ -120,18 +118,6 @@ for entry in "${SPARSE_SOURCES[@]}"; do
   git -C "$source_dir" sparse-checkout set --no-cone "${patterns[@]}" "/LICENSE*"
   git -C "$source_dir" fetch -q --depth 1 --filter=blob:none origin "$sha"
   git -C "$source_dir" checkout -q FETCH_HEAD
-done
-
-raft_dir="$dest/raft"
-mkdir -p "$raft_dir"
-for ext in tla cfg; do
-  target="$raft_dir/RaftWithReconfigSingleServer.$ext"
-  if [[ -f "$target" ]]; then
-    printf 'RaftWithReconfigSingleServer.%s already present (%s)\n' "$ext" "$RAFT_SHA"
-  else
-    printf 'Fetching RaftWithReconfigSingleServer.%s @ %s\n' "$ext" "$RAFT_SHA"
-    curl -fsSL -o "$target" "$RAFT_BASE_URL/RaftWithReconfigSingleServer.$ext"
-  fi
 done
 
 if (( with_tlc )); then

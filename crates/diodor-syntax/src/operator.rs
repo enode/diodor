@@ -125,7 +125,8 @@ impl OperatorKind {
     pub(crate) const fn prefix(self) -> Option<Binding> {
         let (low, high) = match self {
             Self::Not => (4, 4),
-            Self::Domain | Self::BigUnion | Self::PowerSet => (10, 13),
+            Self::BigUnion | Self::PowerSet => (8, 8),
+            Self::Domain => (9, 9),
             Self::Minus => (12, 12),
             Self::Always | Self::Eventually | Self::Enabled | Self::Unchanged => (4, 15),
             _ => return None,

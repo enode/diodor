@@ -37,7 +37,9 @@ Prebuilt `diodor` release binaries statically link the following open-source lib
 - `benchmarks/public/tla-ts/` (`commit`, `philosophers`, `queue`) is redistributed verbatim from [`aidenybai/tla-ts`](https://github.com/aidenybai/tla-ts) under the MIT License (`Copyright (c) 2026 Aiden Bai`; see `benchmarks/public/tla-ts/LICENSE` and `benchmarks/public/tla-ts/ATTRIBUTION.md`).
 - External benchmark specifications fetched on demand by `scripts/fetch-public-benchmarks.sh` are **not** vendored in this repository:
   - [`tlaplus/Examples`](https://github.com/tlaplus/Examples) — MIT License.
-  - [`will62794/spectacle`](https://github.com/will62794/spectacle) (formerly `will62794/tla-web`, `RaftWithReconfigSingleServer`) — MIT License.
+  - [`tlaplus/CommunityModules`](https://github.com/tlaplus/CommunityModules) — MIT License.
+  - [`Vanlightly/bookkeeper-tlaplus`](https://github.com/Vanlightly/bookkeeper-tlaplus) — MIT License.
+  - [`pingcap/tla-plus`](https://github.com/pingcap/tla-plus), [`microsoft/CCF`](https://github.com/microsoft/CCF) and [`neondatabase/neon`](https://github.com/neondatabase/neon) — Apache License 2.0.
 
 ## Algorithms
 

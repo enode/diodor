@@ -1477,7 +1477,7 @@ Reconfig(i, cfg) ==
 Next ==
     \/ \E i, j \in Server : Rollback(i, j)
     \/ \E i, j \in Server : UpdateTerm(i, j)
-    \/ \E i \in Server : \E aye \in (SUBSET Server \ {Server}) : BecomePrimary(i, aye)
+    \/ \E i \in Server : \E aye \in ((SUBSET Server) \ {Server}) : BecomePrimary(i, aye)
     \/ \E i \in Server : \E cfg \in SUBSET Server : Reconfig(i, cfg)
 ====
 "#;
@@ -1746,7 +1746,7 @@ Filtered == {v \in vs : Round(v) = r - 1}
 fn bitset_powerset_filter_emits_on_raft_actions() {
     let (env, cur) = build_raft_vm_test_fixture();
     let native = Native::utf16();
-    let dom = parse_expression(r"SUBSET Server \ {Server}").expect("parse dom");
+    let dom = parse_expression(r"(SUBSET Server) \ {Server}").expect("parse dom");
     let guard = parse_expression(r"s1 \in aye").expect("parse guard");
     let assign = parse_expression("currentTerm").expect("parse assign");
     let body_ops = vec![
@@ -1857,7 +1857,7 @@ fn bitset_powerset_strict_subset_does_not_skip_guard() {
 fn algebraic_powerset_forall_and_quorum_emits_and_matches() {
     let (env, cur) = build_raft_vm_test_fixture();
     let native = Native::utf16();
-    let dom = parse_expression(r"SUBSET Server \ {Server}").expect("dom");
+    let dom = parse_expression(r"(SUBSET Server) \ {Server}").expect("dom");
     let g0 = parse_expression(r"s1 \in aye").expect("g0");
     let g1 = parse_expression(r"\A j \in aye : currentTerm[j] <= currentTerm[s1]").expect("g1");
     let g2 = parse_expression(r"aye \in Quorum(s1)").expect("g2");

@@ -9,13 +9,11 @@ use diodor_syntax::{DiagnosticKind, ExprKind, OperatorKind, parse_expression};
 #[test]
 fn native_operator_intervals_and_associativity() {
     for (source, outer, inner) in [
-        ("SUBSET A .. B", OperatorKind::Range, OperatorKind::PowerSet),
         (
-            r"UNION A \cup B",
+            r"DOMAIN A \cup B",
             OperatorKind::Union,
-            OperatorKind::BigUnion,
+            OperatorKind::Domain,
         ),
-        ("UNION A .. B", OperatorKind::Range, OperatorKind::BigUnion),
         ("1 * 2 * 3", OperatorKind::Times, OperatorKind::Times),
     ] {
         let expr = parse_expression(source).unwrap();
@@ -30,8 +28,9 @@ fn native_operator_intervals_and_associativity() {
         assert_eq!(operator.kind, inner);
     }
     for source in [
-        "DOMAIN a + b",
-        "SUBSET a * b",
+        "DOMAIN a .. b",
+        r"SUBSET a \ b",
+        r"UNION a \cup b",
         "1 / 2 * 3",
         "a * - b",
         "[]x'",
@@ -42,11 +41,18 @@ fn native_operator_intervals_and_associativity() {
             "{source}"
         );
     }
-    let expr = parse_expression("SUBSET a ^ b").unwrap();
-    let ExprKind::Prefix { operand, .. } = expr.kind else {
-        panic!("{expr:?}");
-    };
-    assert!(matches!(operand.kind, ExprKind::Binary { .. }));
+    for source in [
+        "SUBSET a ^ b",
+        "SUBSET a .. b",
+        "UNION a + b",
+        "DOMAIN a * b",
+    ] {
+        let expr = parse_expression(source).unwrap();
+        let ExprKind::Prefix { operand, .. } = expr.kind else {
+            panic!("{source}: {expr:?}");
+        };
+        assert!(matches!(operand.kind, ExprKind::Binary { .. }), "{source}");
+    }
 }
 
 #[test]

@@ -49,7 +49,6 @@ class BenchmarkSpec:
 # Checkout directory of each external source below --public-dir.
 SOURCE_DIRS = {
     "examples": "tlaplus-examples",
-    "raft": "raft",
     "tidb": "tidb-tla-plus",
     "ccf": "ccf",
     "bookkeeper": "bookkeeper-tlaplus",
@@ -147,13 +146,6 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         source="examples",
         tla_rel="specifications/transaction_commit/PaxosCommit.tla",
         cfg_rel="specifications/transaction_commit/PaxosCommit.cfg",
-        workers=4,
-    ),
-    BenchmarkSpec(
-        name="RaftWithReconfigSingleServer",
-        source="raft",
-        tla_rel="RaftWithReconfigSingleServer.tla",
-        cfg_rel="RaftWithReconfigSingleServer.cfg",
         workers=4,
     ),
     BenchmarkSpec(

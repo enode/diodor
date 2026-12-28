@@ -222,6 +222,17 @@ Inv == step <= 3
 """,
             "CONSTANT Nodes = {a, b, c}\nINIT Init\nNEXT Next\nSYMMETRY Sym\nVIEW V\nINVARIANT Inv\n",
         ),
+        SpecCase(
+            "v180_precedence_subset_set_difference",
+            "---- MODULE Spec ----\nVARIABLE x\nInit == x = {}\nNext == x' \\in SUBSET {1, 2} \\ {{}}\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        ),
+        SpecCase(
+            "v180_precedence_subset_plus",
+            "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = {}\nNext == x' \\in SUBSET 1..1 + 1\n====\n",
+            "INIT Init\nNEXT Next\n",
+        ),
         # --- Values of different types under SYMMETRY (75 where TLC compares them) ---
         SpecCase(
             "symmetry_mixed_types_order_2",

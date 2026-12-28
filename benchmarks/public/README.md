@@ -15,7 +15,6 @@ This directory holds the public benchmark suite for `diodor`:
   | Source | Licence | Benchmarks |
   | --- | --- | --- |
   | `tlaplus/Examples` | MIT | most of the suite |
-  | `will62794/tla-web` | check upstream before redistributing | `RaftWithReconfigSingleServer` |
   | `pingcap/tla-plus` | Apache-2.0 | `Percolator`, `RaftMerge` |
   | `microsoft/CCF` | Apache-2.0 | `CCFSingleNodeReads` |
   | `Vanlightly/bookkeeper-tlaplus` | MIT | `LedgerChaining` |
@@ -41,7 +40,7 @@ python3 scripts/bench.py --reps 3
 python3 scripts/bench.py \
   --tlc-jar /tmp/diodor-public-benchmarks/tla2tools-1.8.0.jar \
   --everystate everystate \
-  --tla-ts "tla-ts"
+  --tla-ts tla
 ```
 
 Benchmarks with a recorded TLC distinct-state count fail when `diodor` reports a
