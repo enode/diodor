@@ -2,7 +2,7 @@ use crate::{
     Bound, ExceptSelector, ExceptUpdate, Expr, ExprKind, LocalDefinitionKind, QuantifierBindings,
 };
 
-impl<'src> Expr<'src> {
+impl Expr<'_> {
     /// Whether `test` holds for any direct subexpression, in source order.
     ///
     /// Binder domains, `LET` definitions, `EXCEPT` selectors and replacements all
@@ -52,6 +52,12 @@ impl<'src> Expr<'src> {
             | ExprKind::CartesianProduct {
                 factors: arguments, ..
             } => arguments.iter().any(test),
+            _ => self.any_listed_child(test),
+        }
+    }
+
+    fn any_listed_child<'e>(&'e self, test: &mut dyn FnMut(&'e Self) -> bool) -> bool {
+        match &self.kind {
             ExprKind::Index {
                 target: head,
                 arguments,
