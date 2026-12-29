@@ -6,14 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-29
+
+First release of `diodor` on [crates.io](https://crates.io/crates/diodor).
+
+### Fixed
+- **Wrong results when an operator passes its parameters on under reused names**, as in `Both(a, b) == Sees(a, b) /\ Sees(b, a)` or `First(a) == Sees(1, a)`. When such an operator read a function-valued variable and its arguments depended on the state, one parameter could take another's value. `diodor` could then report a false violation, or explore wrong or missing states. v0.1.0 and v0.2.0 are affected; `DIODOR_FLATTEN=0` avoids it there.
+
+### Changed
+- The TLC differential suite also compares the number of generated states.
+
 ## [0.2.0] - 2026-12-28
 
-First release on [crates.io](https://crates.io/crates/diodor). Install with `cargo install --locked diodor`, or depend on `diodor = { version = "0.2", default-features = false }`.
+GitHub release only. Do not use it: see the fix in 0.2.1.
 
 ### Changed
 - **Breaking:** the internal workspace crates are renamed from `tla-*` to `diodor-*` (`diodor-config`, `diodor-syntax`, `diodor-values`, `diodor-eval`, `diodor-search`, `diodor-temporal`, `diodor-model`, `diodor-order`). `diodor::conformance::Limits::temporal` is now `diodor_temporal::Limits`.
 - **Breaking:** `Counterexample` and `TraceStep` are `#[non_exhaustive]`, so later releases can add fields. Match them with `..`.
-- All nine crates are published to crates.io and released in lockstep with `diodor`. Depend on `diodor`; the component crates may change their API in any 0.x minor release.
+- All nine crates are prepared for crates.io and released in lockstep with `diodor`. Depend on `diodor`; the component crates may change their API in any 0.x minor release.
 - MSRV raised from `1.100.0` to `1.100.1`.
 - Every crate archive includes `LICENSE` and `THIRD_PARTY_LICENSES.md`, which carry the notices for the TLC-derived tables. Archives leave out the integration tests under each crate's `tests/`, which need fixtures from the repository root; run them from a repository checkout.
 - The release workflow resolves annotated tags to their commit before building.

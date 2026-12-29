@@ -8,6 +8,7 @@
 //! function maps. Logical `ValueFrame`s are reconstructed on demand only for
 //! witness traces, error traces, or observers inspecting raw states.
 
+mod call_args;
 pub(crate) mod packed_direct;
 mod plan;
 mod rewrite;

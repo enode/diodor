@@ -368,6 +368,54 @@ Mono == [][x' >= x]_x
             "SPECIFICATION Spec\nPROPERTY Mono\n",
         ),
         SpecCase(
+            "call_swaps_parameter_names",
+            """---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES up, path, hit
+Node == {1, 2}
+Sees(a, b) == up[a] /\\ path[a][b]
+Both(a, b) == Sees(a, b) /\\ Sees(b, a)
+One == IF up[1] THEN 1 ELSE 1
+Two == IF up[1] THEN 2 ELSE 2
+Init == up \\in [Node -> BOOLEAN] /\\ path \\in [Node -> [Node -> BOOLEAN]] /\\ hit = FALSE
+Next == Both(One, Two) /\\ hit' = TRUE /\\ UNCHANGED <<up, path>>
+Sound == hit => path[1][2] /\\ path[2][1]
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Sound\nCHECK_DEADLOCK FALSE\n",
+        ),
+        SpecCase(
+            "call_constant_before_same_name",
+            """---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES up, path, hit
+Node == {1, 2}
+Sees(a, b) == up[a] /\\ path[a][b]
+First(a) == Sees(1, a)
+One == IF up[1] THEN 1 ELSE 1
+Two == IF up[1] THEN 2 ELSE 2
+Init == up \\in [Node -> BOOLEAN] /\\ path \\in [Node -> [Node -> BOOLEAN]] /\\ hit = FALSE
+Next == First(Two) /\\ hit' = TRUE /\\ UNCHANGED <<up, path>>
+Sound == hit => path[1][2]
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Sound\nCHECK_DEADLOCK FALSE\n",
+        ),
+        SpecCase(
+            "call_swaps_row_operator_names",
+            """---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES m, n
+Node == {1, 2}
+Row(x, y) == [j \\in Node |-> IF j = 1 THEN x ELSE y]
+Set(i, x, y) == m' = [m EXCEPT ![i] = Row(y, x)] /\\ n' = (n + 1) % 3
+Init == m = [i \\in Node |-> [j \\in Node |-> 0]] /\\ n = 0
+Next == \\E i \\in Node : Set(i, n, (n + 1) % 3)
+====
+""",
+            "INIT Init\nNEXT Next\n",
+        ),
+        SpecCase(
             "choose_extremum_and_bijection",
             """---- MODULE Spec ----
 EXTENDS Integers, FiniteSets, Sequences
@@ -453,6 +501,11 @@ Inv == k <= {bound}
     return out
 
 
+def generated_states(output: str) -> int | None:
+    counts = re.findall(r"(\d+) states generated, \d+ distinct states found", output)
+    return int(counts[-1]) if counts else None
+
+
 def classify(returncode: int, output: str) -> tuple[str, int | None]:
     distinct = None
     m = re.findall(r"(\d+) states generated, (\d+) distinct states found", output)
@@ -531,6 +584,13 @@ def run_one(case: SpecCase, java: str, jar: str, diodor: str) -> tuple[str, bool
                 case.name,
                 False,
                 f"DISTINCT MISMATCH: TLC={tlc_d} vs diodor={rs_d}",
+            )
+        tlc_g, rs_g = generated_states(tlc_out), generated_states(rs_out)
+        if tlc_v == "pass" and tlc_g != rs_g:
+            return (
+                case.name,
+                False,
+                f"GENERATED MISMATCH: TLC={tlc_g} vs diodor={rs_g}",
             )
         return (case.name, True, f"{rs_v} (distinct={rs_d})")
 
