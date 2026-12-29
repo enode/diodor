@@ -186,17 +186,13 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
                 "computational level analysis exceeded the operator call depth limit",
             )));
         }
-        let inst_params = declaration.instance.map_or(&[][..], |inst_id| {
-            self.executable.program.instances[inst_id].parameters
-        });
         let scope = Scope {
-            bindings: inst_params
+            bindings: self
+                .executable
+                .signatures(target)
+                .unwrap_or_default()
                 .iter()
-                .enumerate()
-                .map(|(index, formal)| {
-                    crate::resolve::inst_param_key(index).unwrap_or(formal.name.text)
-                })
-                .chain(declaration.parameters.iter().map(|formal| formal.name.text))
+                .map(|formal| formal.name.text)
                 .zip(inputs)
                 .collect(),
         };
@@ -340,9 +336,8 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
     ) -> Result<Scope<'a, 'p>> {
         let formals = self
             .executable
-            .program
-            .declaration(target)
-            .parameters
+            .signatures(target)
+            .unwrap_or_else(|| self.executable.program.declaration(target).parameters)
             .iter()
             .map(|formal| (formal.name.text, formal.arity));
         self.capture_actuals(owner, formals, args, scope, Scope::default())

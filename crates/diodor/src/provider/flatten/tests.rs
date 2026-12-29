@@ -868,3 +868,105 @@ NoTwo == \A n \in Nodes : x[n] < 2
         "expected NoTwo violation:\n{out_ch}"
     );
 }
+
+const CALL_ARGS_CFG: &str = "INIT Init\nNEXT Next\nINVARIANT Sound\nCHECK_DEADLOCK FALSE\n";
+
+fn call_args_guard_spec(operators: &str, guard: &str, sound: &str) -> String {
+    format!(
+        r"---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES up, path, hit
+Node == {{1, 2}}
+{operators}
+Init ==
+  /\ up \in [Node -> BOOLEAN]
+  /\ path \in [Node -> [Node -> BOOLEAN]]
+  /\ hit = FALSE
+One == IF up[1] THEN 1 ELSE 1
+Two == IF up[1] THEN 2 ELSE 2
+Next ==
+  /\ {guard}
+  /\ hit' = TRUE
+  /\ UNCHANGED <<up, path>>
+Sound == hit => {sound}
+===="
+    )
+}
+
+/// Arguments bind simultaneously: a call may pass its caller's parameters on
+/// under the same names in another order.
+#[test]
+fn flatten_binds_call_arguments_simultaneously() {
+    let cases = [
+        (
+            "Sees(a, b) == up[a] /\\ path[a][b]\nBoth(a, b) == Sees(a, b) /\\ Sees(b, a)",
+            "Both(One, Two)",
+            "path[1][2] /\\ path[2][1]",
+        ),
+        (
+            "Sees(a, b, c) == up[c] /\\ path[a][b]\nTurn(a, b, c) == Sees(b, c, a)",
+            "Turn(One, One, Two)",
+            "up[1] /\\ path[1][2]",
+        ),
+        (
+            "Sees(a, b) == up[a] /\\ path[a][b]\nFirst(a) == Sees(1, a)",
+            "First(Two)",
+            "path[1][2]",
+        ),
+        (
+            "Sees(a, b) == up[a] /\\ path[a][b]\nBoth(a, b) == Sees(b, IF up[1] THEN a ELSE a)",
+            "Both(One, Two)",
+            "path[2][1]",
+        ),
+    ];
+    for (operators, guard, sound) in cases {
+        let tla = call_args_guard_spec(operators, guard, sound);
+        assert!(
+            inspect_plan_mappings(&tla, CALL_ARGS_CFG)
+                .iter()
+                .any(|(name, tag)| name == "path" && tag == "2d"),
+            "{operators}: path must stay flattened"
+        );
+        let (code, out) = assert_all_modes_parity(&tla, CALL_ARGS_CFG);
+        assert_eq!(code, 0, "{operators}\n{out}");
+    }
+}
+
+#[test]
+fn flatten_binds_row_operator_arguments_simultaneously() {
+    for (operators, call) in [
+        (
+            "Row(x, y) == [j \\in Node |-> IF j = 1 THEN x ELSE y]\nSwap(x, y) == Row(y, x)",
+            "Row(y, x)",
+        ),
+        (
+            "Row(x, y) == [j \\in Node |-> IF j = 1 THEN x ELSE y]",
+            "Row(0, x)",
+        ),
+        (
+            "Row(x, y) == [j \\in Node |-> IF \\E q \\in Node : q = x + j THEN y ELSE 0]",
+            "Row(y, x)",
+        ),
+    ] {
+        let tla = format!(
+            r"---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES m, n
+Node == {{1, 2}}
+{operators}
+Init == m = [i \in Node |-> [j \in Node |-> 0]] /\ n = 0
+Set(i, x, y) == m' = [m EXCEPT ![i] = {call}] /\ n' = (n + 1) % 3
+Next == \E i \in Node : Set(i, n, (n + 1) % 3)
+Sound == TRUE
+===="
+        );
+        assert!(
+            inspect_plan_mappings(&tla, CALL_ARGS_CFG)
+                .iter()
+                .any(|(name, tag)| name == "m" && tag == "2d"),
+            "{call}: m must stay flattened"
+        );
+        let (code, out) = assert_all_modes_parity(&tla, CALL_ARGS_CFG);
+        assert_eq!(code, 0, "{call}\n{out}");
+    }
+}

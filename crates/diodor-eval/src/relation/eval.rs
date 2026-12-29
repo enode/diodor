@@ -359,7 +359,13 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         enabled: bool,
     ) -> Result<bool> {
         let mark = self.evaluator.effects.len();
+        // The witness state has its own primed values.
+        let primed = std::mem::replace(
+            &mut self.evaluator.primed_state_op_cache,
+            crate::StateOpCache::new(),
+        );
         let result = Solver::speculate(self, goal, span, view, enabled);
+        self.evaluator.primed_state_op_cache = primed;
         if enabled {
             self.evaluator.effects.truncate(mark);
         }

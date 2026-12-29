@@ -368,6 +368,54 @@ Mono == [][x' >= x]_x
             "SPECIFICATION Spec\nPROPERTY Mono\n",
         ),
         SpecCase(
+            "call_swaps_parameter_names",
+            """---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES up, path, hit
+Node == {1, 2}
+Sees(a, b) == up[a] /\\ path[a][b]
+Both(a, b) == Sees(a, b) /\\ Sees(b, a)
+One == IF up[1] THEN 1 ELSE 1
+Two == IF up[1] THEN 2 ELSE 2
+Init == up \\in [Node -> BOOLEAN] /\\ path \\in [Node -> [Node -> BOOLEAN]] /\\ hit = FALSE
+Next == Both(One, Two) /\\ hit' = TRUE /\\ UNCHANGED <<up, path>>
+Sound == hit => path[1][2] /\\ path[2][1]
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Sound\nCHECK_DEADLOCK FALSE\n",
+        ),
+        SpecCase(
+            "call_constant_before_same_name",
+            """---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES up, path, hit
+Node == {1, 2}
+Sees(a, b) == up[a] /\\ path[a][b]
+First(a) == Sees(1, a)
+One == IF up[1] THEN 1 ELSE 1
+Two == IF up[1] THEN 2 ELSE 2
+Init == up \\in [Node -> BOOLEAN] /\\ path \\in [Node -> [Node -> BOOLEAN]] /\\ hit = FALSE
+Next == First(Two) /\\ hit' = TRUE /\\ UNCHANGED <<up, path>>
+Sound == hit => path[1][2]
+====
+""",
+            "INIT Init\nNEXT Next\nINVARIANT Sound\nCHECK_DEADLOCK FALSE\n",
+        ),
+        SpecCase(
+            "call_swaps_row_operator_names",
+            """---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES m, n
+Node == {1, 2}
+Row(x, y) == [j \\in Node |-> IF j = 1 THEN x ELSE y]
+Set(i, x, y) == m' = [m EXCEPT ![i] = Row(y, x)] /\\ n' = (n + 1) % 3
+Init == m = [i \\in Node |-> [j \\in Node |-> 0]] /\\ n = 0
+Next == \\E i \\in Node : Set(i, n, (n + 1) % 3)
+====
+""",
+            "INIT Init\nNEXT Next\n",
+        ),
+        SpecCase(
             "choose_extremum_and_bijection",
             """---- MODULE Spec ----
 EXTENDS Integers, FiniteSets, Sequences
@@ -453,6 +501,288 @@ Inv == k <= {bound}
     return out
 
 
+def name_capture_cases() -> list[SpecCase]:
+    """`Inner` reuses names that INSTANCE substitutes for its variable."""
+    inners = [
+        r"""Accept == \E i \in {1, 2} : i # u""",
+        r"""Accept == \E i \in {1, 2}, j \in {u} : i # j""",
+        r"""Accept == \A i \in {1, 2} : i = u""",
+        r"""Accept == LET i == 2 IN i = u""",
+        r"""P(i) == i = u
+Accept == P(2)""",
+        r"""Accept == [i \in {1, 2} |-> u][2] = 2""",
+        r"""Accept == {i \in 1..3 : i = u} = {1}""",
+        r"""Accept == {i + u : i \in 1..2} = {2, 3}""",
+        r"""Accept == (CHOOSE i \in 1..3 : i > u) = 2""",
+        r"""Accept == \A <<i, k>> \in {<<5, 6>>} : i = 5 /\ u = 1""",
+        r"""RECURSIVE Q(_)
+Q(i) == IF i = 2 THEN i # u ELSE Q(i + 1)
+Accept == Q(1)""",
+        r"""F[i \in 1..3] == IF i = 3 THEN u ELSE F[i + 1]
+Accept == F[1] = 1""",
+        r"""Accept == LET i[j \in 1..2] == IF j = 1 THEN u ELSE i[j - 1] IN i[2] = 1""",
+        r"""Accept == LET RECURSIVE i(_) i(j) == IF j = 1 THEN u ELSE i(j - 1) IN i(2) = 1""",
+    ]
+    template = r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+VARIABLE u
+@INNER@
+====
+VARIABLES f, i, h
+M == INSTANCE Inner WITH u <- i
+Init == f = [k \in {1, 2} |-> 0] /\ i = 1 /\ h = 0
+Next == M!Accept /\ h = 0 /\ h' = 1 /\ UNCHANGED <<f, i>>
+====
+"""
+    cfg = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n"
+    cases = [
+        SpecCase(f"instance_reuses_name_{n:02d}", template.replace("@INNER@", inner), cfg)
+        for n, inner in enumerate(inners)
+    ]
+    cases.append(
+        SpecCase(
+            "relayed_parameter",
+            r"""---- MODULE Spec ----
+---- MODULE Inner ----
+VARIABLES g, u
+Read(k) == g[k] = u
+Relay(x) == Read(x)
+====
+VARIABLES f, x, h
+M == INSTANCE Inner WITH g <- f, u <- x
+Init == f = [i \in {1, 2} |-> 2] /\ x = 1 /\ h = 0
+Next == M!Relay(f[1]) /\ h' = 1 /\ UNCHANGED <<f, x>>
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "nested_domain_reuses_name",
+            r"""---- MODULE Spec ----
+VARIABLE m
+D == {1, 2}
+Init == m = [i \in D |-> [j \in D |-> 0]]
+Reset == m' = [i \in D |-> [j \in (IF i = 1 THEN D ELSE {1}) |-> 0]]
+Step(i) == i = 1 /\ Reset
+Next == Step(1) /\ 2 \in DOMAIN m[2]
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "row_argument_reads_at",
+            r"""---- MODULE Spec ----
+VARIABLE m
+D == {1, 2}
+Init == m = [i \in D |-> [j \in D |-> 0]]
+Row(v) == [j \in D |-> v]
+Next == m' = [m EXCEPT ![1] = Row(CASE TRUE -> @[1] [] OTHER -> 0)]
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "recursive_function_used_twice",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, h
+F[i \in 1..9] == IF i = 9 THEN x ELSE F[i + 1]
+Init == x = 1 /\ h = 0
+Next == F[1] = 1 /\ F[2] = 1 /\ h = 0 /\ h' = 1 /\ UNCHANGED x
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "property_arguments_swap_names",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+Second(b, a) == a
+Relay(a, b) == Second(b, a)
+====
+VARIABLES a, b
+M == INSTANCE Inner
+Init == a = TRUE /\ b = FALSE
+Next == a' = FALSE /\ UNCHANGED b
+P == [][M!Relay(a, b) => a' = a]_a
+====
+""",
+            cfg + "PROPERTY P\n",
+        )
+    )
+    cases.append(
+        SpecCase(
+            "primed_function_after_backtracking",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLE x
+F[i \in {1, 2}] == IF i = 1 THEN x ELSE F[1]
+Init == x = 0
+Next == x' \in {0, 1} /\ (F[2])' = x'
+Safe == x = 0
+====
+""",
+            cfg + "INVARIANT Safe\n",
+        )
+    )
+    cases.append(
+        SpecCase(
+            "function_after_backtracking_in_init",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLE x
+F[i \in {1, 2}] == IF i = 1 THEN x ELSE F[1]
+Init == x \in {0, 1, 2} /\ F[2] = x
+Next == UNCHANGED x
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "sets_after_backtracking",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLE x
+G(k) == {i \in 0..3 : i < x + k}
+A == {i \in 0..3 : i < x}
+Init == \E y \in 0..2 : x = y /\ A = 0..(x - 1) /\ G(1) = 0..x
+Next == x' \in 0..2 /\ A' = 0..(x' - 1) /\ (G(1))' = 0..x'
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "instance_parameter_key",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+CONSTANT u
+OK == \E __inst_p0 \in {2} : u = __inst_p0
+====
+VARIABLE x
+M(p) == INSTANCE Inner WITH u <- p
+Init == x = 0
+Next == M(1)!OK /\ x' = 1
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "substituted_operator_as_argument",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+CONSTANT C(_)
+Apply(F(_)) == F(0)
+OK == Apply(C)
+====
+VARIABLE x
+C(n) == TRUE
+Reject(n) == FALSE
+M == INSTANCE Inner WITH C <- Reject
+Init == x = 0
+Next == M!OK /\ x' = 1
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "instance_parameter_before_operator",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+CONSTANT u
+Apply(F(_)) == F(u)
+====
+VARIABLE x
+M(k) == INSTANCE Inner WITH u <- k
+Init == x = 0
+Next == M(1)!Apply(LAMBDA t: t = 1) /\ x' = 1
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "at_in_a_record_set",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLE f
+Init == f = [i \in {1, 2} |-> TRUE]
+Next == f' = [f EXCEPT ![1] =
+                  [a |-> TRUE] \in [a : {@}]]
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "enabled_keeps_primed_values_apart",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, y
+P == x + 0
+Init == x = 0 /\ y = 0
+Next == \E k \in {1} :
+          /\ x' = k
+          /\ ENABLED (x' = 5 /\ P' = 5)
+          /\ y' = P'
+Inv == y # 5
+====
+""",
+            cfg + "INVARIANT Inv\n",
+        )
+    )
+    cases.append(
+        SpecCase(
+            "exhausted_choice_leaves_no_primed_value",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, y
+P == x + 0
+Init == x = 0 /\ y = 0
+Next == /\ x' \in {1, 2}
+        /\ y' = P'
+        /\ \E s \in {t \in SUBSET {2} : t = {P'}} : TRUE
+Inv == x = y
+====
+""",
+            cfg + "INVARIANT Inv\n",
+        )
+    )
+    return cases
+
+
+def generated_states(output: str) -> int | None:
+    counts = re.findall(r"(\d+) states generated, \d+ distinct states found", output)
+    return int(counts[-1]) if counts else None
+
+
 def classify(returncode: int, output: str) -> tuple[str, int | None]:
     distinct = None
     m = re.findall(r"(\d+) states generated, (\d+) distinct states found", output)
@@ -520,6 +850,9 @@ def run_one(case: SpecCase, java: str, jar: str, diodor: str) -> tuple[str, bool
             detail = f"TLC={tlc_v} diodor={rs_v}"
             return (case.name, ok, detail)
 
+        if tlc_proc.returncode == 150:
+            return (case.name, False, f"SPEC REJECTED BY TLC:\n{tlc_out[:800]}")
+
         if tlc_v != rs_v:
             return (
                 case.name,
@@ -531,6 +864,13 @@ def run_one(case: SpecCase, java: str, jar: str, diodor: str) -> tuple[str, bool
                 case.name,
                 False,
                 f"DISTINCT MISMATCH: TLC={tlc_d} vs diodor={rs_d}",
+            )
+        tlc_g, rs_g = generated_states(tlc_out), generated_states(rs_out)
+        if tlc_v == "pass" and tlc_g != rs_g:
+            return (
+                case.name,
+                False,
+                f"GENERATED MISMATCH: TLC={tlc_g} vs diodor={rs_g}",
             )
         return (case.name, True, f"{rs_v} (distinct={rs_d})")
 
@@ -575,7 +915,12 @@ def main() -> int:
     if args.expected_sha256 is not None:
         verify_sha256(args.jar, args.expected_sha256)
 
-    cases = curated_cases() + generated_cases(32) + mixed_symmetry_cases(32)
+    cases = (
+        curated_cases()
+        + name_capture_cases()
+        + generated_cases(32)
+        + mixed_symmetry_cases(32)
+    )
     t0 = time.monotonic()
     failures: list[tuple[str, str]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:

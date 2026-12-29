@@ -197,7 +197,7 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             enclosing: entry.action.enclosing,
         };
         self.choices.clear();
-        self.binding_cache.clear();
+        self.forget_candidate();
         let mut state = base_state.clone();
         if apply_outer_unchanged(
             &entry.outer_unchanged,

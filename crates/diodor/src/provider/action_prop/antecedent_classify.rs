@@ -106,7 +106,11 @@ pub(super) fn resolve_user_operator<'m, 'p>(
     {
         return None;
     }
-    Some((eff_id, eff_decl.parameters, executable.body(eff_id)?))
+    Some((
+        eff_id,
+        executable.signatures(eff_id)?,
+        executable.body(eff_id)?,
+    ))
 }
 
 pub(super) fn eval_const_expr(

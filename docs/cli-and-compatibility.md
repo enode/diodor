@@ -57,7 +57,7 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 ## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 92 cases in CI — 28 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 123 cases in CI — 59 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 
@@ -90,6 +90,8 @@ See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
 - TLC stops with an evaluation error when a reachable state holds a set it cannot sort, such as `{1, TRUE}`. `diodor` accepts the state unless something compares the elements.
 - TLC cannot compare a function over an integer interval such as `1..2` with a function of the same size that has a non-integer domain element. `diodor` finds them unequal when that element is a model value.
 - When a symmetric state has several successors that differ only by a renaming, `diodor` may check one of them. If only another one makes TLC compare values of different types, TLC stops and `diodor` continues.
+- An action condition with a disjunct that is always true, such as `up[n] \/ 1 = 1`, may count one successor where TLC counts one per true disjunct. Only the "states generated" figure can differ.
+- An `INSTANCE` inside `LET` cannot take parameters, and its members cannot call another operator of the same module that needs the substitution. `diodor` rejects both with an error; define the instance at module level instead.
 
 ## Related Documentation
 

@@ -6,14 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-29
+
+First release of `diodor` on [crates.io](https://crates.io/crates/diodor).
+
+### Fixed
+- **Wrong results when names meet in one scope.** Each of these could give a parameter or variable another one's value, so `diodor` could report a false violation, miss a real one, or explore wrong or missing states. v0.1.0 and v0.2.0 are affected.
+  - An operator that passes its parameters on under reused names, as in `Both(a, b) == Sees(a, b) /\ Sees(b, a)` or `First(a) == Sees(1, a)`.
+  - `INSTANCE Inner WITH u <- i` where `Inner` also binds the name `i`, in a quantifier, `LET`, `CHOOSE`, function, set or parameter.
+  - An action property whose operators pass parameters on under swapped names.
+  - An operator passed as an argument inside an instance that substitutes it, and a named instance inside a module that is itself instantiated in a `LET`.
+  - A nested function whose inner domain depends on the outer binder, called from an operator with a parameter of that name.
+- A primed function or set definition, such as `(F[2])'`, could keep its value from another candidate successor, which could hide reachable states. The same could happen after `ENABLED`.
+- An operator that takes an operator argument can be used through a parameterized `INSTANCE`.
+- `@` inside a `CASE`, `LET` or quantifier that is passed to an operator in an `EXCEPT` update, or inside a record or function set, stopped with an "unknown name" error.
+- Using a recursive function such as `F[i \in 1..9] == IF i = 9 THEN x ELSE F[i + 1]` more than once in one state could exhaust the evaluation work limit.
+
+### Changed
+- `LET M == INSTANCE Inner WITH ...` is rejected (exit `3`) when a member calls another operator of `Inner` that needs the substitution. It used to ignore the substitution or fail during evaluation.
+- The TLC differential suite also compares the number of generated states.
+- `serde_json` 1.0.157 is the minimum, which fixes RUSTSEC-2026-0659.
+
 ## [0.2.0] - 2026-12-28
 
-First release on [crates.io](https://crates.io/crates/diodor). Install with `cargo install --locked diodor`, or depend on `diodor = { version = "0.2", default-features = false }`.
+GitHub release only. Do not use it: see the fix in 0.2.1.
 
 ### Changed
 - **Breaking:** the internal workspace crates are renamed from `tla-*` to `diodor-*` (`diodor-config`, `diodor-syntax`, `diodor-values`, `diodor-eval`, `diodor-search`, `diodor-temporal`, `diodor-model`, `diodor-order`). `diodor::conformance::Limits::temporal` is now `diodor_temporal::Limits`.
 - **Breaking:** `Counterexample` and `TraceStep` are `#[non_exhaustive]`, so later releases can add fields. Match them with `..`.
-- All nine crates are published to crates.io and released in lockstep with `diodor`. Depend on `diodor`; the component crates may change their API in any 0.x minor release.
+- All nine crates are prepared for crates.io and released in lockstep with `diodor`. Depend on `diodor`; the component crates may change their API in any 0.x minor release.
 - MSRV raised from `1.100.0` to `1.100.1`.
 - Every crate archive includes `LICENSE` and `THIRD_PARTY_LICENSES.md`, which carry the notices for the TLC-derived tables. Archives leave out the integration tests under each crate's `tests/`, which need fixtures from the repository root; run them from a repository checkout.
 - The release workflow resolves annotated tags to their commit before building.

@@ -1,7 +1,6 @@
 //! Startup shape inference, physical slot allocation, and state flatten/unflatten
 //! reconstruction for sub-slot state flattening.
 
-use std::collections::HashSet;
 use std::ops::ControlFlow;
 
 use diodor_eval::relation::{Event, Invocation, Relation};
@@ -299,6 +298,14 @@ fn infer_inner_dom2(
     Some(dom2)
 }
 
+/// Whether sub-slot state flattening is enabled (`DIODOR_FLATTEN` != `0`/`off`/`false`).
+pub(super) fn flatten_enabled() -> bool {
+    !matches!(
+        std::env::var("DIODOR_FLATTEN").ok().as_deref(),
+        Some("0" | "off" | "false")
+    )
+}
+
 /// Select a subset of `candidates` fitting within `MAX_TOTAL_PHYS_SLOTS` and
 /// construct a concrete [`FlattenPlan`].
 pub(super) fn build_plan(
@@ -315,11 +322,8 @@ pub(super) fn build_plan(
     if selected.is_empty() {
         return None;
     }
-    let existing = collect_existing_names(model);
-    let prefix = choose_unique_prefix(&existing, "__tla_fl_");
-    let spec_prefix = choose_unique_prefix(&existing, "__tla_fsp_");
-    let temp_prefix = choose_unique_prefix(&existing, "__tla_fk_");
-    let (phys_names, per_orig_names) = assign_physical_names(&orig_var_names, &selected, &prefix);
+    // `!` cannot occur in a source identifier, so no local name can hide these.
+    let (phys_names, per_orig_names) = assign_physical_names(&orig_var_names, &selected, "!fl_");
     debug_assert!(
         phys_names.len() <= MAX_TOTAL_PHYS_SLOTS,
         "physical slot count exceeds dirty_mask budget"
@@ -342,12 +346,8 @@ pub(super) fn build_plan(
         .enumerate()
         .map(|(i, n)| (n.clone(), i))
         .collect();
-    let spec_names = (0..MAX_SPEC_OPS)
-        .map(|i| format!("{spec_prefix}{i}"))
-        .collect();
-    let temp_key_names = (0..MAX_TEMP_KEYS)
-        .map(|i| format!("{temp_prefix}{i}"))
-        .collect();
+    let spec_names = (0..MAX_SPEC_OPS).map(|i| format!("!fsp_{i}")).collect();
+    let temp_key_names = (0..MAX_TEMP_KEYS).map(|i| format!("!fk_{i}")).collect();
     Some(FlattenPlan {
         orig_var_names,
         phys_names,
@@ -381,43 +381,6 @@ fn select_within_budget(
         }
     }
     selected
-}
-
-fn collect_existing_names(model: &Model<'_, '_, '_, '_>) -> HashSet<String> {
-    let mut names = HashSet::new();
-    let executable = model.executable();
-    for decl in executable.program().declarations() {
-        names.insert(executable.evaluator_name(decl.id).to_owned());
-        if let Some(name) = decl.name {
-            names.insert(name.to_owned());
-        }
-    }
-    for name in model.environment().variable_names() {
-        names.insert(name.clone());
-    }
-    names
-}
-
-fn choose_unique_prefix(existing: &HashSet<String>, base: &str) -> String {
-    let mut prefix = base.to_owned();
-    let max_steps = existing.iter().map(String::len).max().unwrap_or(0) + 2;
-    let mut steps = 0_usize;
-    while existing.iter().any(|n| n.starts_with(&prefix)) {
-        debug_assert!(
-            steps < max_steps,
-            "choose_unique_prefix exceeded bound {max_steps}"
-        );
-        if steps >= max_steps {
-            break;
-        }
-        steps += 1;
-        prefix.push('_');
-    }
-    debug_assert!(
-        !existing.iter().any(|n| n.starts_with(&prefix)),
-        "chosen prefix must not collide with existing identifiers"
-    );
-    prefix
 }
 
 fn assign_physical_names(

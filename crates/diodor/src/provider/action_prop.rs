@@ -1,5 +1,6 @@
 mod antecedent;
 mod antecedent_analyze;
+mod antecedent_bind;
 mod antecedent_classify;
 mod antecedent_proof;
 mod eval;

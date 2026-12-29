@@ -13,6 +13,12 @@ use crate::{
     standard,
 };
 
+mod keys;
+mod local_instance;
+
+pub(crate) use keys::inst_param_key;
+use local_instance::LocalInstance;
+
 #[derive(Default)]
 pub(crate) struct ConstPool {
     values: Vec<Value>,
@@ -57,12 +63,6 @@ enum Reference<'src> {
     Local(Local<'src>),
 }
 
-#[derive(Clone)]
-struct LocalInstance<'p> {
-    module: &'p str,
-    substitutions: BTreeMap<&'p str, Expr<'p>>,
-}
-
 #[derive(Clone, Copy)]
 struct LookupContext<'p> {
     module: &'p str,
@@ -83,6 +83,8 @@ pub(crate) struct Resolver<'program, 'ast, 'src, 'errors> {
     local_instances: Vec<BTreeMap<&'program str, LocalInstance<'program>>>,
     active_local_substs: Vec<BTreeMap<&'program str, Expr<'program>>>,
     allow_self: bool,
+    /// Keys that inlined substitutions may read, so binders must not reuse them.
+    reserved: Vec<BTreeSet<&'program str>>,
 }
 
 impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
@@ -110,6 +112,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             local_instances: Vec::new(),
             active_local_substs: Vec::new(),
             allow_self: false,
+            reserved: Vec::new(),
         }
     }
 
@@ -117,7 +120,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         &mut self,
         expr: &mut Expr<'p>,
         prefix: &[Signature<'p>],
-        parameters: &[Signature<'p>],
+        parameters: &mut [Signature<'p>],
     ) {
         if !prefix.is_empty() {
             self.lexical.push(BTreeMap::new());
@@ -128,7 +131,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         }
         self.lexical.push(BTreeMap::new());
         for parameter in parameters {
-            self.formal(parameter.name, parameter.arity);
+            self.formal(&mut parameter.name, parameter.arity);
         }
         self.resolve(expr, 0);
         self.lexical.pop();
@@ -157,8 +160,8 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             }
             let prev = std::mem::replace(&mut self.allow_self, true);
             self.lexical.push(BTreeMap::new());
-            for bound in bounds.iter() {
-                self.binder(&bound.binder);
+            for bound in bounds.iter_mut() {
+                self.binder(&mut bound.binder);
             }
             self.resolve(body, 0);
             self.lexical.pop();
@@ -198,17 +201,6 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
     fn error(&mut self, span: Span, kind: Kind, message: impl Into<String>) {
         self.errors
             .at_source(self.declaration.module, span, kind, message);
-    }
-
-    fn formal(&mut self, name: Name<'p>, arity: usize) {
-        self.insert(
-            name,
-            Local {
-                key: name.text,
-                arity,
-                formals: vec![0; arity],
-            },
-        );
     }
 
     fn insert(&mut self, name: Name<'p>, local: Local<'p>) {
@@ -363,16 +355,10 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         let name = match &mut expr.kind {
             E::Group(inner) => return self.argument(inner, arity, at),
             E::Lambda { parameters, body } => {
-                self.arity(
-                    Name {
-                        text: "LAMBDA",
-                        span: expr.span,
-                    },
-                    arity,
-                    parameters.len(),
-                );
+                let (text, span) = ("LAMBDA", expr.span);
+                self.arity(Name { text, span }, arity, parameters.len());
                 self.lexical.push(BTreeMap::new());
-                for &parameter in parameters.iter() {
+                for parameter in parameters.iter_mut() {
                     self.formal(parameter, 0);
                 }
                 self.resolve(body, at);
@@ -394,6 +380,11 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
                 return;
             }
         };
+        self.check_helper(name);
+        if let Some(kind) = self.substituted_operator(name.text, arity, at) {
+            expr.kind = kind;
+            return;
+        }
         match self.lookup(name) {
             Some(Reference::Global(decl)) => {
                 self.arity(name, arity, decl.arity);
@@ -422,6 +413,32 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         }
     }
 
+    /// The operator that the enclosing instance substitutes for `name`.
+    fn substituted_operator(&mut self, name: &str, arity: usize, at: usize) -> Option<E<'p>> {
+        if self.in_inner_lexical(name) {
+            return None;
+        }
+        if let Some(value) = self.local_substitution(name) {
+            return Some(value.kind.clone());
+        }
+        let inst = &self.program.instances[self.context.instance?];
+        let substitution = inst.substitutions.iter().find(|s| s.target.text == name)?;
+        let mut value = substitution.value.clone();
+        let owner = LookupContext {
+            module: inst.owner_module,
+            order: inst.owner_order,
+            instance: None,
+        };
+        let saved_ctx = std::mem::replace(&mut self.context, owner);
+        let saved_tail = self.lexical.split_off(self.prefix_frames);
+        let saved_prefix = std::mem::replace(&mut self.prefix_frames, 0);
+        self.argument(&mut value, arity, at);
+        self.context = saved_ctx;
+        self.prefix_frames = saved_prefix;
+        self.lexical.extend(saved_tail);
+        Some(value.kind)
+    }
+
     fn symbol(
         &mut self,
         operator: Operator<'p>,
@@ -439,9 +456,10 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             self.arity(name, binding.arity, arity);
             return Some(local(self, binding.key));
         }
-        let scope = &self.program.scopes[self.declaration.module];
+        let scope = &self.program.scopes[self.context.module];
         if scope.names.contains_key(name.text) || standard::imported(operator.kind, arity).is_some()
         {
+            self.check_helper(name);
             if let Some(Reference::Global(decl)) = self.lookup(name) {
                 self.arity(name, decl.arity, arity);
                 return Some(local(self, &decl.key));
@@ -471,6 +489,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         {
             return kind;
         }
+        self.check_helper(token);
         match self.lookup(token) {
             Some(Reference::Global(decl)) => {
                 self.arity(token, decl.arity, 0);
@@ -723,7 +742,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
                 QuantifierBindings::Bounded(bounds) => self.bounded(bounds, body, at),
                 QuantifierBindings::Unbounded(names) => {
                     self.lexical.push(BTreeMap::new());
-                    for &name in names.iter() {
+                    for name in names.iter_mut() {
                         self.formal(name, 0);
                     }
                     self.resolve(body, at);
@@ -745,8 +764,9 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         }
     }
 
-    fn binder(&mut self, binder: &Binder<'p>) {
-        for &name in binder_names(binder) {
+    fn binder(&mut self, binder: &mut Binder<'p>) {
+        let (Binder::Names(names) | Binder::Tuple { names, .. }) = binder;
+        for name in names {
             self.formal(name, 0);
         }
     }
@@ -757,7 +777,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         }
         self.lexical.push(BTreeMap::new());
         for bound in bounds {
-            self.binder(&bound.binder);
+            self.binder(&mut bound.binder);
         }
         self.resolve(body, at);
         self.lexical.pop();
@@ -827,9 +847,9 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             match &mut definition.kind {
                 L::Recursive(parameters) => {
                     for parameter in parameters {
-                        let name = formal_name(parameter);
+                        let mut name = formal_name(parameter);
                         forwards.insert(name.text, name.span);
-                        self.formal(name, parameter.arity);
+                        self.formal(&mut name, parameter.arity);
                         parameter.name = OperatorName::Named(name);
                     }
                     kept.push(definition);
@@ -850,22 +870,24 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
                         self.resolve(&mut bound.domain, at);
                     }
                     // A recursive function can refer to its own value in its body.
+                    let key = self.binder_key(*name);
                     self.lexical.push(BTreeMap::new());
-                    self.formal(*name, 0);
+                    self.bind_as(*name, key, 0);
                     for bound in bounds {
-                        self.binder(&bound.binder);
+                        self.binder(&mut bound.binder);
                     }
                     self.resolve(body, at);
                     self.lexical.pop();
-                    self.formal(*name, 0);
+                    self.bind_as(*name, key, 0);
+                    name.text = key;
                     kept.push(definition);
                 }
                 L::Instance {
                     name,
+                    parameters,
                     module,
                     substitutions,
-                    ..
-                } => self.let_instance(*name, *module, substitutions, at),
+                } => self.let_instance((*name, parameters), *module, substitutions, at),
             }
         }
         *definitions = kept;
@@ -892,15 +914,23 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         let spelling = operator_name(*name, parameters.len());
         self.lexical.push(BTreeMap::new());
         for parameter in parameters.iter_mut() {
-            let formal = formal_name(parameter);
-            self.formal(formal, parameter.arity);
+            let mut formal = formal_name(parameter);
+            self.formal(&mut formal, parameter.arity);
             parameter.name = OperatorName::Named(formal);
         }
         self.resolve(body, at);
         self.lexical.pop();
         let arity = parameters.len();
+        let declared = forwards
+            .contains_key(spelling.text)
+            .then(|| self.frame().get(spelling.text).map(|local| local.key))
+            .flatten();
+        let key = match declared {
+            Some(key) => key,
+            None => self.binder_key(spelling),
+        };
         let operator = Local {
-            key: spelling.text,
+            key,
             arity,
             formals: parameters.iter().map(|parameter| parameter.arity).collect(),
         };
@@ -914,36 +944,14 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         } else {
             self.insert(spelling, operator);
         }
-        *name = OperatorName::Named(spelling);
-    }
-
-    fn let_instance(
-        &mut self,
-        name: Option<Name<'p>>,
-        module: Name<'p>,
-        substitutions: &mut [(Name<'p>, Expr<'p>)],
-        at: usize,
-    ) {
-        let mut subst_map = BTreeMap::new();
-        for (target, val) in substitutions.iter_mut() {
-            self.resolve(val, at);
-            subst_map.insert(target.text, val.clone());
-        }
-        if let Some(inst_name) = name
-            && let Some(frame) = self.local_instances.last_mut()
-        {
-            frame.insert(
-                inst_name.text,
-                LocalInstance {
-                    module: module.text,
-                    substitutions: subst_map,
-                },
-            );
-        }
+        *name = OperatorName::Named(Name {
+            text: key,
+            span: spelling.span,
+        });
     }
 
     fn resolve_call(&mut self, expr: &mut Expr<'p>, at: usize) {
-        if self.resolve_instance_call(expr, at) {
+        if self.call_local_substitution(expr, at) || self.resolve_instance_call(expr, at) {
             return;
         }
         let (E::Call { name, arguments }
@@ -953,6 +961,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         else {
             return;
         };
+        self.check_helper(*name);
         let (resolved, slot) = self.named(*name, arguments, at);
         name.text = resolved;
         if let Some(slot) = slot {
@@ -1230,6 +1239,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         at: usize,
     ) {
         let decl = self.program.declaration(target_id);
+        self.check_helper_declaration(member, decl);
         self.references
             .insert(member.span.start.offset, (member.span, target_id));
         self.arity(member, decl.arity, args.len());
@@ -1259,150 +1269,6 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
                 arguments: args,
             };
         }
-    }
-
-    fn resolve_local_instance_ref(
-        &mut self,
-        expr: &mut Expr<'p>,
-        local_inst: &LocalInstance<'p>,
-        member: Name<'p>,
-        mut args: Vec<Expr<'p>>,
-        at: usize,
-    ) {
-        for arg in &mut args {
-            self.resolve(arg, at);
-        }
-        let Some(target_scope) = self.program.scopes.get(local_inst.module) else {
-            self.error(
-                member.span,
-                Kind::MissingModule,
-                format!("unknown module {:?}", local_inst.module),
-            );
-            return;
-        };
-        let Some(entry) = target_scope
-            .exports
-            .get(member.text)
-            .or_else(|| target_scope.names.get(member.text))
-        else {
-            self.error(
-                member.span,
-                Kind::UnknownName,
-                format!(
-                    "unknown member {:?} in {:?}",
-                    member.text, local_inst.module
-                ),
-            );
-            return;
-        };
-        let decl = self.program.declaration(entry.id);
-        self.arity(member, decl.arity, args.len());
-        let Some(body_ast) = decl.body else {
-            self.error(
-                member.span,
-                Kind::Unsupported("local instance member"),
-                "member has no body",
-            );
-            return;
-        };
-        self.inline_local_instance_body(expr, decl, (body_ast, local_inst), (member, args), at);
-    }
-
-    fn inline_local_instance_body(
-        &mut self,
-        expr: &mut Expr<'p>,
-        decl: &'p Declaration<'ast, 'src>,
-        (body_ast, local_inst): (&'p Expr<'p>, &LocalInstance<'p>),
-        (member, args): (Name<'p>, Vec<Expr<'p>>),
-        at: usize,
-    ) {
-        let mut cloned = body_ast.clone();
-        let saved_ctx = self.context;
-        let saved_lexical = std::mem::take(&mut self.lexical);
-        let saved_prefix = std::mem::replace(&mut self.prefix_frames, 0);
-        self.context = LookupContext {
-            module: decl.module,
-            order: decl.order,
-            instance: None,
-        };
-        self.active_local_substs
-            .push(local_inst.substitutions.clone());
-        if decl.parameters.is_empty() {
-            self.resolve(&mut cloned, at);
-            self.active_local_substs.pop();
-            self.context = saved_ctx;
-            self.lexical = saved_lexical;
-            self.prefix_frames = saved_prefix;
-            expr.kind = cloned.kind;
-            return;
-        }
-        let op_name = Name {
-            text: "__inst_op",
-            span: member.span,
-        };
-        let formals: Vec<_> = decl
-            .parameters
-            .iter()
-            .map(|p| FormalParameter {
-                name: OperatorName::Named(p.name),
-                arity: p.arity,
-                span: p.span,
-            })
-            .collect();
-        self.lexical.push(BTreeMap::new());
-        for p in decl.parameters {
-            self.formal(p.name, p.arity);
-        }
-        self.resolve(&mut cloned, at);
-        self.lexical.pop();
-        self.active_local_substs.pop();
-        self.context = saved_ctx;
-        self.lexical = saved_lexical;
-        self.prefix_frames = saved_prefix;
-        expr.kind = E::Let {
-            definitions: vec![LocalDefinition {
-                kind: L::Operator {
-                    name: OperatorName::Named(op_name),
-                    parameters: formals,
-                    local: false,
-                    body: cloned,
-                },
-                span: member.span,
-            }],
-            body: Box::new(Expr {
-                kind: E::Call {
-                    name: op_name,
-                    arguments: args,
-                },
-                span: expr.span,
-            }),
-        };
-    }
-}
-
-pub(crate) const fn inst_param_key(index: usize) -> Option<&'static str> {
-    const KEYS: [&str; 16] = [
-        "__inst_p0",
-        "__inst_p1",
-        "__inst_p2",
-        "__inst_p3",
-        "__inst_p4",
-        "__inst_p5",
-        "__inst_p6",
-        "__inst_p7",
-        "__inst_p8",
-        "__inst_p9",
-        "__inst_p10",
-        "__inst_p11",
-        "__inst_p12",
-        "__inst_p13",
-        "__inst_p14",
-        "__inst_p15",
-    ];
-    if index < KEYS.len() {
-        Some(KEYS[index])
-    } else {
-        None
     }
 }
 

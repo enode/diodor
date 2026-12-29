@@ -242,9 +242,9 @@ impl<'m, 'p> AntecedentAnalyzer<'m, 'p, '_> {
         let (_, params, body) = resolve_user_operator(self.model, slot, arguments.len())?;
         self.eval_depth += 1;
         let saved = self.param_exprs.clone();
-        for (formal, arg) in params.iter().zip(arguments.iter()) {
-            self.param_exprs
-                .insert(formal.name.text, self.resolve_ident(arg));
+        if !self.bind_params(params, arguments) {
+            self.eval_depth -= 1;
+            return None;
         }
         let bound = match &self.resolve_ident(body).kind {
             ExprKind::If {
@@ -332,9 +332,9 @@ impl<'m, 'p> AntecedentAnalyzer<'m, 'p, '_> {
             return false;
         }
         let saved = self.param_exprs.clone();
-        for (formal, arg) in params.iter().zip(arguments.iter()) {
-            self.param_exprs
-                .insert(formal.name.text, self.resolve_ident(arg));
+        if !self.bind_params(params, arguments) {
+            self.visiting.remove(&eff_id);
+            return false;
         }
         let ok = self.prove_indexed_model_elem(body);
         self.param_exprs = saved;
@@ -509,9 +509,8 @@ impl<'m, 'p> AntecedentAnalyzer<'m, 'p, '_> {
             return false;
         };
         let saved = self.param_exprs.clone();
-        for (formal, arg) in params.iter().zip(arguments.iter()) {
-            self.param_exprs
-                .insert(formal.name.text, self.resolve_ident(arg));
+        if !self.bind_params(params, arguments) {
+            return false;
         }
         let ok = match &self.resolve_ident(body).kind {
             ExprKind::If {
@@ -573,9 +572,8 @@ impl<'m, 'p> AntecedentAnalyzer<'m, 'p, '_> {
             return false;
         };
         let saved = self.param_exprs.clone();
-        for (formal, arg) in params.iter().zip(arguments.iter()) {
-            self.param_exprs
-                .insert(formal.name.text, self.resolve_ident(arg));
+        if !self.bind_params(params, arguments) {
+            return false;
         }
         let ok = match &self.resolve_ident(body).kind {
             ExprKind::If {
@@ -668,9 +666,9 @@ impl<'m, 'p> AntecedentAnalyzer<'m, 'p, '_> {
                 let (_, params, body) = resolve_user_operator(self.model, *slot, arguments.len())?;
                 self.eval_depth += 1;
                 let saved = self.param_exprs.clone();
-                for (formal, arg) in params.iter().zip(arguments.iter()) {
-                    self.param_exprs
-                        .insert(formal.name.text, self.resolve_ident(arg));
+                if !self.bind_params(params, arguments) {
+                    self.eval_depth -= 1;
+                    return None;
                 }
                 let res = self.prove_model_array_total(body);
                 self.param_exprs = saved;

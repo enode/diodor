@@ -37,6 +37,8 @@ pub struct Declaration<'ast, 'src> {
     pub(crate) order: usize,
     pub(crate) function_bounds: Option<&'ast [Bound<'src>]>,
     pub(crate) instance: Option<usize>,
+    /// Parameters of the instance, which come before the operator's own.
+    pub(crate) instance_parameters: &'ast [Signature<'src>],
     pub(crate) origin: Option<DeclarationId>,
 }
 
@@ -61,6 +63,29 @@ pub struct DeclarationInfo<'ast, 'src> {
     pub parameters: &'ast [Signature<'src>],
     /// Original expression body, if present.
     pub body: Option<&'ast Expr<'src>>,
+}
+
+impl<'src> Declaration<'_, 'src> {
+    pub(crate) fn formal(&self, index: usize) -> Option<&Signature<'src>> {
+        self.instance_parameters
+            .iter()
+            .chain(self.parameters)
+            .nth(index)
+    }
+
+    /// A copy of `body`, with the bounds restored for a function definition.
+    pub(crate) fn source_expr(&self, body: &Expr<'src>) -> Expr<'src> {
+        match self.function_bounds {
+            Some(bounds) => Expr {
+                span: self.span.unwrap_or(body.span),
+                kind: ExprKind::Function {
+                    bounds: bounds.to_vec(),
+                    body: Box::new(body.clone()),
+                },
+            },
+            None => body.clone(),
+        }
+    }
 }
 
 impl<'ast, 'src> std::ops::Deref for Declaration<'ast, 'src> {
@@ -303,26 +328,18 @@ impl<'ast, 'src> Program<'ast, 'src> {
             self.in_root_extends(declaration.module) || declaration.instance.is_some();
         let body =
             declaration.body.filter(|_| should_lower).map(|source| {
-                let mut expr = if let Some(bounds) = declaration.function_bounds {
-                    Expr {
-                        span: declaration.span.unwrap_or(source.span),
-                        kind: ExprKind::Function {
-                            bounds: bounds.to_vec(),
-                            body: Box::new(source.clone()),
-                        },
-                    }
-                } else {
-                    source.clone()
-                };
+                let mut expr = declaration.source_expr(source);
                 let inst_params: &[Signature<'src>] = declaration
                     .instance
                     .map_or(&[], |inst_id| self.instances[inst_id].parameters);
                 let mut resolver =
                     resolve::Resolver::new(self, declaration, state_names, const_pool, errors);
+                let mut signatures = lower_signatures(inst_params, declaration.parameters);
                 if declaration.function_bounds.is_some() {
                     resolver.function_body_with_prefix(&mut expr, inst_params);
                 } else {
-                    resolver.body_with_prefix(&mut expr, inst_params, declaration.parameters);
+                    let own = &mut signatures[inst_params.len()..];
+                    resolver.body_with_prefix(&mut expr, inst_params, own);
                 }
                 uses.extend(resolver.references.values().map(|&(_, id)| id));
                 references.extend(resolver.references.into_iter().map(
@@ -339,7 +356,8 @@ impl<'ast, 'src> Program<'ast, 'src> {
                 ));
                 Body {
                     expr,
-                    parameters: lower_parameters(inst_params, declaration.parameters),
+                    parameters: lower_parameters(&signatures),
+                    signatures,
                 }
             });
         (body, uses)
@@ -648,6 +666,7 @@ impl<'ast, 'src> Builder<'ast, 'src> {
             synth.body = orig.body;
             synth.function_bounds = orig.function_bounds;
             synth.instance = Some(instance_id);
+            synth.instance_parameters = parameters;
             synth.origin = root_origin;
             let synth_id = self.program.insert(synth);
             members.insert(orig_id, synth_id);
@@ -892,34 +911,31 @@ impl<'ast, 'src> Program<'ast, 'src> {
     }
 }
 
-fn lower_parameters<'src>(
+/// Formals as the lowered body names them: instance parameters, then the operator's own.
+fn lower_signatures<'src>(
     inst_params: &[Signature<'src>],
     parameters: &[Signature<'src>],
-) -> Vec<Parameter<'src>> {
-    inst_params
+) -> Vec<Signature<'src>> {
+    let mut signatures = inst_params.to_vec();
+    for (index, signature) in signatures.iter_mut().enumerate() {
+        if let Some(key) = resolve::inst_param_key(index) {
+            signature.name.text = key;
+        }
+    }
+    signatures.extend_from_slice(parameters);
+    signatures
+}
+
+fn lower_parameters<'src>(signatures: &[Signature<'src>]) -> Vec<Parameter<'src>> {
+    signatures
         .iter()
-        .enumerate()
-        .map(|(index, formal)| {
-            let name = resolve::inst_param_key(index).unwrap_or(formal.name.text);
-            if formal.arity == 0 {
-                Parameter::Value(name)
-            } else {
-                Parameter::Operator {
-                    name,
-                    arity: formal.arity,
-                }
-            }
+        .map(|formal| match formal.arity {
+            0 => Parameter::Value(formal.name.text),
+            arity => Parameter::Operator {
+                name: formal.name.text,
+                arity,
+            },
         })
-        .chain(parameters.iter().map(|formal| {
-            if formal.arity == 0 {
-                Parameter::Value(formal.name.text)
-            } else {
-                Parameter::Operator {
-                    name: formal.name.text,
-                    arity: formal.arity,
-                }
-            }
-        }))
         .collect()
 }
 
@@ -944,6 +960,7 @@ const fn new_declaration<'ast, 'src>(
         order: 0,
         function_bounds: None,
         instance: None,
+        instance_parameters: &[],
         origin: None,
     }
 }
@@ -952,6 +969,7 @@ const fn new_declaration<'ast, 'src>(
 struct Body<'src> {
     expr: Expr<'src>,
     parameters: Vec<Parameter<'src>>,
+    signatures: Vec<Signature<'src>>,
 }
 
 /// A checked global reference, with its original token location.
@@ -1043,6 +1061,13 @@ impl<'program, 'ast, 'src> Executable<'program, 'ast, 'src> {
     #[must_use]
     pub fn parameters(&self, id: DeclarationId) -> Option<&[Parameter<'program>]> {
         Some(&self.bodies[id.0].as_ref()?.parameters)
+    }
+
+    /// Formals under the names that the lowered body uses. These include instance
+    /// parameters and can differ from the source spelling.
+    #[must_use]
+    pub fn signatures(&self, id: DeclarationId) -> Option<&[Signature<'program>]> {
+        Some(&self.bodies[id.0].as_ref()?.signatures)
     }
 
     pub(crate) fn standard_environment(&self) -> Environment<'_, 'program> {

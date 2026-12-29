@@ -8,6 +8,7 @@
 //! function maps. Logical `ValueFrame`s are reconstructed on demand only for
 //! witness traces, error traces, or observers inspecting raw states.
 
+mod call_args;
 pub(crate) mod packed_direct;
 mod plan;
 mod rewrite;
@@ -53,19 +54,12 @@ use super::{
     VisitedMode, evaluation, native_error, require_uncaptured,
 };
 
+pub(in crate::provider) use call_args::may_mention;
 use plan::{
     CandidateVar, FlattenPlan, OrigVarMapping, build_plan, filter_candidates_for_symmetry,
-    infer_candidates, probe_init_states,
+    flatten_enabled, infer_candidates, probe_init_states,
 };
 use rewrite::{RewriteError, RewrittenModel, rewrite_model};
-
-/// Whether sub-slot state flattening is enabled (`DIODOR_FLATTEN` != `0`/`off`/`false`).
-pub(super) fn flatten_enabled() -> bool {
-    !matches!(
-        std::env::var("DIODOR_FLATTEN").ok().as_deref(),
-        Some("0" | "off" | "false")
-    )
-}
 
 /// Attempt to run safety BFS using shape-inferred sub-slot state flattening.
 /// Returns `None` if gated off, no variable qualifies, or rewriting bails out.

@@ -9,6 +9,7 @@ use diodor_syntax::{
 };
 use diodor_values::Value;
 
+use super::call_args::reads_at;
 use super::plan::{DomainSpec, OrigVarMapping};
 use super::rewrite::{
     LexicalEntry, MAX_INLINE_DEPTH, RewriteError, RewriteResult, Rewriter, make_and_junction,
@@ -710,39 +711,13 @@ where
         span: Span,
     ) -> RewriteResult<Expr<'a>> {
         let mark = self.locals.len();
-        let mut let_bindings: Vec<(&'p str, Expr<'a>)> = Vec::new();
-        for (param, arg) in params.iter().zip(arguments.iter()) {
-            let diodor_eval::Parameter::Value(pname) = *param else {
-                self.locals.truncate(mark);
-                return Err(RewriteError::Abort);
-            };
-            if let Some(val) = self.eval_const_orig(arg) {
-                self.locals.push((pname, LexicalEntry::Const(val)));
-            } else if matches!(strip_groups(arg).kind, ExprKind::Identifier(aname) if aname == pname)
-                && matches!(self.lookup_local(pname), Some(LexicalEntry::Dynamic))
-            {
-                self.locals.push((pname, LexicalEntry::Dynamic));
-            } else {
-                let arg_rw = match self.rewrite_expr(arg) {
-                    Ok(rw) => rw,
-                    Err(e) => {
-                        self.locals.truncate(mark);
-                        return Err(e);
-                    }
-                };
-                let_bindings.push((pname, arg_rw));
-                self.locals.push((pname, LexicalEntry::Dynamic));
-            }
-        }
+        let bindings = self.bind_call_arguments(params, arguments)?;
         self.inline_depth += 1;
         let rewritten = self.rewrite_next_node(body, branch, false);
         self.inline_depth -= 1;
+        self.release_call_arguments(&bindings);
         self.locals.truncate(mark);
-        let mut out = rewritten?;
-        for (pname, arg_expr) in let_bindings.into_iter().rev() {
-            out = make_let_single(pname, arg_expr, out, span);
-        }
-        Ok(out)
+        Ok(bindings.wrap(rewritten?, span))
     }
 
     fn rewrite_next_atom(
@@ -1153,7 +1128,7 @@ where
         if let Some((v1, d1_expr, inner_body)) = Self::peel_single_func_comprehension(stripped)
             && self.const_domain_matches(d1_expr, dom1)
             && let Some((v2, d2_expr, leaf_body)) = Self::peel_single_func_comprehension(inner_body)
-            && self.const_domain_matches(d2_expr, dom2)
+            && self.inner_domain_matches(v1, d2_expr, dom2)
         {
             return self.rewrite_2d_comprehension(
                 dom1,
@@ -1287,7 +1262,7 @@ where
         if let Some((v2, d2_expr, body)) = Self::peel_single_func_comprehension(stripped)
             && self.const_domain_matches(d2_expr, dom2)
         {
-            if expr_uses_at_shallow(body) {
+            if reads_at(body) {
                 return Err(RewriteError::DisqualifyVar(orig_slot));
             }
             return self.eval_row_body(dom2, v2, body).map(Some);
@@ -1324,58 +1299,39 @@ where
         else {
             return Ok(None);
         };
-        if expr_uses_at_shallow(body) {
+        if reads_at(body) {
             return Err(RewriteError::DisqualifyVar(orig_slot));
         }
-        let mark = self.locals.len();
-        let mut let_args: Vec<(&'p str, Expr<'a>)> = Vec::new();
-        for (param, arg) in params.iter().zip(arguments.iter()) {
-            let diodor_eval::Parameter::Value(pname) = *param else {
-                self.locals.truncate(mark);
-                return Ok(None);
-            };
-            if let Some(val) = self.eval_const_orig(arg) {
-                self.locals.push((pname, LexicalEntry::Const(val)));
-            } else {
-                if expr_uses_at_shallow(arg) {
-                    self.locals.truncate(mark);
-                    return Err(RewriteError::DisqualifyVar(orig_slot));
-                }
-                let arg_rw = self.rewrite_expr(arg);
-                match arg_rw {
-                    Ok(rw) => {
-                        let_args.push((pname, rw));
-                        self.locals.push((pname, LexicalEntry::Dynamic));
-                    }
-                    Err(e) => {
-                        self.locals.truncate(mark);
-                        return Err(e);
-                    }
-                }
-            }
+        if arguments
+            .iter()
+            .any(|arg| reads_at(arg) && self.eval_const_orig(arg).is_none())
+        {
+            return Err(RewriteError::DisqualifyVar(orig_slot));
         }
-        if !self.const_domain_matches(d2_expr, dom2) {
-            self.locals.truncate(mark);
+        if !params
+            .iter()
+            .all(|param| matches!(param, diodor_eval::Parameter::Value(_)))
+        {
             return Ok(None);
         }
-        self.inline_depth += 1;
-        let row_res = self.eval_row_body(dom2, v2, body);
-        self.inline_depth -= 1;
+        let mark = self.locals.len();
+        let bindings = self.bind_call_arguments(params, arguments)?;
+        let row = if self.const_domain_matches(d2_expr, dom2) {
+            self.inline_depth += 1;
+            let row = self.eval_row_body(dom2, v2, body);
+            self.inline_depth -= 1;
+            row.map(Some)
+        } else {
+            Ok(None)
+        };
+        self.release_call_arguments(&bindings);
         self.locals.truncate(mark);
-        let mut row = row_res?;
-        if !let_args.is_empty() {
-            for cell in &mut row {
-                let mut wrapped = cell.clone();
-                for (pname, arg_expr) in let_args.iter().rev() {
-                    if expr_mentions_ident(&wrapped, pname) {
-                        let wspan = wrapped.span;
-                        wrapped = make_let_single(pname, arg_expr.clone(), wrapped, wspan);
-                    }
-                }
-                *cell = wrapped;
-            }
-        }
-        Ok(Some(row))
+        Ok(row?.map(|cells| {
+            cells
+                .into_iter()
+                .map(|cell| bindings.wrap_if_mentioned(cell))
+                .collect()
+        }))
     }
 
     fn eval_row_body(
@@ -1589,6 +1545,19 @@ where
             return None;
         };
         Some((var.text, &bound.domain, body))
+    }
+
+    /// `binder` hides any constant of the same name in the caller.
+    fn inner_domain_matches(
+        &mut self,
+        binder: &'p str,
+        domain: &'m Expr<'p>,
+        expected: &DomainSpec,
+    ) -> bool {
+        self.locals.push((binder, LexicalEntry::Dynamic));
+        let matches = self.const_domain_matches(domain, expected);
+        self.locals.pop();
+        matches
     }
 
     fn const_domain_matches(&self, dom_expr: &'m Expr<'p>, dom: &DomainSpec) -> bool {
@@ -1949,6 +1918,27 @@ fn substitute_at_scoped<'a>(kind: ExprKind<'a>, replacement: &Expr<'a>) -> ExprK
             domain: domain.map(|d| Box::new(substitute_at(*d, replacement))),
             predicate: Box::new(substitute_at(*predicate, replacement)),
         },
+        ExprKind::RecordSet(mut fields) => {
+            for field in &mut fields {
+                field.value = substitute_at(field.value.clone(), replacement);
+            }
+            ExprKind::RecordSet(fields)
+        }
+        ExprKind::FunctionSet { domain, range } => ExprKind::FunctionSet {
+            domain: Box::new(substitute_at(*domain, replacement)),
+            range: Box::new(substitute_at(*range, replacement)),
+        },
+        ExprKind::CartesianProduct { factors, operators } => ExprKind::CartesianProduct {
+            factors: factors
+                .into_iter()
+                .map(|factor| substitute_at(factor, replacement))
+                .collect(),
+            operators,
+        },
+        ExprKind::Lambda { parameters, body } => ExprKind::Lambda {
+            parameters,
+            body: Box::new(substitute_at(*body, replacement)),
+        },
         other => other,
     }
 }
@@ -1981,81 +1971,5 @@ fn substitute_at_let<'a>(
     ExprKind::Let {
         definitions,
         body: Box::new(substitute_at(body, replacement)),
-    }
-}
-
-fn expr_uses_at_shallow(expr: &Expr<'_>) -> bool {
-    match &expr.kind {
-        ExprKind::At => true,
-        ExprKind::Except { target, .. } => expr_uses_at_shallow(target),
-        ExprKind::Group(inner)
-        | ExprKind::Prefix { operand: inner, .. }
-        | ExprKind::Postfix { operand: inner, .. }
-        | ExprKind::Field { target: inner, .. } => expr_uses_at_shallow(inner),
-        ExprKind::Binary { left, right, .. } => {
-            expr_uses_at_shallow(left) || expr_uses_at_shallow(right)
-        }
-        ExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            expr_uses_at_shallow(condition)
-                || expr_uses_at_shallow(then_branch)
-                || expr_uses_at_shallow(else_branch)
-        }
-        ExprKind::Call { arguments, .. }
-        | ExprKind::GlobalCall { arguments, .. }
-        | ExprKind::Tuple(arguments)
-        | ExprKind::Set(arguments) => arguments.iter().any(expr_uses_at_shallow),
-        ExprKind::Index { target, arguments } => {
-            expr_uses_at_shallow(target) || arguments.iter().any(expr_uses_at_shallow)
-        }
-        ExprKind::Record(fields) => fields.iter().any(|f| expr_uses_at_shallow(&f.value)),
-        ExprKind::Junction { items, .. } => items.iter().any(|i| expr_uses_at_shallow(&i.operand)),
-        _ => false,
-    }
-}
-
-fn expr_mentions_ident(expr: &Expr<'_>, needle: &str) -> bool {
-    match &expr.kind {
-        ExprKind::Identifier(n) => *n == needle,
-        ExprKind::Group(inner)
-        | ExprKind::Prefix { operand: inner, .. }
-        | ExprKind::Postfix { operand: inner, .. }
-        | ExprKind::Field { target: inner, .. } => expr_mentions_ident(inner, needle),
-        ExprKind::Binary { left, right, .. } => {
-            expr_mentions_ident(left, needle) || expr_mentions_ident(right, needle)
-        }
-        ExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            expr_mentions_ident(condition, needle)
-                || expr_mentions_ident(then_branch, needle)
-                || expr_mentions_ident(else_branch, needle)
-        }
-        ExprKind::Call { arguments, .. }
-        | ExprKind::GlobalCall { arguments, .. }
-        | ExprKind::Tuple(arguments)
-        | ExprKind::Set(arguments) => arguments.iter().any(|a| expr_mentions_ident(a, needle)),
-        ExprKind::Index { target, arguments } => {
-            expr_mentions_ident(target, needle)
-                || arguments.iter().any(|a| expr_mentions_ident(a, needle))
-        }
-        ExprKind::Record(fields) => fields.iter().any(|f| expr_mentions_ident(&f.value, needle)),
-        ExprKind::Junction { items, .. } => items
-            .iter()
-            .any(|i| expr_mentions_ident(&i.operand, needle)),
-        ExprKind::Let { definitions, body } => {
-            definitions.iter().any(|d| match &d.kind {
-                diodor_syntax::LocalDefinitionKind::Operator { body: b, .. } => {
-                    expr_mentions_ident(b, needle)
-                }
-                _ => false,
-            }) || expr_mentions_ident(body, needle)
-        }
-        _ => false,
     }
 }
