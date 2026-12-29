@@ -63,46 +63,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Benchmarks
 
-On these 24 specs, `diodor` in its default exact mode is faster than TLC on all 24, than `everystate` on 11, and than `tla-ts` on 12 of the 22 it accepts. On `LeastCircularSubstring`, `CheckpointCoordination` and `RaftMerge`, one of the other two is more than three times as fast as `diodor`.
+On these 24 specs, `diodor` in its default exact mode is faster than TLC on all 24, than `everystate` on 12, and than `tla-ts` on 12 of the 22 it accepts. `sTLA+`, which compiles each spec to machine code, is the fastest checker on 23 of the 24, and about 5 times as fast as `diodor` on average (geometric mean).
 
-| Benchmark | Workers | Distinct states | `diodor` (exact) | `diodor` (`--fingerprint`) | `everystate v0.4.14` | `tla-ts v0.0.33` | TLC `v1.8.0` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `queue` *(MIT, `tla-ts`)* | 1w | 44,044 | `0.033s` | `0.033s` | **`0.024s`** | `0.146s` | `0.621s` |
-| `philosophers` *(MIT, `tla-ts`)* | 1w | 128,889 | **`0.042s`** | `0.031s` | `0.097s` | `0.193s` | `1.48s` |
-| `commit` *(MIT, `tla-ts`)* | 1w | 282,251 | **`0.095s`** | `0.070s` | `0.257s` | `0.271s` | `4.57s` |
-| `MCDisruptor_SPMC` | 4w | 8,496 | **`0.085s`** | `0.084s` | `0.179s` | `0.269s` | `1.11s` |
-| `MCDisruptor_MPMC` | 4w | 112,929 | **`0.271s`** | `0.247s` | `0.353s` | `0.775s` | `1.85s` |
-| `ReadersWriters` *(temporal)* | 4w | 21,527 | **`0.108s`** | — | `0.127s` | `0.319s` | `1.84s` |
-| `SlidingPuzzles` *(goal trace)* | 4w | ~24,000 | **`0.147s`** | `0.135s` | `0.289s` | `0.522s` | `1.17s` |
-| `FastPaxos` *(`SYMMETRY`)* | 4w | 25,617 | **`0.341s`** | `0.304s` | `0.573s` | `1.11s` | `9.64s` |
-| `MCLamportMutex` | 4w | 724,274 | **`0.304s`** | `0.240s` | `1.20s` | `1.40s` | `5.93s` |
-| `TLCSailfish1` *(`INSTANCE` + DAG)* | 4w | 109,604 | **`0.758s`** | `0.704s` | `6.99s` | `4.88s` | `11.99s` |
-| `BufferedRandomAccessFile` *(multi-module + props)* | 4w | 3,316 | **`0.199s`** | — | `7.98s` | `2.16s` | `14.92s` |
-| `PaxosCommit` | 4w | 1,321,761 | `11.10s` | `8.03s` | `5.63s` | **`5.33s`** | `33.43s` |
-| `QuorumVotes` *(synthetic, `SYMMETRY`)* | 4w | 829,648 | `10.46s` | `8.31s` | `12.40s` | **`6.20s`** | `41.84s` |
-| `AllocatorImplementation` *(temporal)* | 4w | 17,701 | `2.37s` | — | `1.50s` | **`1.27s`** | `3.67s` |
-| `CoffeeCan1000Beans` *(temporal)* | 4w | 501,500 | `3.09s` | — | **`1.74s`** | `2.90s` | `17.97s` |
-| `GameOfLife` | 4w | 65,536 | `1.07s` | `1.08s` | **`0.354s`** | `0.521s` | `4.20s` |
-| `SlushSmall` | 4w | 274,678 | `1.05s` | `0.950s` | **`0.426s`** | `0.922s` | `3.32s` |
-| `LeastCircularSubstring` | 4w | 1,007,232 | `3.75s` | `3.82s` | **`0.389s`** | `1.71s` | `63.87s` |
-| `CheckpointCoordination` | 4w | 901,692 | `21.09s` | `20.11s` | `16.98s` | **`5.93s`** | `58.32s` |
-| `Percolator` | 4w | 773,718 | `3.36s` | `2.78s` | `3.13s` | **`2.46s`** | `9.21s` |
-| `RaftMerge` | 4w | 908,413 | `17.52s` | `16.78s` | **`4.50s`** | `9.20s` | `20.06s` |
-| `CCFSingleNodeReads` | 4w | 210,806 | `2.62s` | `2.51s` | **`2.51s`** | rejected | `5.69s` |
-| `LedgerChaining` | 4w | 375,963 | `0.593s` | `1.08s` | **`0.567s`** | rejected | `4.35s` |
-| `NeonProposerAcceptor` | 4w | 61,403 | `4.11s` | `3.84s` | **`2.88s`** | `7.76s` | `6.65s` |
+| Benchmark | Workers | Distinct states | `diodor` (exact) | `diodor` (`--fingerprint`) | `sTLA+ v1.13.0` | `everystate v0.4.14` | `tla-ts v0.0.35` | TLC `v1.8.0` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `queue` *(MIT, `tla-ts`)* | 1w | 44,044 | `0.045s` | `0.046s` | **`0.032s`** | `0.034s` | `0.207s` | `0.807s` |
+| `philosophers` *(MIT, `tla-ts`)* | 1w | 128,889 | `0.063s` | `0.045s` | **`0.043s`** | `0.151s` | `0.257s` | `1.93s` |
+| `commit` *(MIT, `tla-ts`)* | 1w | 282,251 | `0.151s` | `0.109s` | **`0.072s`** | `0.420s` | `0.370s` | `6.10s` |
+| `MCDisruptor_SPMC` | 4w | 8,496 | `0.126s` | `0.124s` | **`0.069s`** | `0.262s` | `0.371s` | `1.57s` |
+| `MCDisruptor_MPMC` | 4w | 112,929 | `0.434s` | `0.405s` | **`0.242s`** | `0.534s` | `0.968s` | `2.25s` |
+| `ReadersWriters` *(temporal)* | 4w | 21,527 | `0.141s` | — | **`0.097s`** | `0.174s` | `0.439s` | `2.39s` |
+| `SlidingPuzzles` *(goal trace)* | 4w | ~24,000 | `0.210s` | `0.186s` | **`0.086s`** | `0.418s` | `0.742s` | `1.59s` |
+| `FastPaxos` *(`SYMMETRY`)* | 4w | 25,617 | `0.510s` | `0.460s` | **`0.188s`** | `0.856s` | `1.59s` | `14.91s` |
+| `MCLamportMutex` | 4w | 724,274 | `0.576s` | `0.446s` | **`0.120s`** | `1.70s` | `1.99s` | `7.69s` |
+| `TLCSailfish1` *(`INSTANCE` + DAG)* | 4w | 109,604 | `1.08s` | `1.01s` | **`0.396s`** | `10.49s` | `6.74s` | `18.80s` |
+| `BufferedRandomAccessFile` *(multi-module + props)* | 4w | 3,316 | **`0.268s`** | — | `4.28s` | `12.39s` | `3.09s` | `22.51s` |
+| `PaxosCommit` | 4w | 1,321,761 | `15.65s` | `11.51s` | **`0.501s`** | `8.61s` | `7.65s` | `46.71s` |
+| `QuorumVotes` *(synthetic, `SYMMETRY`)* | 4w | 829,648 | `15.75s` | `12.62s` | **`1.34s`** | `18.08s` | `8.71s` | `60.96s` |
+| `AllocatorImplementation` *(temporal)* | 4w | 17,701 | `3.53s` | — | **`0.179s`** | `2.31s` | `1.95s` | `4.98s` |
+| `CoffeeCan1000Beans` *(temporal)* | 4w | 501,500 | `4.35s` | — | **`0.178s`** | `2.61s` | `3.74s` | `22.09s` |
+| `GameOfLife` | 4w | 65,536 | `1.44s` | `1.46s` | **`0.036s`** | `0.502s` | `0.668s` | `5.54s` |
+| `SlushSmall` | 4w | 274,678 | `1.70s` | `1.53s` | **`0.070s`** | `0.619s` | `1.28s` | `4.28s` |
+| `LeastCircularSubstring` | 4w | 1,007,232 | `5.39s` | `5.34s` | **`0.558s`** | `0.571s` | `2.39s` | `87.97s` |
+| `CheckpointCoordination` | 4w | 901,692 | `31.57s` | `30.10s` | **`2.58s`** | `25.13s` | `8.96s` | `86.31s` |
+| `Percolator` | 4w | 773,718 | `5.26s` | `4.57s` | **`0.535s`** | `4.44s` | `3.37s` | `12.35s` |
+| `RaftMerge` | 4w | 908,413 | `26.10s` | `25.18s` | **`1.17s`** | `6.46s` | `12.35s` | `27.45s` |
+| `CCFSingleNodeReads` | 4w | 210,806 | `3.61s` | `3.47s` | **`1.01s`** | `3.62s` | rejected | `8.22s` |
+| `LedgerChaining` | 4w | 375,963 | `1.01s` | `1.69s` | **`0.223s`** | `0.837s` | rejected | `5.47s` |
+| `NeonProposerAcceptor` | 4w | 61,403 | `6.20s` | `5.73s` | **`0.866s`** | `4.07s` | `11.35s` | `9.40s` |
 
-Measured on 2026-12-28 on a GitHub-hosted `ubuntu-24.04` runner (4 vCPUs of an AMD EPYC 9V45), fastest of three runs each. Bold marks the fastest checker, leaving out `--fingerprint`. The checkers are [`everystate`](https://github.com/mattzcarey/everystate), [`tla-ts`](https://github.com/aidenybai/tla-ts) on Node 26, and the TLC `v1.8.0` build of 2026-12-27 on Java 21 with `-XX:+UseParallelGC`. All of them report the same number of distinct states wherever the search is exhaustive.
+Measured on 2026-12-29 with `diodor` 0.2.1 on a GitHub-hosted `ubuntu-24.04` runner (4 vCPUs of an AMD EPYC 9V74), fastest of three runs each. Bold marks the fastest checker, leaving out `--fingerprint`. The other checkers are [`sTLA+`](https://github.com/vjeux/stlaplus), [`everystate`](https://github.com/mattzcarey/everystate), [`tla-ts`](https://github.com/aidenybai/tla-ts) on Node 26, and the TLC `v1.8.0` build of 2026-12-27 on Java 21 with `-XX:+UseParallelGC`. All of them report the same number of distinct states wherever the search is exhaustive.
 
 Notes:
 - `--fingerprint` is safety-only, so it is left out (`—`) on specs with temporal or action properties.
 - `SlidingPuzzles` stops at an invariant violation, so its state count depends on worker scheduling. Every checker finds the violation (exit code `12`).
-- `rejected` means the checker exits with a parse or semantic error (exit code `150`). `CCFSingleNodeReads` and `LedgerChaining` extend `CommunityModules`, and the benchmark script passes that library only to `diodor` and TLC.
+- `rejected` means the checker exits with a parse or semantic error (exit code `150`). `CCFSingleNodeReads` and `LedgerChaining` extend `CommunityModules`, and the benchmark script passes that library only to `diodor`, `sTLA+` and TLC.
 
 Run the bundled specs with `make bench-quick`. For the full table, run `make fetch-benchmarks` and then:
 
 ```bash
-python3 scripts/bench.py --reps 3 --tlc-jar /tmp/diodor-public-benchmarks/tla2tools-1.8.0.jar --everystate everystate --tla-ts tla
+python3 scripts/bench.py --reps 3 --tlc-jar /tmp/diodor-public-benchmarks/tla2tools-1.8.0.jar --everystate everystate --tla-ts tla --stla stla
 ```
 
 See [benchmarks/public/README.md](https://github.com/enode/diodor/blob/main/benchmarks/public/README.md) for sources and licences.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reproducible public TLA+ benchmark runner for diodor (exact & --fingerprint),
-optional TLC v1.8.0, optional everystate, and optional tla-ts.
+optional TLC v1.8.0, optional everystate, optional tla-ts, and optional sTLA+.
 
 Runs the MIT-licensed benchmarks bundled in benchmarks/public/ and optionally the
 external public benchmarks fetched by scripts/fetch-public-benchmarks.sh into
@@ -377,24 +377,30 @@ def run_diodor(
         return run_cmd(cmd, cwd=tla.parent, expected_exit=spec.expected_exit, timeout_s=timeout_s)
 
 
+def tlc_launcher(java: str, jar: Path, library: Path | None) -> list[str]:
+    return [java, "-XX:+UseParallelGC", *library_property(library), "-cp", str(jar), "tlc2.TLC"]
+
+
+def stla_launcher(prefix: list[str], library: Path | None) -> list[str]:
+    return [*prefix, *library_property(library), "tlc"]
+
+
+def library_property(library: Path | None) -> list[str]:
+    return [] if library is None else [f"-DTLA-Library={library}"]
+
+
 def run_tlc(
-    java: str,
-    jar: Path,
+    launcher: list[str],
     spec: BenchmarkSpec,
     tla: Path,
     cfg: Path,
     workers: int,
     timeout_s: int,
-    library: Path | None = None,
 ) -> RunResult:
+    """Run TLC, or sTLA+, which takes TLC's options."""
     with tempfile.TemporaryDirectory(prefix="tlc-bench-") as tmpdir:
         cmd = [
-            java,
-            "-XX:+UseParallelGC",
-            *([f"-DTLA-Library={library}"] if library is not None else []),
-            "-cp",
-            str(jar),
-            "tlc2.TLC",
+            *launcher,
             "-cleanup",
             "-nowarning",
             "-workers",
@@ -415,6 +421,8 @@ def resolve_cmd(raw: str | None) -> list[str] | None:
     parts = shlex.split(raw)
     if parts and (os.path.sep in parts[0] or (os.path.altsep and os.path.altsep in parts[0])):
         parts[0] = os.path.abspath(parts[0])
+    if parts and shutil.which(parts[0]) is None:
+        raise SystemExit(f"ERROR: checker not found: {parts[0]}")
     return parts
 
 
@@ -426,6 +434,7 @@ def check_parity(spec_name: str, label: str, base: RunResult, other: RunResult) 
             f"  MISMATCH on {spec_name}: diodor exit={base.exit_code} vs {label} exit={other.exit_code}",
             file=sys.stderr,
         )
+        other.error = "exit code differs"
         return False
     if base.exit_code == 0:
         if base.distinct is None or other.distinct is None:
@@ -433,12 +442,14 @@ def check_parity(spec_name: str, label: str, base: RunResult, other: RunResult) 
                 f"  MISMATCH on {spec_name}: missing distinct-state count (diodor={base.distinct}, {label}={other.distinct})",
                 file=sys.stderr,
             )
+            other.error = "count differs"
             return False
         if base.distinct != other.distinct:
             print(
                 f"  MISMATCH on {spec_name}: diodor={base.distinct} vs {label}={other.distinct}",
                 file=sys.stderr,
             )
+            other.error = "count differs"
             return False
     return True
 
@@ -485,7 +496,8 @@ def fmt_speedup(base: RunResult | None, fast: RunResult | None) -> str:
         or not fast.elapsed_s
     ):
         return "—"
-    return f"{base.elapsed_s / fast.elapsed_s:.1f}×"
+    ratio = base.elapsed_s / fast.elapsed_s
+    return f"{ratio:.1f}×" if ratio >= 1.0 else f"{ratio:.2f}×"
 
 
 def find_default_diodor() -> Path:
@@ -520,7 +532,7 @@ def render_text(headers: list[str], rows: list[list[str]]) -> str:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        description="Run public TLA+ benchmarks for diodor (exact & --fingerprint), optional TLC v1.8.0, optional everystate, and optional tla-ts."
+        description="Run public TLA+ benchmarks for diodor (exact & --fingerprint), optional TLC v1.8.0, optional everystate, optional tla-ts, and optional sTLA+."
     )
     parser.add_argument(
         "--diodor",
@@ -554,6 +566,11 @@ def main(argv: list[str]) -> int:
         "--tla-ts",
         default=None,
         help="Optional tla-ts command (e.g. 'tla-ts' or 'node /path/to/cli.js') to include a tla-ts column",
+    )
+    parser.add_argument(
+        "--stla",
+        default=None,
+        help="Optional sTLA+ executable/command to include an sTLA+ column",
     )
     parser.add_argument(
         "--only",
@@ -627,6 +644,7 @@ def main(argv: list[str]) -> int:
 
     everystate_cmd = resolve_cmd(args.everystate)
     tla_ts_cmd = resolve_cmd(args.tla_ts)
+    stla_cmd = resolve_cmd(args.stla)
 
     headers = ["Benchmark", "Workers", "Distinct states", "diodor (exact)"]
     if not args.no_fp:
@@ -640,6 +658,9 @@ def main(argv: list[str]) -> int:
     if tla_ts_cmd:
         headers.append("tla-ts")
         headers.append("vs tla-ts")
+    if stla_cmd:
+        headers.append("sTLA+")
+        headers.append("vs sTLA+")
 
     rows: list[list[str]] = []
     missing_external: list[str] = []
@@ -693,11 +714,10 @@ def main(argv: list[str]) -> int:
 
         tlc_res: RunResult | None = None
         if args.tlc_jar:
+            launcher = tlc_launcher(args.java, args.tlc_jar, library)
             tlc_res = fastest(
                 [
-                    run_tlc(
-                        args.java, args.tlc_jar, spec, tla, cfg, workers, args.timeout, library
-                    )
+                    run_tlc(launcher, spec, tla, cfg, workers, args.timeout)
                     for _ in range(args.reps)
                 ]
             )
@@ -719,7 +739,29 @@ def main(argv: list[str]) -> int:
             if not check_parity(spec.name, "tla-ts", exact_res, ts_res):
                 parity_failures += 1
 
-        best_rs = fp_res if (fp_res and not fp_res.error and fp_res.elapsed_s and exact_res.elapsed_s and fp_res.elapsed_s < exact_res.elapsed_s) else exact_res
+        stla_res: RunResult | None = None
+        if stla_cmd:
+            launcher = stla_launcher(stla_cmd, library)
+            stla_res = fastest(
+                [
+                    run_tlc(launcher, spec, tla, cfg, workers, args.timeout)
+                    for _ in range(args.reps)
+                ]
+            )
+            if stla_res.error:
+                run_failures += 1
+            if not check_parity(spec.name, "sTLA+", exact_res, stla_res):
+                parity_failures += 1
+
+        # Without a good exact run nothing has checked the other results, so show no speed-up.
+        best_rs = exact_res
+        if (
+            not exact_res.error
+            and fp_res
+            and not fp_res.error
+            and (fp_res.elapsed_s or 0.0) < (exact_res.elapsed_s or 0.0)
+        ):
+            best_rs = fp_res
         distinct_str = f"{exact_res.distinct:,}" if exact_res.distinct is not None else "—"
 
         row = [f"`{spec.name}`" if args.format == "markdown" else spec.name, f"{workers}w", distinct_str, fmt_time(exact_res)]
@@ -734,6 +776,9 @@ def main(argv: list[str]) -> int:
         if tla_ts_cmd:
             row.append(fmt_time(ts_res))
             row.append(fmt_speedup(ts_res, best_rs))
+        if stla_cmd:
+            row.append(fmt_time(stla_res))
+            row.append(fmt_speedup(stla_res, best_rs))
         rows.append(row)
 
     if missing_external:

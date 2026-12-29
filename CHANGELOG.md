@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- The README benchmarks add [`sTLA+`](https://github.com/vjeux/stlaplus) and use `tla-ts` 0.0.35. `scripts/bench.py` has a `--stla` option, and shows an error instead of a speed-up when a checker's result differs.
+
 ## [0.2.1] - 2026-12-29
 
 First release of `diodor` on [crates.io](https://crates.io/crates/diodor).
