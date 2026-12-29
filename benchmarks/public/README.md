@@ -36,11 +36,12 @@ python3 scripts/bench.py --quick
 # Full suite (diodor exact + --fingerprint), fastest of three runs each:
 python3 scripts/bench.py --reps 3
 
-# Head-to-head against TLC v1.8.0, everystate, and/or tla-ts:
+# Head-to-head against TLC v1.8.0, everystate, tla-ts, and/or sTLA+:
 python3 scripts/bench.py \
   --tlc-jar /tmp/diodor-public-benchmarks/tla2tools-1.8.0.jar \
   --everystate everystate \
-  --tla-ts tla
+  --tla-ts tla \
+  --stla stla
 ```
 
 Benchmarks with a recorded TLC distinct-state count fail when `diodor` reports a
