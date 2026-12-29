@@ -421,6 +421,8 @@ def resolve_cmd(raw: str | None) -> list[str] | None:
     parts = shlex.split(raw)
     if parts and (os.path.sep in parts[0] or (os.path.altsep and os.path.altsep in parts[0])):
         parts[0] = os.path.abspath(parts[0])
+    if parts and shutil.which(parts[0]) is None:
+        raise SystemExit(f"ERROR: checker not found: {parts[0]}")
     return parts
 
 
@@ -432,6 +434,7 @@ def check_parity(spec_name: str, label: str, base: RunResult, other: RunResult) 
             f"  MISMATCH on {spec_name}: diodor exit={base.exit_code} vs {label} exit={other.exit_code}",
             file=sys.stderr,
         )
+        other.error = "exit code differs"
         return False
     if base.exit_code == 0:
         if base.distinct is None or other.distinct is None:
@@ -439,12 +442,14 @@ def check_parity(spec_name: str, label: str, base: RunResult, other: RunResult) 
                 f"  MISMATCH on {spec_name}: missing distinct-state count (diodor={base.distinct}, {label}={other.distinct})",
                 file=sys.stderr,
             )
+            other.error = "count differs"
             return False
         if base.distinct != other.distinct:
             print(
                 f"  MISMATCH on {spec_name}: diodor={base.distinct} vs {label}={other.distinct}",
                 file=sys.stderr,
             )
+            other.error = "count differs"
             return False
     return True
 
