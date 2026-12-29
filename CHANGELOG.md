@@ -25,6 +25,7 @@ First release of `diodor` on [crates.io](https://crates.io/crates/diodor).
 ### Changed
 - `LET M == INSTANCE Inner WITH ...` is rejected (exit `3`) when a member calls another operator of `Inner` that needs the substitution. It used to ignore the substitution or fail during evaluation.
 - The TLC differential suite also compares the number of generated states.
+- `serde_json` 1.0.157 is the minimum, which fixes RUSTSEC-2026-0659.
 
 ## [0.2.0] - 2026-12-28
 

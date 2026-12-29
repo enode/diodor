@@ -80,7 +80,7 @@ required-features = ["cli"]
 mimalloc = { version = "0.1.52", default-features = false, features = ["no_thp"], optional = true }
 rayon = { version = "1.12", default-features = false }
 serde = { version = "1.0.230", features = ["derive"], optional = true }
-serde_json = { version = "1.0.154", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 diodor-config = { version = "=0.2.1", path = "../diodor-config" }
 diodor-eval = { version = "=0.2.1", path = "../diodor-eval" }
 diodor-model = { version = "=0.2.1", path = "../diodor-model" }
