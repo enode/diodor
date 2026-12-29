@@ -3,6 +3,7 @@ use std::{
     rc::Rc,
 };
 
+use diodor_eval::Parameter;
 use diodor_syntax::{
     ActionKind, Bound, ExceptSelector, Expr, ExprKind as E, LocalDefinition,
     LocalDefinitionKind as L, OperatorKind as O, QuantifierBindings, QuantifierKind, Span,
@@ -186,17 +187,15 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
                 "computational level analysis exceeded the operator call depth limit",
             )));
         }
-        let inst_params = declaration.instance.map_or(&[][..], |inst_id| {
-            self.executable.program.instances[inst_id].parameters
-        });
         let scope = Scope {
-            bindings: inst_params
+            bindings: self
+                .executable
+                .parameters(target)
+                .unwrap_or_default()
                 .iter()
-                .enumerate()
-                .map(|(index, formal)| {
-                    crate::resolve::inst_param_key(index).unwrap_or(formal.name.text)
+                .map(|parameter| match parameter {
+                    Parameter::Value(name) | Parameter::Operator { name, .. } => *name,
                 })
-                .chain(declaration.parameters.iter().map(|formal| formal.name.text))
                 .zip(inputs)
                 .collect(),
         };

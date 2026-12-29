@@ -1,0 +1,167 @@
+//! Names that meet in one scope after inlining or `INSTANCE` substitution must
+//! keep their own bindings. Expected counts come from TLC v1.8.0.
+
+#![cfg(test)]
+
+use std::fs;
+use std::num::NonZeroUsize;
+
+use diodor::{CheckOptions, CheckRequest, ExecutionProfile, Workers, check_with_profile};
+use tempfile::TempDir;
+
+const CFG: &str = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n";
+
+fn run(tla: &str, profile: ExecutionProfile, workers: usize) -> (u8, String) {
+    let dir = TempDir::new().expect("tempdir");
+    fs::write(dir.path().join("Spec.tla"), tla).expect("write tla");
+    fs::write(dir.path().join("Spec.cfg"), CFG).expect("write cfg");
+    let mut options = CheckOptions::new();
+    options.workers = NonZeroUsize::new(workers).map(Workers::Count);
+    let request = CheckRequest {
+        root: dir.path().join("Spec.tla"),
+        config: Some(dir.path().join("Spec.cfg")),
+        options,
+    };
+    let mut out = Vec::new();
+    let code = check_with_profile(&request, dir.path(), profile, &mut out).expect("check");
+    (code, String::from_utf8_lossy(&out).into_owned())
+}
+
+fn assert_counts(label: &str, tla: &str, generated: usize, distinct: usize) {
+    let expected = format!("{generated} states generated, {distinct} distinct states found");
+    for (profile, workers) in [
+        (ExecutionProfile::Reference, 1),
+        (ExecutionProfile::Optimized, 1),
+        (ExecutionProfile::Optimized, 4),
+    ] {
+        let (code, out) = run(tla, profile, workers);
+        assert_eq!(code, 0, "{label} ({workers} workers)\n{out}");
+        assert!(
+            out.contains(&expected),
+            "{label} ({workers} workers): expected {expected}\n{out}"
+        );
+    }
+}
+
+/// `Inner` binds `i`, and its variable `u` is instantiated with the root's `i`.
+fn instance_spec(inner: &str) -> String {
+    format!(
+        r"---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+VARIABLE u
+{inner}
+====
+VARIABLES f, i, h
+M == INSTANCE Inner WITH u <- i
+Init == f = [k \in {{1, 2}} |-> 0] /\ i = 1 /\ h = 0
+Next == M!Accept /\ h = 0 /\ h' = 1 /\ UNCHANGED <<f, i>>
+===="
+    )
+}
+
+#[test]
+fn instance_binders_do_not_hide_substituted_variables() {
+    for (inner, enabled) in [
+        (r"Accept == \E i \in {1, 2} : i # u", true),
+        (r"Accept == \E i \in {1, 2}, j \in {u} : i # j", true),
+        (r"Accept == \A i \in {1, 2} : i = u", false),
+        (r"Accept == LET i == 2 IN i = u", false),
+        ("P(i) == i = u\nAccept == P(2)", false),
+        (r"Accept == [i \in {1, 2} |-> u][2] = 2", false),
+        (r"Accept == {i \in 1..3 : i = u} = {1}", true),
+        (r"Accept == {i + u : i \in 1..2} = {2, 3}", true),
+        (r"Accept == (CHOOSE i \in 1..3 : i > u) = 2", true),
+        (
+            r"Accept == \A <<i, k>> \in {<<5, 6>>} : i = 5 /\ u = 1",
+            true,
+        ),
+        (
+            "RECURSIVE Q(_)\nQ(i) == IF i = 2 THEN i # u ELSE Q(i + 1)\nAccept == Q(1)",
+            true,
+        ),
+        (
+            "F[i \\in 1..3] == IF i = 3 THEN u ELSE F[i + 1]\nAccept == F[1] = 1",
+            true,
+        ),
+        (
+            r"Accept == LET i[j \in 1..2] == IF j = 1 THEN u ELSE i[j - 1] IN i[2] = 1",
+            true,
+        ),
+        (
+            r"Accept == LET RECURSIVE i(_) i(j) == IF j = 1 THEN u ELSE i(j - 1) IN i(2) = 1",
+            true,
+        ),
+    ] {
+        let states = if enabled { 2 } else { 1 };
+        assert_counts(inner, &instance_spec(inner), states, states);
+    }
+}
+
+#[test]
+fn local_instance_binders_do_not_hide_outer_binders() {
+    let tla = r"---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+CONSTANT u
+Accept == \E i \in {1, 2} : i # u
+Above(i) == i > u
+====
+VARIABLE h
+Init == h = 0
+Next ==
+  /\ \E i \in {1} : LET M == INSTANCE Inner WITH u <- i IN M!Accept /\ M!Above(2)
+  /\ h = 0
+  /\ h' = 1
+====";
+    assert_counts("local instance", tla, 2, 2);
+}
+
+#[test]
+fn inlined_calls_keep_state_reads_and_binders_apart() {
+    let relay = r"---- MODULE Spec ----
+---- MODULE Inner ----
+VARIABLES g, u
+Read(k) == g[k] = u
+Relay(x) == Read(x)
+====
+VARIABLES f, x, h
+M == INSTANCE Inner WITH g <- f, u <- x
+Init == f = [i \in {1, 2} |-> 2] /\ x = 1 /\ h = 0
+Next == M!Relay(f[1]) /\ h' = 1 /\ UNCHANGED <<f, x>>
+====";
+    assert_counts("relayed parameter", relay, 1, 1);
+
+    let nested_domain = r"---- MODULE Spec ----
+VARIABLE m
+D == {1, 2}
+Init == m = [i \in D |-> [j \in D |-> 0]]
+Reset == m' = [i \in D |-> [j \in (IF i = 1 THEN D ELSE {1}) |-> 0]]
+Step(i) == i = 1 /\ Reset
+Next == Step(1) /\ 2 \in DOMAIN m[2]
+====";
+    assert_counts("nested domain", nested_domain, 2, 2);
+
+    let row_at = r"---- MODULE Spec ----
+VARIABLE m
+D == {1, 2}
+Init == m = [i \in D |-> [j \in D |-> 0]]
+Row(v) == [j \in D |-> v]
+Next == m' = [m EXCEPT ![1] = Row(CASE TRUE -> @[1] [] OTHER -> 0)]
+====";
+    assert_counts("@ in a row argument", row_at, 2, 1);
+}
+
+#[test]
+fn recursive_function_used_twice_in_one_state() {
+    let tla = r"---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, h
+F[i \in 1..9] == IF i = 9 THEN x ELSE F[i + 1]
+Init == x = 1 /\ h = 0
+Next == F[1] = 1 /\ F[2] = 1 /\ h = 0 /\ h' = 1 /\ UNCHANGED x
+====";
+    assert_counts("recursive function", tla, 2, 2);
+}

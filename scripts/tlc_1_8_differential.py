@@ -501,6 +501,110 @@ Inv == k <= {bound}
     return out
 
 
+def name_capture_cases() -> list[SpecCase]:
+    """`Inner` reuses names that INSTANCE substitutes for its variable."""
+    inners = [
+        r"""Accept == \E i \in {1, 2} : i # u""",
+        r"""Accept == \E i \in {1, 2}, j \in {u} : i # j""",
+        r"""Accept == \A i \in {1, 2} : i = u""",
+        r"""Accept == LET i == 2 IN i = u""",
+        r"""P(i) == i = u
+Accept == P(2)""",
+        r"""Accept == [i \in {1, 2} |-> u][2] = 2""",
+        r"""Accept == {i \in 1..3 : i = u} = {1}""",
+        r"""Accept == {i + u : i \in 1..2} = {2, 3}""",
+        r"""Accept == (CHOOSE i \in 1..3 : i > u) = 2""",
+        r"""Accept == \A <<i, k>> \in {<<5, 6>>} : i = 5 /\ u = 1""",
+        r"""RECURSIVE Q(_)
+Q(i) == IF i = 2 THEN i # u ELSE Q(i + 1)
+Accept == Q(1)""",
+        r"""F[i \in 1..3] == IF i = 3 THEN u ELSE F[i + 1]
+Accept == F[1] = 1""",
+        r"""Accept == LET i[j \in 1..2] == IF j = 1 THEN u ELSE i[j - 1] IN i[2] = 1""",
+        r"""Accept == LET RECURSIVE i(_) i(j) == IF j = 1 THEN u ELSE i(j - 1) IN i(2) = 1""",
+    ]
+    template = r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+VARIABLE u
+@INNER@
+====
+VARIABLES f, i, h
+M == INSTANCE Inner WITH u <- i
+Init == f = [k \in {1, 2} |-> 0] /\ i = 1 /\ h = 0
+Next == M!Accept /\ h = 0 /\ h' = 1 /\ UNCHANGED <<f, i>>
+====
+"""
+    cfg = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n"
+    cases = [
+        SpecCase(f"instance_reuses_name_{n:02d}", template.replace("@INNER@", inner), cfg)
+        for n, inner in enumerate(inners)
+    ]
+    cases.append(
+        SpecCase(
+            "relayed_parameter",
+            r"""---- MODULE Spec ----
+---- MODULE Inner ----
+VARIABLES g, u
+Read(k) == g[k] = u
+Relay(x) == Read(x)
+====
+VARIABLES f, x, h
+M == INSTANCE Inner WITH g <- f, u <- x
+Init == f = [i \in {1, 2} |-> 2] /\ x = 1 /\ h = 0
+Next == M!Relay(f[1]) /\ h' = 1 /\ UNCHANGED <<f, x>>
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "nested_domain_reuses_name",
+            r"""---- MODULE Spec ----
+VARIABLE m
+D == {1, 2}
+Init == m = [i \in D |-> [j \in D |-> 0]]
+Reset == m' = [i \in D |-> [j \in (IF i = 1 THEN D ELSE {1}) |-> 0]]
+Step(i) == i = 1 /\ Reset
+Next == Step(1) /\ 2 \in DOMAIN m[2]
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "row_argument_reads_at",
+            r"""---- MODULE Spec ----
+VARIABLE m
+D == {1, 2}
+Init == m = [i \in D |-> [j \in D |-> 0]]
+Row(v) == [j \in D |-> v]
+Next == m' = [m EXCEPT ![1] = Row(CASE TRUE -> @[1] [] OTHER -> 0)]
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "recursive_function_used_twice",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, h
+F[i \in 1..9] == IF i = 9 THEN x ELSE F[i + 1]
+Init == x = 1 /\ h = 0
+Next == F[1] = 1 /\ F[2] = 1 /\ h = 0 /\ h' = 1 /\ UNCHANGED x
+====
+""",
+            cfg,
+        )
+    )
+    return cases
+
+
 def generated_states(output: str) -> int | None:
     counts = re.findall(r"(\d+) states generated, \d+ distinct states found", output)
     return int(counts[-1]) if counts else None
@@ -635,7 +739,12 @@ def main() -> int:
     if args.expected_sha256 is not None:
         verify_sha256(args.jar, args.expected_sha256)
 
-    cases = curated_cases() + generated_cases(32) + mixed_symmetry_cases(32)
+    cases = (
+        curated_cases()
+        + name_capture_cases()
+        + generated_cases(32)
+        + mixed_symmetry_cases(32)
+    )
     t0 = time.monotonic()
     failures: list[tuple[str, str]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:

@@ -113,6 +113,8 @@ pub struct Evaluator<'order> {
     tlc_stats: Option<TlcStats>,
     state_op_cache: StateOpCache,
     primed_state_op_cache: StateOpCache,
+    /// Global function slots whose full value is being computed for the cache.
+    materializing: Vec<usize>,
     state_call_cache: StateCallCache,
     in_pure_call: bool,
 }
@@ -289,6 +291,7 @@ impl<'order> Evaluator<'order> {
             tlc_stats: None,
             state_op_cache: StateOpCache::new(),
             primed_state_op_cache: StateOpCache::new(),
+            materializing: Vec::new(),
             state_call_cache: StateCallCache::new(),
             in_pure_call: false,
         }
@@ -2113,7 +2116,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         let effect_start = self.evaluator.effects.len();
         let before = self.remaining;
         let datum = self.apply_args(closure, arguments, span, view)?;
-        let datum = self.maybe_materialize_cached_fn(datum, effect_start, span, view.depth);
+        let datum = self.maybe_materialize_cached_fn(slot, datum, effect_start, span, view.depth);
         if self.evaluator.effects.len() == effect_start
             && let Datum::Finite(val) = &datum
         {
@@ -2134,6 +2137,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
 
     fn maybe_materialize_cached_fn(
         &mut self,
+        slot: usize,
         datum: Datum<'ast, 'src>,
         effect_start: usize,
         span: Span,
@@ -2143,9 +2147,14 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             && let Datum::Deferred(deferred) = &datum
             && let Deferred::Function(function) = deferred.as_ref()
             && function.small_finite_domain_len(64).is_some()
+            // A recursive function reaches itself here; restarting would never finish.
+            && !self.evaluator.materializing.contains(&slot)
         {
             let saved_remaining = self.remaining;
-            if let Ok(val) = self.force_function(function, span, depth)
+            self.evaluator.materializing.push(slot);
+            let forced = self.force_function(function, span, depth);
+            self.evaluator.materializing.pop();
+            if let Ok(val) = forced
                 && self.evaluator.effects.len() == effect_start
             {
                 return Datum::Finite(val);

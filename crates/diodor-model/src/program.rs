@@ -319,10 +319,11 @@ impl<'ast, 'src> Program<'ast, 'src> {
                     .map_or(&[], |inst_id| self.instances[inst_id].parameters);
                 let mut resolver =
                     resolve::Resolver::new(self, declaration, state_names, const_pool, errors);
+                let mut parameters = declaration.parameters.to_vec();
                 if declaration.function_bounds.is_some() {
                     resolver.function_body_with_prefix(&mut expr, inst_params);
                 } else {
-                    resolver.body_with_prefix(&mut expr, inst_params, declaration.parameters);
+                    resolver.body_with_prefix(&mut expr, inst_params, &mut parameters);
                 }
                 uses.extend(resolver.references.values().map(|&(_, id)| id));
                 references.extend(resolver.references.into_iter().map(
@@ -339,7 +340,7 @@ impl<'ast, 'src> Program<'ast, 'src> {
                 ));
                 Body {
                     expr,
-                    parameters: lower_parameters(inst_params, declaration.parameters),
+                    parameters: lower_parameters(inst_params, &parameters),
                 }
             });
         (body, uses)

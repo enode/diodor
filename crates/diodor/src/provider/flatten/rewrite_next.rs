@@ -9,6 +9,7 @@ use diodor_syntax::{
 };
 use diodor_values::Value;
 
+use super::call_args::reads_at;
 use super::plan::{DomainSpec, OrigVarMapping};
 use super::rewrite::{
     LexicalEntry, MAX_INLINE_DEPTH, RewriteError, RewriteResult, Rewriter, make_and_junction,
@@ -1127,7 +1128,7 @@ where
         if let Some((v1, d1_expr, inner_body)) = Self::peel_single_func_comprehension(stripped)
             && self.const_domain_matches(d1_expr, dom1)
             && let Some((v2, d2_expr, leaf_body)) = Self::peel_single_func_comprehension(inner_body)
-            && self.const_domain_matches(d2_expr, dom2)
+            && self.inner_domain_matches(v1, d2_expr, dom2)
         {
             return self.rewrite_2d_comprehension(
                 dom1,
@@ -1261,7 +1262,7 @@ where
         if let Some((v2, d2_expr, body)) = Self::peel_single_func_comprehension(stripped)
             && self.const_domain_matches(d2_expr, dom2)
         {
-            if expr_uses_at_shallow(body) {
+            if reads_at(body) {
                 return Err(RewriteError::DisqualifyVar(orig_slot));
             }
             return self.eval_row_body(dom2, v2, body).map(Some);
@@ -1298,12 +1299,12 @@ where
         else {
             return Ok(None);
         };
-        if expr_uses_at_shallow(body) {
+        if reads_at(body) {
             return Err(RewriteError::DisqualifyVar(orig_slot));
         }
         if arguments
             .iter()
-            .any(|arg| expr_uses_at_shallow(arg) && self.eval_const_orig(arg).is_none())
+            .any(|arg| reads_at(arg) && self.eval_const_orig(arg).is_none())
         {
             return Err(RewriteError::DisqualifyVar(orig_slot));
         }
@@ -1544,6 +1545,19 @@ where
             return None;
         };
         Some((var.text, &bound.domain, body))
+    }
+
+    /// `binder` hides any constant of the same name in the caller.
+    fn inner_domain_matches(
+        &mut self,
+        binder: &'p str,
+        domain: &'m Expr<'p>,
+        expected: &DomainSpec,
+    ) -> bool {
+        self.locals.push((binder, LexicalEntry::Dynamic));
+        let matches = self.const_domain_matches(domain, expected);
+        self.locals.pop();
+        matches
     }
 
     fn const_domain_matches(&self, dom_expr: &'m Expr<'p>, dom: &DomainSpec) -> bool {
@@ -1936,38 +1950,5 @@ fn substitute_at_let<'a>(
     ExprKind::Let {
         definitions,
         body: Box::new(substitute_at(body, replacement)),
-    }
-}
-
-fn expr_uses_at_shallow(expr: &Expr<'_>) -> bool {
-    match &expr.kind {
-        ExprKind::At => true,
-        ExprKind::Except { target, .. } => expr_uses_at_shallow(target),
-        ExprKind::Group(inner)
-        | ExprKind::Prefix { operand: inner, .. }
-        | ExprKind::Postfix { operand: inner, .. }
-        | ExprKind::Field { target: inner, .. } => expr_uses_at_shallow(inner),
-        ExprKind::Binary { left, right, .. } => {
-            expr_uses_at_shallow(left) || expr_uses_at_shallow(right)
-        }
-        ExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            expr_uses_at_shallow(condition)
-                || expr_uses_at_shallow(then_branch)
-                || expr_uses_at_shallow(else_branch)
-        }
-        ExprKind::Call { arguments, .. }
-        | ExprKind::GlobalCall { arguments, .. }
-        | ExprKind::Tuple(arguments)
-        | ExprKind::Set(arguments) => arguments.iter().any(expr_uses_at_shallow),
-        ExprKind::Index { target, arguments } => {
-            expr_uses_at_shallow(target) || arguments.iter().any(expr_uses_at_shallow)
-        }
-        ExprKind::Record(fields) => fields.iter().any(|f| expr_uses_at_shallow(&f.value)),
-        ExprKind::Junction { items, .. } => items.iter().any(|i| expr_uses_at_shallow(&i.operand)),
-        _ => false,
     }
 }

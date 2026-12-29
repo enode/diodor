@@ -5,7 +5,9 @@
 //! would read the parameter instead of the caller's binding.
 
 use diodor_eval::Parameter;
-use diodor_syntax::{Expr, ExprKind, LocalDefinitionKind, Span};
+use diodor_syntax::{
+    ExceptSelector, Expr, ExprKind, LocalDefinitionKind, QuantifierBindings, Span,
+};
 use diodor_values::Value;
 
 use super::rewrite::{
@@ -128,52 +130,99 @@ where
 
 /// Whether `expr` may refer to `name`. Unlisted forms count as mentioning it.
 fn may_mention(expr: &Expr<'_>, name: &str) -> bool {
-    let any = |items: &[Expr<'_>]| items.iter().any(|item| may_mention(item, name));
+    let named = match &expr.kind {
+        ExprKind::Identifier(read)
+        | ExprKind::StateRead { name: read, .. }
+        | ExprKind::GlobalRead { name: read, .. } => *read == name,
+        ExprKind::Call { name: callee, .. } | ExprKind::GlobalCall { name: callee, .. } => {
+            callee.text == name
+        }
+        _ => false,
+    };
+    named || any_child(expr, &mut |child| may_mention(child, name))
+}
+
+/// Whether `expr` may read the `@` of an enclosing `EXCEPT`.
+pub(super) fn reads_at(expr: &Expr<'_>) -> bool {
     match &expr.kind {
-        ExprKind::Boolean(_)
+        ExprKind::At => true,
+        // Each replacement has its own `@`.
+        ExprKind::Except { target, updates } => {
+            reads_at(target)
+                || updates.iter().flat_map(|update| &update.selectors).any(
+                    |selector| match selector {
+                        ExceptSelector::Field { .. } => false,
+                        ExceptSelector::Index { arguments, .. } => arguments.iter().any(reads_at),
+                    },
+                )
+        }
+        _ => any_child(expr, &mut reads_at),
+    }
+}
+
+/// Whether `test` holds for a direct child. Unlisted forms count as holding.
+fn any_child<'e, 'src>(expr: &'e Expr<'src>, test: &mut dyn FnMut(&'e Expr<'src>) -> bool) -> bool {
+    match &expr.kind {
+        ExprKind::Identifier(_)
+        | ExprKind::StateRead { .. }
+        | ExprKind::GlobalRead { .. }
+        | ExprKind::Boolean(_)
         | ExprKind::Int(_)
         | ExprKind::Integer(_)
         | ExprKind::Decimal(_)
         | ExprKind::String(_)
-        | ExprKind::ConstSlot { .. } => false,
-        ExprKind::Identifier(read)
-        | ExprKind::StateRead { name: read, .. }
-        | ExprKind::GlobalRead { name: read, .. } => *read == name,
+        | ExprKind::ConstSlot { .. }
+        | ExprKind::At => false,
         ExprKind::Group(inner)
         | ExprKind::Prefix { operand: inner, .. }
         | ExprKind::Postfix { operand: inner, .. }
-        | ExprKind::Field { target: inner, .. } => may_mention(inner, name),
-        ExprKind::Binary { left, right, .. } => may_mention(left, name) || may_mention(right, name),
+        | ExprKind::Field { target: inner, .. } => test(inner),
+        ExprKind::Binary { left, right, .. }
+        | ExprKind::FunctionSet {
+            domain: left,
+            range: right,
+        } => test(left) || test(right),
         ExprKind::If {
             condition,
             then_branch,
             else_branch,
-        } => {
-            may_mention(condition, name)
-                || may_mention(then_branch, name)
-                || may_mention(else_branch, name)
+        } => test(condition) || test(then_branch) || test(else_branch),
+        ExprKind::Case { arms, other } => {
+            arms.iter()
+                .any(|arm| test(&arm.condition) || test(&arm.value))
+                || other.as_deref().is_some_and(test)
         }
-        ExprKind::Call {
-            name: callee,
-            arguments,
+        ExprKind::Call { arguments, .. }
+        | ExprKind::GlobalCall { arguments, .. }
+        | ExprKind::Tuple(arguments)
+        | ExprKind::Set(arguments)
+        | ExprKind::CartesianProduct {
+            factors: arguments, ..
+        } => arguments.iter().any(test),
+        ExprKind::Index { target, arguments } => test(target) || arguments.iter().any(test),
+        ExprKind::Record(fields) | ExprKind::RecordSet(fields) => {
+            fields.iter().any(|field| test(&field.value))
         }
-        | ExprKind::GlobalCall {
-            name: callee,
-            arguments,
+        ExprKind::Junction { items, .. } => items.iter().any(|item| test(&item.operand)),
+        ExprKind::SetFilter { bound, predicate } => test(&bound.domain) || test(predicate),
+        ExprKind::SetMap { element, bounds }
+        | ExprKind::Function {
+            bounds,
+            body: element,
+        }
+        | ExprKind::Quantifier {
+            bindings: QuantifierBindings::Bounded(bounds),
+            body: element,
             ..
-        } => callee.text == name || any(arguments),
-        ExprKind::Tuple(items) | ExprKind::Set(items) => any(items),
-        ExprKind::Index { target, arguments } => may_mention(target, name) || any(arguments),
-        ExprKind::Record(fields) => fields.iter().any(|field| may_mention(&field.value, name)),
-        ExprKind::Junction { items, .. } => {
-            items.iter().any(|item| may_mention(&item.operand, name))
-        }
+        } => bounds.iter().any(|bound| test(&bound.domain)) || test(element),
+        ExprKind::Choose {
+            domain, predicate, ..
+        } => domain.as_deref().is_some_and(&mut *test) || test(predicate),
         ExprKind::Let { definitions, body } => {
-            may_mention(body, name)
-                || definitions.iter().any(|definition| match &definition.kind {
-                    LocalDefinitionKind::Operator { body, .. } => may_mention(body, name),
-                    _ => true,
-                })
+            definitions.iter().any(|definition| match &definition.kind {
+                LocalDefinitionKind::Operator { body, .. } => test(body),
+                _ => true,
+            }) || test(body)
         }
         _ => true,
     }

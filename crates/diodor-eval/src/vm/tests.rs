@@ -3507,15 +3507,17 @@ SeekPos(p) == /\ x' = p
         ),
         Some(true)
     );
-    for expr_src in ["ENABLED Flush", "ENABLED SeekPos(x)"] {
-        let e = parse_expression(expr_src).expect("parse");
+    // Compiled ENABLED programs are cached by expression address, so both must stay alive.
+    let enabled = ["ENABLED Flush", "ENABLED SeekPos(x)"]
+        .map(|expr_src| (expr_src, parse_expression(expr_src).expect("parse")));
+    for (expr_src, e) in &enabled {
         let ep =
-            compile_predicate(&e, &env, &Scope::default(), native, false).expect("compile ENABLED");
+            compile_predicate(e, &env, &Scope::default(), native, false).expect("compile ENABLED");
         for frame in [&frame_dirty, &frame_clean] {
             let vm_val = eval_bool(&ep, frame.compact_slots().expect("slots"), None, native);
             let mut eval = Evaluator::new(native);
             let ast_val = eval
-                .predicate(&e, Context::new(&env, frame))
+                .predicate(e, Context::new(&env, frame))
                 .expect("ast enabled");
             assert_eq!(vm_val, Some(ast_val), "ENABLED parity for {expr_src}");
         }
