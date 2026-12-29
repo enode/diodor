@@ -740,6 +740,41 @@ Next == f' = [f EXCEPT ![1] =
             cfg,
         )
     )
+    cases.append(
+        SpecCase(
+            "enabled_keeps_primed_values_apart",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, y
+P == x + 0
+Init == x = 0 /\ y = 0
+Next == \E k \in {1} :
+          /\ x' = k
+          /\ ENABLED (x' = 5 /\ P' = 5)
+          /\ y' = P'
+Inv == y # 5
+====
+""",
+            cfg + "INVARIANT Inv\n",
+        )
+    )
+    cases.append(
+        SpecCase(
+            "exhausted_choice_leaves_no_primed_value",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, y
+P == x + 0
+Init == x = 0 /\ y = 0
+Next == /\ x' \in {1, 2}
+        /\ y' = P'
+        /\ \E s \in {t \in SUBSET {2} : t = {P'}} : TRUE
+Inv == x = y
+====
+""",
+            cfg + "INVARIANT Inv\n",
+        )
+    )
     return cases
 
 

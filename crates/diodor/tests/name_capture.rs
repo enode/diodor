@@ -402,7 +402,97 @@ Next ==
             3,
             2,
         ),
+        (
+            "enabled_keeps_primed_values_apart",
+            r"---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, y
+P == x + 0
+Init == x = 0 /\ y = 0
+Next == \E k \in {1} :
+          /\ x' = k
+          /\ ENABLED (x' = 5 /\ P' = 5)
+          /\ y' = P'
+Inv == y # 5
+====",
+            "INVARIANT Inv",
+            0,
+            3,
+            2,
+        ),
+        (
+            "exhausted_choice_leaves_no_primed_value",
+            r"---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLES x, y
+P == x + 0
+Init == x = 0 /\ y = 0
+Next == /\ x' \in {1, 2}
+        /\ y' = P'
+        /\ \E s \in {t \in SUBSET {2} : t = {P'}} : TRUE
+Inv == x = y
+====",
+            "INVARIANT Inv",
+            0,
+            3,
+            2,
+        ),
+        (
+            "local_instance_operator_argument",
+            r"---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+Apply(G(_), a) == G(a)
+====
+VARIABLE x
+Inc(n) == n + 1
+Init == x = 0
+Next == LET I == INSTANCE Inner IN x' = I!Apply(Inc, 0)
+====",
+            "",
+            0,
+            3,
+            2,
+        ),
+        (
+            "local_instance_lambda_argument",
+            r"---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+Apply(G(_), a) == G(a)
+====
+VARIABLE x
+Init == x = 0
+Next == LET I == INSTANCE Inner IN x' = I!Apply(LAMBDA q : q + 2, 0)
+====",
+            "",
+            0,
+            3,
+            2,
+        ),
     ] {
         assert_result(label, tla, check, code, (generated, distinct));
     }
+}
+
+/// Expanding only the referenced member would drop the substitution here.
+#[test]
+fn local_instance_helper_that_needs_the_substitution_is_rejected() {
+    let tla = r"---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+VARIABLE v
+Helper == v = 0
+Op == Helper
+====
+VARIABLE w
+Init == w = 1
+Next == UNCHANGED w
+Inv == LET I == INSTANCE Inner WITH v <- w IN I!Op
+====";
+    let (code, out) = run(tla, "INVARIANT Inv", ExecutionProfile::Optimized, 1);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("define the instance at module level"), "{out}");
 }

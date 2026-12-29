@@ -8,6 +8,7 @@
 //! previous-value binding belong to later stages.
 
 mod ast;
+mod children;
 mod lexer;
 pub mod module;
 mod operator;

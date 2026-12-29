@@ -17,12 +17,13 @@ First release of `diodor` on [crates.io](https://crates.io/crates/diodor).
   - An action property whose operators pass parameters on under swapped names.
   - An operator passed as an argument inside an instance that substitutes it, and a named instance inside a module that is itself instantiated in a `LET`.
   - A nested function whose inner domain depends on the outer binder, called from an operator with a parameter of that name.
-- A primed function or set definition, such as `(F[2])'`, could keep its value from another candidate successor, which could hide reachable states.
+- A primed function or set definition, such as `(F[2])'`, could keep its value from another candidate successor, which could hide reachable states. The same could happen after `ENABLED`.
 - An operator that takes an operator argument can be used through a parameterized `INSTANCE`.
 - `@` inside a `CASE`, `LET` or quantifier that is passed to an operator in an `EXCEPT` update, or inside a record or function set, stopped with an "unknown name" error.
 - Using a recursive function such as `F[i \in 1..9] == IF i = 9 THEN x ELSE F[i + 1]` more than once in one state could exhaust the evaluation work limit.
 
 ### Changed
+- `LET M == INSTANCE Inner WITH ...` is rejected (exit `3`) when a member calls another operator of `Inner` that needs the substitution. It used to ignore the substitution or fail during evaluation.
 - The TLC differential suite also compares the number of generated states.
 
 ## [0.2.0] - 2026-12-28

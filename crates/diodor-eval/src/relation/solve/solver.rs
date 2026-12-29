@@ -55,8 +55,8 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
     }
 
     fn backtrack(&mut self) -> Result<Option<Walk<'ast, 'src>>, Halt<B>> {
-        self.forget_candidate();
         while let Some(mut choice) = self.choices.pop() {
+            self.forget_candidate();
             let walk = match &mut choice.alternatives {
                 Alternatives::Goal(goal, site) => {
                     choice.walk.push(*goal, site.clone());
