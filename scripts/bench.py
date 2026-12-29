@@ -753,7 +753,15 @@ def main(argv: list[str]) -> int:
             if not check_parity(spec.name, "sTLA+", exact_res, stla_res):
                 parity_failures += 1
 
-        best_rs = fp_res if (fp_res and not fp_res.error and fp_res.elapsed_s and exact_res.elapsed_s and fp_res.elapsed_s < exact_res.elapsed_s) else exact_res
+        # Without a good exact run nothing has checked the other results, so show no speed-up.
+        best_rs = exact_res
+        if (
+            not exact_res.error
+            and fp_res
+            and not fp_res.error
+            and (fp_res.elapsed_s or 0.0) < (exact_res.elapsed_s or 0.0)
+        ):
+            best_rs = fp_res
         distinct_str = f"{exact_res.distinct:,}" if exact_res.distinct is not None else "—"
 
         row = [f"`{spec.name}`" if args.format == "markdown" else spec.name, f"{workers}w", distinct_str, fmt_time(exact_res)]
