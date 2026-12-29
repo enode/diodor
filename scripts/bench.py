@@ -496,7 +496,8 @@ def fmt_speedup(base: RunResult | None, fast: RunResult | None) -> str:
         or not fast.elapsed_s
     ):
         return "—"
-    return f"{base.elapsed_s / fast.elapsed_s:.1f}×"
+    ratio = base.elapsed_s / fast.elapsed_s
+    return f"{ratio:.1f}×" if ratio >= 1.0 else f"{ratio:.2f}×"
 
 
 def find_default_diodor() -> Path:
