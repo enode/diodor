@@ -1411,18 +1411,15 @@ impl<'m, 'c, 'p, 'ast, 'src, 'n> ReadMaskAnalyzer<'m, 'c, 'p, 'ast, 'src, 'n> {
             self.decl_cache.insert(eff_id, Some(0));
             return Some(0);
         }
-        let body = self.model.executable().body(eff_id)?;
-        let signatures = self.model.executable().signatures(eff_id)?;
+        let executable = self.model.executable();
+        let (body, signatures) = (executable.body(eff_id)?, executable.signatures(eff_id)?);
         if signatures.iter().any(|sig| sig.arity != 0) {
             return None;
         }
         if !visiting.insert(eff_id) {
             return None;
         }
-        let mut locals = HashSet::new();
-        for sig in signatures {
-            locals.insert(sig.name.text);
-        }
+        let mut locals = signatures.iter().map(|sig| sig.name.text).collect();
         let result = self.expr_mask(body, &mut locals, visiting);
         visiting.remove(&eff_id);
         self.decl_cache.insert(eff_id, result);
