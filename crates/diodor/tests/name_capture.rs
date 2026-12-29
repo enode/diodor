@@ -177,13 +177,14 @@ Next == F[1] = 1 /\ F[2] = 1 /\ h = 0 /\ h' = 1 /\ UNCHANGED x
     assert_counts("recursive function", tla, 2, 2);
 }
 
+/// Label, spec, extra configuration, exit code, generated and distinct states.
+type Case = (&'static str, &'static str, &'static str, u8, usize, usize);
+
 /// Specs that once gave a wrong verdict, wrong states or a false error.
-#[test]
-fn reused_names_match_tlc() {
-    for (label, tla, check, code, generated, distinct) in [
-        (
-            "property_arguments_swap_names",
-            r"---- MODULE Spec ----
+const REUSED_NAMES: [Case; 16] = [
+    (
+        "property_arguments_swap_names",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -196,14 +197,14 @@ Init == a = TRUE /\ b = FALSE
 Next == a' = FALSE /\ UNCHANGED b
 P == [][M!Relay(a, b) => a' = a]_a
 ====",
-            "PROPERTY P",
-            13,
-            2,
-            2,
-        ),
-        (
-            "primed_function_after_backtracking",
-            r"---- MODULE Spec ----
+        "PROPERTY P",
+        13,
+        2,
+        2,
+    ),
+    (
+        "primed_function_after_backtracking",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 VARIABLE x
 F[i \in {1, 2}] == IF i = 1 THEN x ELSE F[1]
@@ -211,28 +212,28 @@ Init == x = 0
 Next == x' \in {0, 1} /\ (F[2])' = x'
 Safe == x = 0
 ====",
-            "INVARIANT Safe",
-            12,
-            3,
-            2,
-        ),
-        (
-            "function_after_backtracking_in_init",
-            r"---- MODULE Spec ----
+        "INVARIANT Safe",
+        12,
+        3,
+        2,
+    ),
+    (
+        "function_after_backtracking_in_init",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 VARIABLE x
 F[i \in {1, 2}] == IF i = 1 THEN x ELSE F[1]
 Init == x \in {0, 1, 2} /\ F[2] = x
 Next == UNCHANGED x
 ====",
-            "",
-            0,
-            6,
-            3,
-        ),
-        (
-            "sets_after_backtracking",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        6,
+        3,
+    ),
+    (
+        "sets_after_backtracking",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 VARIABLE x
 G(k) == {i \in 0..3 : i < x + k}
@@ -240,14 +241,14 @@ A == {i \in 0..3 : i < x}
 Init == \E y \in 0..2 : x = y /\ A = 0..(x - 1) /\ G(1) = 0..x
 Next == x' \in 0..2 /\ A' = 0..(x' - 1) /\ (G(1))' = 0..x'
 ====",
-            "",
-            0,
-            12,
-            3,
-        ),
-        (
-            "instance_parameter_key",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        12,
+        3,
+    ),
+    (
+        "instance_parameter_key",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -259,14 +260,14 @@ M(p) == INSTANCE Inner WITH u <- p
 Init == x = 0
 Next == M(1)!OK /\ x' = 1
 ====",
-            "",
-            0,
-            1,
-            1,
-        ),
-        (
-            "local_instance_operator_key",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        1,
+        1,
+    ),
+    (
+        "local_instance_operator_key",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -277,14 +278,14 @@ Init == __inst_op = 0
 Next == LET M == INSTANCE Inner
         IN __inst_op' = M!Id(__inst_op)
 ====",
-            "",
-            0,
-            2,
-            1,
-        ),
-        (
-            "substituted_operator_as_argument",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        2,
+        1,
+    ),
+    (
+        "substituted_operator_as_argument",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -299,14 +300,14 @@ M == INSTANCE Inner WITH C <- Reject
 Init == x = 0
 Next == M!OK /\ x' = 1
 ====",
-            "",
-            0,
-            1,
-            1,
-        ),
-        (
-            "instance_parameter_before_operator",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        1,
+        1,
+    ),
+    (
+        "instance_parameter_before_operator",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -318,14 +319,14 @@ M(k) == INSTANCE Inner WITH u <- k
 Init == x = 0
 Next == M(1)!Apply(LAMBDA t: t = 1) /\ x' = 1
 ====",
-            "",
-            0,
-            3,
-            2,
-        ),
-        (
-            "local_instance_function",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        3,
+        2,
+    ),
+    (
+        "local_instance_function",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -337,14 +338,14 @@ Init == x = 0
 Next == (LET L == INSTANCE Inner WITH u <- <<0>>
          IN 2 \in DOMAIN (L!F)) /\ x' = 1
 ====",
-            "",
-            0,
-            3,
-            2,
-        ),
-        (
-            "local_instance_qualifier",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        3,
+        2,
+    ),
+    (
+        "local_instance_qualifier",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Leaf ----
 EXTENDS Naturals
@@ -362,28 +363,28 @@ Next == (LET L == INSTANCE Leaf WITH c <- TRUE
              M == INSTANCE Inner
          IN M!Guard) /\ x' = 1
 ====",
-            "",
-            0,
-            1,
-            1,
-        ),
-        (
-            "at_in_a_record_set",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        1,
+        1,
+    ),
+    (
+        "at_in_a_record_set",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 VARIABLE f
 Init == f = [i \in {1, 2} |-> TRUE]
 Next == f' = [f EXCEPT ![1] =
                   [a |-> TRUE] \in [a : {@}]]
 ====",
-            "",
-            0,
-            2,
-            1,
-        ),
-        (
-            "many_nested_reused_names",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        2,
+        1,
+    ),
+    (
+        "many_nested_reused_names",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -397,14 +398,14 @@ Next ==
        IN L!K /\ L!K /\ L!K /\ L!K /\ L!K /\ L!K
   /\ x' = 1
 ====",
-            "",
-            0,
-            3,
-            2,
-        ),
-        (
-            "enabled_keeps_primed_values_apart",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        3,
+        2,
+    ),
+    (
+        "enabled_keeps_primed_values_apart",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 VARIABLES x, y
 P == x + 0
@@ -415,14 +416,14 @@ Next == \E k \in {1} :
           /\ y' = P'
 Inv == y # 5
 ====",
-            "INVARIANT Inv",
-            0,
-            3,
-            2,
-        ),
-        (
-            "exhausted_choice_leaves_no_primed_value",
-            r"---- MODULE Spec ----
+        "INVARIANT Inv",
+        0,
+        3,
+        2,
+    ),
+    (
+        "exhausted_choice_leaves_no_primed_value",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 VARIABLES x, y
 P == x + 0
@@ -432,14 +433,14 @@ Next == /\ x' \in {1, 2}
         /\ \E s \in {t \in SUBSET {2} : t = {P'}} : TRUE
 Inv == x = y
 ====",
-            "INVARIANT Inv",
-            0,
-            3,
-            2,
-        ),
-        (
-            "local_instance_operator_argument",
-            r"---- MODULE Spec ----
+        "INVARIANT Inv",
+        0,
+        3,
+        2,
+    ),
+    (
+        "local_instance_operator_argument",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -450,14 +451,14 @@ Inc(n) == n + 1
 Init == x = 0
 Next == LET I == INSTANCE Inner IN x' = I!Apply(Inc, 0)
 ====",
-            "",
-            0,
-            3,
-            2,
-        ),
-        (
-            "local_instance_lambda_argument",
-            r"---- MODULE Spec ----
+        "",
+        0,
+        3,
+        2,
+    ),
+    (
+        "local_instance_lambda_argument",
+        r"---- MODULE Spec ----
 EXTENDS Naturals
 ---- MODULE Inner ----
 EXTENDS Naturals
@@ -467,12 +468,16 @@ VARIABLE x
 Init == x = 0
 Next == LET I == INSTANCE Inner IN x' = I!Apply(LAMBDA q : q + 2, 0)
 ====",
-            "",
-            0,
-            3,
-            2,
-        ),
-    ] {
+        "",
+        0,
+        3,
+        2,
+    ),
+];
+
+#[test]
+fn reused_names_match_tlc() {
+    for (label, tla, check, code, generated, distinct) in REUSED_NAMES {
         assert_result(label, tla, check, code, (generated, distinct));
     }
 }

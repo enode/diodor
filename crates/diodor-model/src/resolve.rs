@@ -355,14 +355,8 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         let name = match &mut expr.kind {
             E::Group(inner) => return self.argument(inner, arity, at),
             E::Lambda { parameters, body } => {
-                self.arity(
-                    Name {
-                        text: "LAMBDA",
-                        span: expr.span,
-                    },
-                    arity,
-                    parameters.len(),
-                );
+                let (text, span) = ("LAMBDA", expr.span);
+                self.arity(Name { text, span }, arity, parameters.len());
                 self.lexical.push(BTreeMap::new());
                 for parameter in parameters.iter_mut() {
                     self.formal(parameter, 0);
