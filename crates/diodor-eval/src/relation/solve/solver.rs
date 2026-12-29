@@ -41,10 +41,21 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         Ok(())
     }
 
-    fn backtrack(&mut self) -> Result<Option<Walk<'ast, 'src>>, Halt<B>> {
-        if self.mode != Mode::Predicate {
-            self.binding_cache.clear();
+    /// Drop values read from a candidate state that is being abandoned.
+    pub(super) fn forget_candidate(&mut self) {
+        if self.mode == Mode::Predicate {
+            return;
         }
+        self.binding_cache.clear();
+        self.evaluator.primed_state_op_cache.clear();
+        if self.mode == Mode::Init {
+            self.evaluator.state_op_cache.clear();
+            self.evaluator.state_call_cache.clear();
+        }
+    }
+
+    fn backtrack(&mut self) -> Result<Option<Walk<'ast, 'src>>, Halt<B>> {
+        self.forget_candidate();
         while let Some(mut choice) = self.choices.pop() {
             let walk = match &mut choice.alternatives {
                 Alternatives::Goal(goal, site) => {

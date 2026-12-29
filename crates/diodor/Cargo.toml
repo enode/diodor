@@ -49,6 +49,10 @@ name = "fast_path_parity"
 required-features = ["cli"]
 
 [[test]]
+name = "name_capture"
+required-features = ["cli"]
+
+[[test]]
 name = "fingerprint"
 required-features = ["cli"]
 

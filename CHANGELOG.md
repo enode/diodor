@@ -14,8 +14,12 @@ First release of `diodor` on [crates.io](https://crates.io/crates/diodor).
 - **Wrong results when names meet in one scope.** Each of these could give a parameter or variable another one's value, so `diodor` could report a false violation, miss a real one, or explore wrong or missing states. v0.1.0 and v0.2.0 are affected.
   - An operator that passes its parameters on under reused names, as in `Both(a, b) == Sees(a, b) /\ Sees(b, a)` or `First(a) == Sees(1, a)`.
   - `INSTANCE Inner WITH u <- i` where `Inner` also binds the name `i`, in a quantifier, `LET`, `CHOOSE`, function, set or parameter.
+  - An action property whose operators pass parameters on under swapped names.
+  - An operator passed as an argument inside an instance that substitutes it, and a named instance inside a module that is itself instantiated in a `LET`.
   - A nested function whose inner domain depends on the outer binder, called from an operator with a parameter of that name.
-- `@` inside a `CASE`, `LET` or quantifier that is passed to an operator in an `EXCEPT` update stopped with an "unknown name" error.
+- A primed function or set definition, such as `(F[2])'`, could keep its value from another candidate successor, which could hide reachable states.
+- An operator that takes an operator argument can be used through a parameterized `INSTANCE`.
+- `@` inside a `CASE`, `LET` or quantifier that is passed to an operator in an `EXCEPT` update, or inside a record or function set, stopped with an "unknown name" error.
 - Using a recursive function such as `F[i \in 1..9] == IF i = 9 THEN x ELSE F[i + 1]` more than once in one state could exhaust the evaluation work limit.
 
 ### Changed

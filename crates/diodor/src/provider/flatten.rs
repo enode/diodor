@@ -54,6 +54,7 @@ use super::{
     VisitedMode, evaluation, native_error, require_uncaptured,
 };
 
+pub(in crate::provider) use call_args::may_mention;
 use plan::{
     CandidateVar, FlattenPlan, OrigVarMapping, build_plan, filter_candidates_for_symmetry,
     flatten_enabled, infer_candidates, probe_init_states,

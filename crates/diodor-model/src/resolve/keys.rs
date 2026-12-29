@@ -32,15 +32,21 @@ impl<'p> Resolver<'p, '_, '_, '_> {
         {
             return name.text;
         }
-        let Some(key) = RENAMED_BINDERS.get(self.renamed) else {
+        let free = |key: &&&str| {
+            !self
+                .lexical
+                .iter()
+                .any(|frame| frame.values().any(|local| local.key == **key))
+                && !self.reserved.iter().any(|keys| keys.contains(**key))
+        };
+        let Some(key) = RENAMED_BINDERS.iter().find(free) else {
             self.error(
                 name.span,
                 Kind::Unsupported("binder names"),
-                "too many bound names repeat a name that an INSTANCE substitution uses",
+                "too many nested bound names repeat an outer name inside an INSTANCE",
             );
             return name.text;
         };
-        self.renamed += 1;
         key
     }
 }
@@ -53,22 +59,8 @@ const RENAMED_BINDERS: [&str; 32] = [
 
 pub(crate) const fn inst_param_key(index: usize) -> Option<&'static str> {
     const KEYS: [&str; 16] = [
-        "__inst_p0",
-        "__inst_p1",
-        "__inst_p2",
-        "__inst_p3",
-        "__inst_p4",
-        "__inst_p5",
-        "__inst_p6",
-        "__inst_p7",
-        "__inst_p8",
-        "__inst_p9",
-        "__inst_p10",
-        "__inst_p11",
-        "__inst_p12",
-        "__inst_p13",
-        "__inst_p14",
-        "__inst_p15",
+        "!p0", "!p1", "!p2", "!p3", "!p4", "!p5", "!p6", "!p7", "!p8", "!p9", "!p10", "!p11",
+        "!p12", "!p13", "!p14", "!p15",
     ];
     if index < KEYS.len() {
         Some(KEYS[index])

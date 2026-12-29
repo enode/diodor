@@ -1918,6 +1918,27 @@ fn substitute_at_scoped<'a>(kind: ExprKind<'a>, replacement: &Expr<'a>) -> ExprK
             domain: domain.map(|d| Box::new(substitute_at(*d, replacement))),
             predicate: Box::new(substitute_at(*predicate, replacement)),
         },
+        ExprKind::RecordSet(mut fields) => {
+            for field in &mut fields {
+                field.value = substitute_at(field.value.clone(), replacement);
+            }
+            ExprKind::RecordSet(fields)
+        }
+        ExprKind::FunctionSet { domain, range } => ExprKind::FunctionSet {
+            domain: Box::new(substitute_at(*domain, replacement)),
+            range: Box::new(substitute_at(*range, replacement)),
+        },
+        ExprKind::CartesianProduct { factors, operators } => ExprKind::CartesianProduct {
+            factors: factors
+                .into_iter()
+                .map(|factor| substitute_at(factor, replacement))
+                .collect(),
+            operators,
+        },
+        ExprKind::Lambda { parameters, body } => ExprKind::Lambda {
+            parameters,
+            body: Box::new(substitute_at(*body, replacement)),
+        },
         other => other,
     }
 }

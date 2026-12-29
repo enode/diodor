@@ -89,7 +89,6 @@ pub(crate) struct Resolver<'program, 'ast, 'src, 'errors> {
     allow_self: bool,
     /// Keys that inlined substitutions may read, so binders must not reuse them.
     reserved: Vec<BTreeSet<&'program str>>,
-    renamed: usize,
 }
 
 impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
@@ -118,7 +117,6 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             active_local_substs: Vec::new(),
             allow_self: false,
             reserved: Vec::new(),
-            renamed: 0,
         }
     }
 
@@ -392,6 +390,10 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
                 return;
             }
         };
+        if let Some(kind) = self.substituted_operator(name.text, arity, at) {
+            expr.kind = kind;
+            return;
+        }
         match self.lookup(name) {
             Some(Reference::Global(decl)) => {
                 self.arity(name, arity, decl.arity);
@@ -418,6 +420,29 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             }
             None => {}
         }
+    }
+
+    /// The operator that the enclosing instance substitutes for `name`.
+    fn substituted_operator(&mut self, name: &str, arity: usize, at: usize) -> Option<E<'p>> {
+        if self.in_inner_lexical(name) {
+            return None;
+        }
+        let inst = &self.program.instances[self.context.instance?];
+        let substitution = inst.substitutions.iter().find(|s| s.target.text == name)?;
+        let mut value = substitution.value.clone();
+        let owner = LookupContext {
+            module: inst.owner_module,
+            order: inst.owner_order,
+            instance: None,
+        };
+        let saved_ctx = std::mem::replace(&mut self.context, owner);
+        let saved_tail = self.lexical.split_off(self.prefix_frames);
+        let saved_prefix = std::mem::replace(&mut self.prefix_frames, 0);
+        self.argument(&mut value, arity, at);
+        self.context = saved_ctx;
+        self.prefix_frames = saved_prefix;
+        self.lexical.extend(saved_tail);
+        Some(value.kind)
     }
 
     fn symbol(
@@ -1328,8 +1353,10 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         (member, args): (Name<'p>, Vec<Expr<'p>>),
         at: usize,
     ) {
-        let mut cloned = body_ast.clone();
+        let mut cloned = decl.source_expr(body_ast);
         let saved_ctx = self.context;
+        // Qualifiers in the body name instances of its own module.
+        let saved_instances = std::mem::take(&mut self.local_instances);
         let saved_lexical = std::mem::take(&mut self.lexical);
         self.reserved.push(
             saved_lexical
@@ -1351,6 +1378,7 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             self.reserved.pop();
             self.context = saved_ctx;
             self.lexical = saved_lexical;
+            self.local_instances = saved_instances;
             self.prefix_frames = saved_prefix;
             expr.kind = cloned.kind;
             return;
@@ -1375,12 +1403,13 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         self.reserved.pop();
         self.context = saved_ctx;
         self.lexical = saved_lexical;
+        self.local_instances = saved_instances;
         self.prefix_frames = saved_prefix;
         expr.kind = applied_operator(member.span, formals, cloned, args, expr.span);
     }
 }
 
-/// `LET __inst_op(formals) == body IN __inst_op(arguments)`.
+/// `LET !call(formals) == body IN !call(arguments)`.
 fn applied_operator<'p>(
     definition: Span,
     parameters: Vec<FormalParameter<'p>>,
@@ -1389,7 +1418,7 @@ fn applied_operator<'p>(
     span: Span,
 ) -> E<'p> {
     let name = Name {
-        text: "__inst_op",
+        text: "!call",
         span: definition,
     };
     E::Let {

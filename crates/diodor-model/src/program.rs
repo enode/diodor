@@ -37,6 +37,8 @@ pub struct Declaration<'ast, 'src> {
     pub(crate) order: usize,
     pub(crate) function_bounds: Option<&'ast [Bound<'src>]>,
     pub(crate) instance: Option<usize>,
+    /// Parameters of the instance, which come before the operator's own.
+    pub(crate) instance_parameters: &'ast [Signature<'src>],
     pub(crate) origin: Option<DeclarationId>,
 }
 
@@ -61,6 +63,22 @@ pub struct DeclarationInfo<'ast, 'src> {
     pub parameters: &'ast [Signature<'src>],
     /// Original expression body, if present.
     pub body: Option<&'ast Expr<'src>>,
+}
+
+impl<'src> Declaration<'_, 'src> {
+    /// A copy of `body`, with the bounds restored for a function definition.
+    pub(crate) fn source_expr(&self, body: &Expr<'src>) -> Expr<'src> {
+        match self.function_bounds {
+            Some(bounds) => Expr {
+                span: self.span.unwrap_or(body.span),
+                kind: ExprKind::Function {
+                    bounds: bounds.to_vec(),
+                    body: Box::new(body.clone()),
+                },
+            },
+            None => body.clone(),
+        }
+    }
 }
 
 impl<'ast, 'src> std::ops::Deref for Declaration<'ast, 'src> {
@@ -303,17 +321,7 @@ impl<'ast, 'src> Program<'ast, 'src> {
             self.in_root_extends(declaration.module) || declaration.instance.is_some();
         let body =
             declaration.body.filter(|_| should_lower).map(|source| {
-                let mut expr = if let Some(bounds) = declaration.function_bounds {
-                    Expr {
-                        span: declaration.span.unwrap_or(source.span),
-                        kind: ExprKind::Function {
-                            bounds: bounds.to_vec(),
-                            body: Box::new(source.clone()),
-                        },
-                    }
-                } else {
-                    source.clone()
-                };
+                let mut expr = declaration.source_expr(source);
                 let inst_params: &[Signature<'src>] = declaration
                     .instance
                     .map_or(&[], |inst_id| self.instances[inst_id].parameters);
@@ -651,6 +659,7 @@ impl<'ast, 'src> Builder<'ast, 'src> {
             synth.body = orig.body;
             synth.function_bounds = orig.function_bounds;
             synth.instance = Some(instance_id);
+            synth.instance_parameters = parameters;
             synth.origin = root_origin;
             let synth_id = self.program.insert(synth);
             members.insert(orig_id, synth_id);
@@ -944,6 +953,7 @@ const fn new_declaration<'ast, 'src>(
         order: 0,
         function_bounds: None,
         instance: None,
+        instance_parameters: &[],
         origin: None,
     }
 }

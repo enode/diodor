@@ -190,6 +190,10 @@ impl<'m, 'p, 'a> AntecedentAnalyzer<'m, 'p, 'a> {
                 self.prefix_total = false;
                 return;
             }
+            if self.name_is_live(name.text) {
+                self.prefix_total = false;
+                return;
+            }
             self.local_defs.insert(name.text, def_body);
         }
         self.analyze_conjunct(body, depth);
@@ -207,9 +211,10 @@ impl<'m, 'p, 'a> AntecedentAnalyzer<'m, 'p, 'a> {
             return;
         }
         let saved = self.param_exprs.clone();
-        for (formal, arg) in params.iter().zip(arguments.iter()) {
-            self.param_exprs
-                .insert(formal.name.text, self.resolve_ident(arg));
+        if !self.bind_params(params, arguments) {
+            self.visiting.remove(&eff_id);
+            self.prefix_total = false;
+            return;
         }
         self.analyze_conjunct(body, depth);
         self.param_exprs = saved;
@@ -372,6 +377,10 @@ impl<'m, 'p, 'a> AntecedentAnalyzer<'m, 'p, 'a> {
                 return false;
             };
             if !parameters.is_empty() {
+                self.local_defs = saved;
+                return false;
+            }
+            if self.name_is_live(name.text) {
                 self.local_defs = saved;
                 return false;
             }

@@ -129,7 +129,7 @@ where
 }
 
 /// Whether `expr` may refer to `name`. Unlisted forms count as mentioning it.
-fn may_mention(expr: &Expr<'_>, name: &str) -> bool {
+pub(in crate::provider) fn may_mention(expr: &Expr<'_>, name: &str) -> bool {
     let named = match &expr.kind {
         ExprKind::Identifier(read)
         | ExprKind::StateRead { name: read, .. }

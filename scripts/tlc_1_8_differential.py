@@ -602,6 +602,109 @@ Next == F[1] = 1 /\ F[2] = 1 /\ h = 0 /\ h' = 1 /\ UNCHANGED x
             cfg,
         )
     )
+    cases.append(
+        SpecCase(
+            "function_after_backtracking_in_init",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLE x
+F[i \in {1, 2}] == IF i = 1 THEN x ELSE F[1]
+Init == x \in {0, 1, 2} /\ F[2] = x
+Next == UNCHANGED x
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "sets_after_backtracking",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLE x
+G(k) == {i \in 0..3 : i < x + k}
+A == {i \in 0..3 : i < x}
+Init == \E y \in 0..2 : x = y /\ A = 0..(x - 1) /\ G(1) = 0..x
+Next == x' \in 0..2 /\ A' = 0..(x' - 1) /\ (G(1))' = 0..x'
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "instance_parameter_key",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+CONSTANT u
+OK == \E __inst_p0 \in {2} : u = __inst_p0
+====
+VARIABLE x
+M(p) == INSTANCE Inner WITH u <- p
+Init == x = 0
+Next == M(1)!OK /\ x' = 1
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "substituted_operator_as_argument",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+CONSTANT C(_)
+Apply(F(_)) == F(0)
+OK == Apply(C)
+====
+VARIABLE x
+C(n) == TRUE
+Reject(n) == FALSE
+M == INSTANCE Inner WITH C <- Reject
+Init == x = 0
+Next == M!OK /\ x' = 1
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "instance_parameter_before_operator",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+CONSTANT u
+Apply(F(_)) == F(u)
+====
+VARIABLE x
+M(k) == INSTANCE Inner WITH u <- k
+Init == x = 0
+Next == M(1)!Apply(LAMBDA t: t = 1) /\ x' = 1
+====
+""",
+            cfg,
+        )
+    )
+    cases.append(
+        SpecCase(
+            "at_in_a_record_set",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLE f
+Init == f = [i \in {1, 2} |-> TRUE]
+Next == f' = [f EXCEPT ![1] =
+                  [a |-> TRUE] \in [a : {@}]]
+====
+""",
+            cfg,
+        )
+    )
     return cases
 
 

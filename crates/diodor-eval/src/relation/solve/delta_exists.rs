@@ -637,7 +637,7 @@ pub(super) fn run_solver_fallback_delta<'ast, 'src, B>(
         discover: None,
         enclosing: entry.action.enclosing,
     };
-    solver.binding_cache.clear();
+    solver.forget_candidate();
     let mut state = base_state;
     if apply_outer_unchanged(
         &entry.outer_unchanged,
