@@ -462,15 +462,16 @@ impl<'m, 'c, 'p, 'ast, 'src> ViewMaskAnalyzer<'m, 'c, 'p, 'ast, 'src> {
             self.decl_cache.insert(eff_id, Some(0));
             return Some(0);
         }
-        if eff_decl.parameters.iter().any(|sig| sig.arity != 0) {
+        let body = self.model.executable().body(eff_id)?;
+        let signatures = self.model.executable().signatures(eff_id)?;
+        if signatures.iter().any(|sig| sig.arity != 0) {
             return None;
         }
-        let body = self.model.executable().body(eff_id)?;
         if !visiting.insert(eff_id) {
             return None;
         }
         let mut locals = HashSet::new();
-        for sig in eff_decl.parameters {
+        for sig in signatures {
             locals.insert(sig.name.text);
         }
         let result = self.expr_mask(body, &mut locals, visiting);

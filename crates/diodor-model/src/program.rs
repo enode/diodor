@@ -319,11 +319,12 @@ impl<'ast, 'src> Program<'ast, 'src> {
                     .map_or(&[], |inst_id| self.instances[inst_id].parameters);
                 let mut resolver =
                     resolve::Resolver::new(self, declaration, state_names, const_pool, errors);
-                let mut parameters = declaration.parameters.to_vec();
+                let mut signatures = lower_signatures(inst_params, declaration.parameters);
                 if declaration.function_bounds.is_some() {
                     resolver.function_body_with_prefix(&mut expr, inst_params);
                 } else {
-                    resolver.body_with_prefix(&mut expr, inst_params, &mut parameters);
+                    let own = &mut signatures[inst_params.len()..];
+                    resolver.body_with_prefix(&mut expr, inst_params, own);
                 }
                 uses.extend(resolver.references.values().map(|&(_, id)| id));
                 references.extend(resolver.references.into_iter().map(
@@ -340,7 +341,8 @@ impl<'ast, 'src> Program<'ast, 'src> {
                 ));
                 Body {
                     expr,
-                    parameters: lower_parameters(inst_params, &parameters),
+                    parameters: lower_parameters(&signatures),
+                    signatures,
                 }
             });
         (body, uses)
@@ -893,34 +895,31 @@ impl<'ast, 'src> Program<'ast, 'src> {
     }
 }
 
-fn lower_parameters<'src>(
+/// Formals as the lowered body names them: instance parameters, then the operator's own.
+fn lower_signatures<'src>(
     inst_params: &[Signature<'src>],
     parameters: &[Signature<'src>],
-) -> Vec<Parameter<'src>> {
-    inst_params
+) -> Vec<Signature<'src>> {
+    let mut signatures = inst_params.to_vec();
+    for (index, signature) in signatures.iter_mut().enumerate() {
+        if let Some(key) = resolve::inst_param_key(index) {
+            signature.name.text = key;
+        }
+    }
+    signatures.extend_from_slice(parameters);
+    signatures
+}
+
+fn lower_parameters<'src>(signatures: &[Signature<'src>]) -> Vec<Parameter<'src>> {
+    signatures
         .iter()
-        .enumerate()
-        .map(|(index, formal)| {
-            let name = resolve::inst_param_key(index).unwrap_or(formal.name.text);
-            if formal.arity == 0 {
-                Parameter::Value(name)
-            } else {
-                Parameter::Operator {
-                    name,
-                    arity: formal.arity,
-                }
-            }
+        .map(|formal| match formal.arity {
+            0 => Parameter::Value(formal.name.text),
+            arity => Parameter::Operator {
+                name: formal.name.text,
+                arity,
+            },
         })
-        .chain(parameters.iter().map(|formal| {
-            if formal.arity == 0 {
-                Parameter::Value(formal.name.text)
-            } else {
-                Parameter::Operator {
-                    name: formal.name.text,
-                    arity: formal.arity,
-                }
-            }
-        }))
         .collect()
 }
 
@@ -953,6 +952,7 @@ const fn new_declaration<'ast, 'src>(
 struct Body<'src> {
     expr: Expr<'src>,
     parameters: Vec<Parameter<'src>>,
+    signatures: Vec<Signature<'src>>,
 }
 
 /// A checked global reference, with its original token location.
@@ -1044,6 +1044,13 @@ impl<'program, 'ast, 'src> Executable<'program, 'ast, 'src> {
     #[must_use]
     pub fn parameters(&self, id: DeclarationId) -> Option<&[Parameter<'program>]> {
         Some(&self.bodies[id.0].as_ref()?.parameters)
+    }
+
+    /// Formals under the names that the lowered body uses. These include instance
+    /// parameters and can differ from the source spelling.
+    #[must_use]
+    pub fn signatures(&self, id: DeclarationId) -> Option<&[Signature<'program>]> {
+        Some(&self.bodies[id.0].as_ref()?.signatures)
     }
 
     pub(crate) fn standard_environment(&self) -> Environment<'_, 'program> {

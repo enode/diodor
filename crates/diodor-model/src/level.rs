@@ -3,7 +3,6 @@ use std::{
     rc::Rc,
 };
 
-use diodor_eval::Parameter;
 use diodor_syntax::{
     ActionKind, Bound, ExceptSelector, Expr, ExprKind as E, LocalDefinition,
     LocalDefinitionKind as L, OperatorKind as O, QuantifierBindings, QuantifierKind, Span,
@@ -190,12 +189,10 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
         let scope = Scope {
             bindings: self
                 .executable
-                .parameters(target)
+                .signatures(target)
                 .unwrap_or_default()
                 .iter()
-                .map(|parameter| match parameter {
-                    Parameter::Value(name) | Parameter::Operator { name, .. } => *name,
-                })
+                .map(|formal| formal.name.text)
                 .zip(inputs)
                 .collect(),
         };
@@ -339,9 +336,8 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
     ) -> Result<Scope<'a, 'p>> {
         let formals = self
             .executable
-            .program
-            .declaration(target)
-            .parameters
+            .signatures(target)
+            .unwrap_or_else(|| self.executable.program.declaration(target).parameters)
             .iter()
             .map(|formal| (formal.name.text, formal.arity));
         self.capture_actuals(owner, formals, args, scope, Scope::default())

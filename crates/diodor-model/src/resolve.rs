@@ -13,6 +13,10 @@ use crate::{
     standard,
 };
 
+mod keys;
+
+pub(crate) use keys::inst_param_key;
+
 #[derive(Default)]
 pub(crate) struct ConstPool {
     values: Vec<Value>,
@@ -203,45 +207,6 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
     fn error(&mut self, span: Span, kind: Kind, message: impl Into<String>) {
         self.errors
             .at_source(self.declaration.module, span, kind, message);
-    }
-
-    /// Bind `name` in the current frame and rewrite it to its key.
-    fn formal(&mut self, name: &mut Name<'p>, arity: usize) {
-        let key = self.binder_key(*name);
-        self.bind_as(*name, key, arity);
-        name.text = key;
-    }
-
-    fn bind_as(&mut self, name: Name<'p>, key: &'p str, arity: usize) {
-        self.insert(
-            name,
-            Local {
-                key,
-                arity,
-                formals: vec![0; arity],
-            },
-        );
-    }
-
-    /// A binder may share its name with a state variable or an outer binder that
-    /// an `INSTANCE` substitution brings into its scope. References resolve by
-    /// name, so such a binder gets a key no source name can have.
-    fn binder_key(&mut self, name: Name<'p>) -> &'p str {
-        if self.state_names.binary_search(&name.text).is_err()
-            && !self.reserved.iter().any(|keys| keys.contains(name.text))
-        {
-            return name.text;
-        }
-        let Some(key) = RENAMED_BINDERS.get(self.renamed) else {
-            self.error(
-                name.span,
-                Kind::Unsupported("binder names"),
-                "too many bound names repeat a name that an INSTANCE substitution uses",
-            );
-            return name.text;
-        };
-        self.renamed += 1;
-        key
     }
 
     fn insert(&mut self, name: Name<'p>, local: Local<'p>) {
@@ -1390,10 +1355,6 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             expr.kind = cloned.kind;
             return;
         }
-        let op_name = Name {
-            text: "__inst_op",
-            span: member.span,
-        };
         self.lexical.push(BTreeMap::new());
         let formals: Vec<_> = decl
             .parameters
@@ -1415,56 +1376,36 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         self.context = saved_ctx;
         self.lexical = saved_lexical;
         self.prefix_frames = saved_prefix;
-        expr.kind = E::Let {
-            definitions: vec![LocalDefinition {
-                kind: L::Operator {
-                    name: OperatorName::Named(op_name),
-                    parameters: formals,
-                    local: false,
-                    body: cloned,
-                },
-                span: member.span,
-            }],
-            body: Box::new(Expr {
-                kind: E::Call {
-                    name: op_name,
-                    arguments: args,
-                },
-                span: expr.span,
-            }),
-        };
+        expr.kind = applied_operator(member.span, formals, cloned, args, expr.span);
     }
 }
 
-const RENAMED_BINDERS: [&str; 32] = [
-    "!b0", "!b1", "!b2", "!b3", "!b4", "!b5", "!b6", "!b7", "!b8", "!b9", "!b10", "!b11", "!b12",
-    "!b13", "!b14", "!b15", "!b16", "!b17", "!b18", "!b19", "!b20", "!b21", "!b22", "!b23", "!b24",
-    "!b25", "!b26", "!b27", "!b28", "!b29", "!b30", "!b31",
-];
-
-pub(crate) const fn inst_param_key(index: usize) -> Option<&'static str> {
-    const KEYS: [&str; 16] = [
-        "__inst_p0",
-        "__inst_p1",
-        "__inst_p2",
-        "__inst_p3",
-        "__inst_p4",
-        "__inst_p5",
-        "__inst_p6",
-        "__inst_p7",
-        "__inst_p8",
-        "__inst_p9",
-        "__inst_p10",
-        "__inst_p11",
-        "__inst_p12",
-        "__inst_p13",
-        "__inst_p14",
-        "__inst_p15",
-    ];
-    if index < KEYS.len() {
-        Some(KEYS[index])
-    } else {
-        None
+/// `LET __inst_op(formals) == body IN __inst_op(arguments)`.
+fn applied_operator<'p>(
+    definition: Span,
+    parameters: Vec<FormalParameter<'p>>,
+    body: Expr<'p>,
+    arguments: Vec<Expr<'p>>,
+    span: Span,
+) -> E<'p> {
+    let name = Name {
+        text: "__inst_op",
+        span: definition,
+    };
+    E::Let {
+        definitions: vec![LocalDefinition {
+            kind: L::Operator {
+                name: OperatorName::Named(name),
+                parameters,
+                local: false,
+                body,
+            },
+            span: definition,
+        }],
+        body: Box::new(Expr {
+            kind: E::Call { name, arguments },
+            span,
+        }),
     }
 }
 

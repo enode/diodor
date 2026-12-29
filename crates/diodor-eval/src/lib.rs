@@ -2135,35 +2135,6 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         Ok(datum)
     }
 
-    fn maybe_materialize_cached_fn(
-        &mut self,
-        slot: usize,
-        datum: Datum<'ast, 'src>,
-        effect_start: usize,
-        span: Span,
-        depth: usize,
-    ) -> Datum<'ast, 'src> {
-        if self.evaluator.effects.len() == effect_start
-            && let Datum::Deferred(deferred) = &datum
-            && let Deferred::Function(function) = deferred.as_ref()
-            && function.small_finite_domain_len(64).is_some()
-            // A recursive function reaches itself here; restarting would never finish.
-            && !self.evaluator.materializing.contains(&slot)
-        {
-            let saved_remaining = self.remaining;
-            self.evaluator.materializing.push(slot);
-            let forced = self.force_function(function, span, depth);
-            self.evaluator.materializing.pop();
-            if let Ok(val) = forced
-                && self.evaluator.effects.len() == effect_start
-            {
-                return Datum::Finite(val);
-            }
-            self.remaining = saved_remaining;
-        }
-        datum
-    }
-
     fn eval_cached_pure_call(
         &mut self,
         slot: usize,

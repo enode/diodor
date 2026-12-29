@@ -298,6 +298,14 @@ fn infer_inner_dom2(
     Some(dom2)
 }
 
+/// Whether sub-slot state flattening is enabled (`DIODOR_FLATTEN` != `0`/`off`/`false`).
+pub(super) fn flatten_enabled() -> bool {
+    !matches!(
+        std::env::var("DIODOR_FLATTEN").ok().as_deref(),
+        Some("0" | "off" | "false")
+    )
+}
+
 /// Select a subset of `candidates` fitting within `MAX_TOTAL_PHYS_SLOTS` and
 /// construct a concrete [`FlattenPlan`].
 pub(super) fn build_plan(
