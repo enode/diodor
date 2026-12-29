@@ -604,6 +604,41 @@ Next == F[1] = 1 /\ F[2] = 1 /\ h = 0 /\ h' = 1 /\ UNCHANGED x
     )
     cases.append(
         SpecCase(
+            "property_arguments_swap_names",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+---- MODULE Inner ----
+EXTENDS Naturals
+Second(b, a) == a
+Relay(a, b) == Second(b, a)
+====
+VARIABLES a, b
+M == INSTANCE Inner
+Init == a = TRUE /\ b = FALSE
+Next == a' = FALSE /\ UNCHANGED b
+P == [][M!Relay(a, b) => a' = a]_a
+====
+""",
+            cfg + "PROPERTY P\n",
+        )
+    )
+    cases.append(
+        SpecCase(
+            "primed_function_after_backtracking",
+            r"""---- MODULE Spec ----
+EXTENDS Naturals
+VARIABLE x
+F[i \in {1, 2}] == IF i = 1 THEN x ELSE F[1]
+Init == x = 0
+Next == x' \in {0, 1} /\ (F[2])' = x'
+Safe == x = 0
+====
+""",
+            cfg + "INVARIANT Safe\n",
+        )
+    )
+    cases.append(
+        SpecCase(
             "function_after_backtracking_in_init",
             r"""---- MODULE Spec ----
 EXTENDS Naturals
@@ -779,6 +814,9 @@ def run_one(case: SpecCase, java: str, jar: str, diodor: str) -> tuple[str, bool
             ok = tlc_proc.returncode != 0 and rs_proc.returncode != 0
             detail = f"TLC={tlc_v} diodor={rs_v}"
             return (case.name, ok, detail)
+
+        if tlc_proc.returncode == 150:
+            return (case.name, False, f"SPEC REJECTED BY TLC:\n{tlc_out[:800]}")
 
         if tlc_v != rs_v:
             return (

@@ -66,6 +66,13 @@ pub struct DeclarationInfo<'ast, 'src> {
 }
 
 impl<'src> Declaration<'_, 'src> {
+    pub(crate) fn formal(&self, index: usize) -> Option<&Signature<'src>> {
+        self.instance_parameters
+            .iter()
+            .chain(self.parameters)
+            .nth(index)
+    }
+
     /// A copy of `body`, with the bounds restored for a function definition.
     pub(crate) fn source_expr(&self, body: &Expr<'src>) -> Expr<'src> {
         match self.function_bounds {

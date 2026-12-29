@@ -1677,11 +1677,7 @@ pub(crate) fn formal_arity(decl: &Declaration<'_, '_>, index: usize) -> usize {
     if decl.kind == DeclarationKind::Standard {
         crate::standard::formal_arity(decl.name, index)
     } else {
-        decl.instance_parameters
-            .iter()
-            .chain(decl.parameters)
-            .nth(index)
-            .map_or(0, |formal| formal.arity)
+        decl.formal(index).map_or(0, |formal| formal.arity)
     }
 }
 
