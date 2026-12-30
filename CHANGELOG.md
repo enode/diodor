@@ -6,12 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-30
+
 ### Changed
 - The README benchmarks add [`sTLA+`](https://github.com/vjeux/stlaplus) and use `tla-ts` 0.0.35. `scripts/bench.py` has a `--stla` option, and shows an error instead of a speed-up when a checker's result differs.
 - Invariants, action properties and views keep their fast checks when the specification defines its own symbol, such as `\preceq`. `LeastCircularSubstring` checks with a quarter of the instructions.
 
 ### Fixed
-- **Wrong results when a set maps two elements to one value**, as in `{F(x) : x \in S}`. A function with such a set as its domain was reported as outside `[D -> R]`, or stopped with a "duplicate Function domain key" error. Tuples, records and functions built from such a set, and `Init`, generated some states more than once, which raised the generated count but not the distinct count. v0.1.0 to v0.2.1 are affected.
+- **Wrong results when a set maps two elements to one value**, as in `{F(x) : x \in S}`. A function with such a set as its domain was reported as outside `[D -> R]`, or stopped with a "duplicate Function domain key" error. Actions and `Init` could generate a state more than once from such a set, which raised the generated count but not the distinct count. v0.1.0 to v0.2.1 are affected.
 - The standard `Bags` module works. Its operators stopped with an "unknown name" error, although the documentation listed them as supported.
 - The documentation no longer lists `SortSeq`, `Randomization` and community modules as built in.
 - A module can define a symbol that has a standard meaning when it doesn't import that meaning, such as `a + b == ...` without `EXTENDS Naturals`. `diodor` rejected the definition.
@@ -19,8 +21,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `\subset`, `\supset` and `\supseteq` are errors unless the specification defines them, and `LET` can't redefine predefined symbols such as `=` and `\in`. TLC rejects both.
 
 ## [0.2.1] - 2026-12-29
-
-First release of `diodor` on [crates.io](https://crates.io/crates/diodor).
 
 ### Fixed
 - **Wrong results when names meet in one scope.** Each of these could give a parameter or variable another one's value, so `diodor` could report a false violation, miss a real one, or explore wrong or missing states. v0.1.0 and v0.2.0 are affected.

@@ -27,8 +27,7 @@ pub use crate::{
 /// Returns a [`CheckError`] if any module fails to parse, fails semantic checking,
 /// or fails level inference.
 pub fn inspect(sources: &Sources) -> Result<ModuleInfo, CheckError> {
-    let mut modules = parse_source_modules(sources)?;
-    diodor_model::add_embedded_modules(&mut modules);
+    let modules = parse_source_modules(sources)?;
     let program = Program::check(sources.root(), &modules).map_err(|e| map_bind_error(&e))?;
     let executable = program.lower().map_err(|e| map_bind_error(&e))?;
     let levels = executable
@@ -60,8 +59,7 @@ pub fn check(
     }
     let config =
         diodor_config::parse(cfg_text).map_err(|error| CheckError::Config(error.to_string()))?;
-    let mut modules = parse_source_modules(sources)?;
-    diodor_model::add_embedded_modules(&mut modules);
+    let modules = parse_source_modules(sources)?;
     let program = Program::check(sources.root(), &modules).map_err(|e| map_bind_error(&e))?;
     let executable = program.lower().map_err(|e| map_bind_error(&e))?;
     let mut model = executable.bind(&config).map_err(|e| map_bind_error(&e))?;
@@ -111,7 +109,7 @@ pub fn check(
 }
 
 fn parse_source_modules(sources: &Sources) -> Result<Vec<Module<'_>>, CheckError> {
-    sources
+    let mut modules = sources
         .modules()
         .iter()
         .map(|(name, text)| {
@@ -126,7 +124,9 @@ fn parse_source_modules(sources: &Sources) -> Result<Vec<Module<'_>>, CheckError
                 _ => CheckError::Syntax(format!("{name}: {diagnostic}")),
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    diodor_model::add_embedded_modules(&mut modules);
+    Ok(modules)
 }
 
 fn map_bind_error(error: &BindError) -> CheckError {
