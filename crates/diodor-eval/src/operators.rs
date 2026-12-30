@@ -13,7 +13,7 @@ use crate::environment::{
 };
 use diodor_values::Value;
 
-use crate::error::Result;
+use crate::error::{At as _, Result};
 use crate::{ErrorKind, EvalError, OperatorClosure, Run, View, arity};
 
 pub(crate) fn canonical_symbol(name: &str) -> &str {
@@ -751,58 +751,40 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         let Some(pat) = match_set_sum_body(parameters, body, self.context.environment) else {
             return Ok(None);
         };
-        let saved = self.remaining;
-        let effects = self.evaluator.effects.len();
-        let sum = self.summed_values(pat, arguments, view, body.span);
-        if self.evaluator.effects.len() == effects
-            && let Some((function, set)) = sum
-            && let Some(sum) = self.try_eval_finite_set_sum(&function, &set, body.span)?
+        // Follow the recursive definition's evaluation order: the set, then
+        // `f[x]` for each element, then the additions from the innermost out.
+        let span = pat.sum_span;
+        let set = self.finite(arguments.get(pat.set_arg_idx), view)?;
+        if set.kind() != diodor_values::Kind::Set {
+            return Ok(None);
+        }
+        let elements: Vec<Value> = self
+            .evaluator
+            .native
+            .enumerate(&set, diodor_values::Enumeration::Normalized)
+            .at(span)?
+            .collect();
+        if elements.is_empty() {
+            return Ok(Some(Value::int(0)));
+        }
+        let function = self.eval(arguments.get(pat.func_arg_idx), view)?;
+        if let Datum::Finite(function) = &function
+            && let Some(sum) = self.try_eval_finite_set_sum(function, &set, span)?
         {
             return Ok(Some(sum));
         }
-        // The recursive definition decides errors and the order of any output.
-        self.evaluator.effects.truncate(effects);
-        self.remaining = saved;
-        Ok(None)
-    }
-
-    fn summed_values(
-        &mut self,
-        pattern: SetSumPattern,
-        arguments: CallArgs<'_, 'ast, 'src>,
-        view: View<'_, 'ast, 'src>,
-        span: Span,
-    ) -> Option<(Value, Value)> {
-        let function = self.eval(arguments.get(pattern.func_arg_idx), view).ok()?;
-        let set = self.finite(arguments.get(pattern.set_arg_idx), view).ok()?;
-        let function = self.summed_function(function, (&set, span), view)?;
-        Some((function, set))
-    }
-
-    /// The function to sum over `set`, built in full if its domain is not much
-    /// larger than `set`.
-    fn summed_function(
-        &mut self,
-        function: Datum<'ast, 'src>,
-        (set, span): (&Value, Span),
-        view: View<'_, 'ast, 'src>,
-    ) -> Option<Value> {
-        let deferred = match function {
-            Datum::Finite(value) => return Some(value),
-            Datum::Deferred(deferred) => deferred,
-            Datum::Symbolic { .. } => return None,
-        };
-        let crate::compounds::Deferred::Function(function) = deferred.as_ref() else {
-            return None;
-        };
-        let len = self
-            .evaluator
-            .native
-            .enumerate(set, diodor_values::Enumeration::Normalized)
-            .ok()?
-            .len();
-        function.small_finite_domain_len(len.saturating_mul(4).max(16))?;
-        self.force_function(function, span, view.depth).ok()
+        let mut terms = Vec::with_capacity(elements.len());
+        for element in &elements {
+            self.spend(2, span)?;
+            let term = self.index(function.clone(), element, view, span)?;
+            terms.push(self.force(term, span, view.depth)?);
+        }
+        let plus = Builtin::Binary(OperatorKind::Plus);
+        let mut sum = Datum::Finite(Value::int(0));
+        for term in terms.into_iter().rev() {
+            sum = self.builtin(plus, &[term.into(), sum], span, view.depth)?;
+        }
+        self.force(sum, span, view.depth).map(Some)
     }
 
     pub(crate) fn apply(
@@ -892,6 +874,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
 pub(crate) struct SetSumPattern {
     pub(crate) func_arg_idx: usize,
     pub(crate) set_arg_idx: usize,
+    /// The addition in the recursive branch.
+    pub(crate) sum_span: Span,
 }
 
 fn strip_expr_groups<'a, 'src>(mut expr: &'a Expr<'src>) -> &'a Expr<'src> {
@@ -1152,6 +1136,7 @@ fn match_set_sum_else<'ast, 'src>(
     ok.then_some(SetSumPattern {
         func_arg_idx,
         set_arg_idx,
+        sum_span: let_body.span,
     })
 }
 
