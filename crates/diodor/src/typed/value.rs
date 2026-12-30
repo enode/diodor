@@ -1,0 +1,611 @@
+//! Values whose shape is known when a specification is compiled.
+//!
+//! A function, tuple or record is a list of values under constant keys. Its
+//! leaves are graph nodes: truth values, integers with bounds, indexes into a
+//! finite universe of values, and bit sets over such a universe.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use diodor_values::{Enumeration, Kind, Native, Value, ValueKey};
+
+use super::graph::{Graph, Node, Op, Word};
+use super::{Decline, Result};
+
+/// Largest universe of a set, one bit for each element.
+pub(super) const MAX_SET: usize = 128;
+/// Largest number of cases a table can have.
+pub(super) const MAX_CASES: usize = 4096;
+/// Largest constant set that is unrolled.
+const MAX_ELEMENTS: usize = 5000;
+
+/// Distinct comparable values in TLC's normalized order.
+#[derive(Debug)]
+pub(super) struct Universe {
+    pub(super) values: Vec<Value>,
+    index: HashMap<ValueKey, usize>,
+}
+
+impl Universe {
+    pub(super) fn position(&self, value: &Value) -> Option<usize> {
+        self.index.get(&value.key()).copied()
+    }
+
+    pub(super) const fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    pub(super) fn covers(&self, other: &Self) -> bool {
+        other
+            .values
+            .iter()
+            .all(|value| self.position(value).is_some())
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Fields {
+    pub(super) keys: Rc<[Value]>,
+    pub(super) values: Vec<Val>,
+}
+
+impl Fields {
+    pub(super) fn get(&self, key: &Value) -> Option<&Val> {
+        let key = key.key();
+        let at = self.keys.iter().position(|other| other.key() == key)?;
+        self.values.get(at)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Val {
+    Const(Value),
+    Truth(Node),
+    /// An integer between two bounds.
+    Int(i64, i64, Node),
+    /// An index into a universe.
+    Atom(Rc<Universe>, Node),
+    /// One bit for each element of a universe.
+    Set(Rc<Universe>, Node),
+    Map(Rc<Fields>),
+    /// Evaluation always fails.
+    Fail,
+}
+
+/// Which comparison applies to a value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Shape {
+    Truth,
+    Int,
+    Atom,
+    Set,
+    Map,
+    Fail,
+}
+
+impl Val {
+    pub(super) const fn shape(&self) -> Shape {
+        match self {
+            Self::Truth(_) => Shape::Truth,
+            Self::Int(..) => Shape::Int,
+            Self::Atom(..) => Shape::Atom,
+            Self::Set(..) => Shape::Set,
+            Self::Map(_) => Shape::Map,
+            Self::Fail => Shape::Fail,
+            Self::Const(value) => match value.kind() {
+                Kind::Bool => Shape::Truth,
+                Kind::Int => Shape::Int,
+                Kind::Set => Shape::Set,
+                Kind::Function | Kind::Tuple | Kind::Record => Shape::Map,
+                _ => Shape::Atom,
+            },
+        }
+    }
+
+    pub(super) const fn is_fail(&self) -> bool {
+        matches!(self, Self::Fail)
+    }
+}
+
+/// Every value an expression can have, and the index of the current one.
+pub(super) type Cases = (Vec<Value>, Node);
+
+/// Bounds of an integer node that hold in the part being compiled.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Fact {
+    pub(super) node: Node,
+    pub(super) low: i64,
+    pub(super) high: i64,
+}
+
+/// Builds values on a graph.
+#[derive(Debug)]
+pub(super) struct Builder<'n> {
+    pub(super) graph: Graph,
+    pub(super) native: Native<'n>,
+    pub(super) facts: Vec<Fact>,
+}
+
+impl Builder<'_> {
+    /// The bounds of an integer, tightened by the facts in force.
+    fn narrowed(&self, low: i64, high: i64, node: Node) -> (i64, i64) {
+        let (base, by) = match *self.graph.op(node) {
+            Op::Offset(base, by) => (base, by),
+            _ => (node, 0),
+        };
+        let mut bounds = (low, high);
+        for fact in self.facts.iter().filter(|fact| fact.node == base) {
+            bounds.0 = bounds.0.max(fact.low.saturating_add(by));
+            bounds.1 = bounds.1.min(fact.high.saturating_add(by));
+        }
+        // Contradicting facts mean that this part is never reached.
+        if bounds.0 > bounds.1 {
+            return (low, high);
+        }
+        bounds
+    }
+
+    pub(super) fn elements(&self, set: &Value) -> Result<Vec<Value>> {
+        let elements = self
+            .native
+            .enumerate(set, Enumeration::Normalized)
+            .map_err(|_| Decline("set that cannot be enumerated"))?;
+        if elements.len() > MAX_ELEMENTS {
+            return Err(Decline("large constant set"));
+        }
+        Ok(elements.collect())
+    }
+
+    pub(super) fn universe(&self, values: Vec<Value>) -> Result<Rc<Universe>> {
+        let values = self.elements(&Value::set(values))?;
+        let index = values
+            .iter()
+            .enumerate()
+            .map(|(at, value)| (value.key(), at))
+            .collect();
+        Ok(Rc::new(Universe { values, index }))
+    }
+
+    pub(super) fn merge(&self, a: &Rc<Universe>, b: &Rc<Universe>) -> Result<Rc<Universe>> {
+        if Rc::ptr_eq(a, b) || a.covers(b) {
+            return Ok(Rc::clone(a));
+        }
+        if b.covers(a) {
+            return Ok(Rc::clone(b));
+        }
+        self.universe(a.values.iter().chain(&b.values).cloned().collect())
+    }
+
+    /// Whether TLC can compare every pair without an error.
+    pub(super) fn comparable(&self, a: &[Value], b: &[Value]) -> bool {
+        let plain = |values: &[Value], kind| values.iter().all(|value| value.kind() == kind);
+        if [Kind::Int, Kind::Bool, Kind::String]
+            .into_iter()
+            .any(|kind| plain(a, kind) && plain(b, kind))
+        {
+            return true;
+        }
+        a.len().saturating_mul(b.len()) <= MAX_CASES * 16
+            && a.iter()
+                .all(|x| b.iter().all(|y| self.native.eq(x, y).is_ok()))
+    }
+
+    /// A function, tuple or record as its fields.
+    pub(super) fn fields(value: &Val) -> Option<Rc<Fields>> {
+        match value {
+            Val::Map(fields) => Some(Rc::clone(fields)),
+            Val::Const(value) if value.kind() != Kind::Set => {
+                let (mut keys, mut values) = (Vec::new(), Vec::new());
+                for (key, value) in value.entries().ok()? {
+                    keys.push(key);
+                    values.push(Val::Const(value.clone()));
+                }
+                Some(Rc::new(Fields {
+                    keys: keys.into(),
+                    values,
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn truth(&mut self, value: &Val) -> Result<Node> {
+        match value {
+            Val::Truth(node) => Ok(*node),
+            Val::Const(value) => Ok(match value.as_bool() {
+                Some(truth) => self.graph.truth(truth),
+                None => self.graph.fail(),
+            }),
+            Val::Fail => Ok(self.graph.fail()),
+            _ => Err(Decline("condition that is not a truth value")),
+        }
+    }
+
+    pub(super) fn int(&mut self, value: &Val) -> Result<(i64, i64, Node)> {
+        match value {
+            Val::Int(low, high, node) => {
+                let (low, high) = self.narrowed(*low, *high, *node);
+                Ok((low, high, *node))
+            }
+            Val::Const(value) if let Some(value) = value.as_int() => {
+                let value = i64::from(value);
+                Ok((value, value, self.graph.int(value)))
+            }
+            _ => Err(Decline("arithmetic on a value that is not an integer")),
+        }
+    }
+
+    pub(super) fn set(&mut self, value: &Val) -> Result<(Rc<Universe>, Node)> {
+        match value {
+            Val::Set(universe, node) => Ok((Rc::clone(universe), *node)),
+            Val::Const(value) if value.kind() == Kind::Set => {
+                let elements = self.elements(value)?;
+                let mask = full_mask(elements.len())?;
+                let node = self.graph.constant(mask);
+                Ok((self.universe(elements)?, node))
+            }
+            _ => Err(Decline("set operation on a value that is not a set")),
+        }
+    }
+
+    /// Two sets over one universe.
+    pub(super) fn aligned(&mut self, a: &Val, b: &Val) -> Result<(Rc<Universe>, Node, Node)> {
+        let ((ua, a), (ub, b)) = (self.set(a)?, self.set(b)?);
+        let universe = self.merge(&ua, &ub)?;
+        full_mask(universe.len())?;
+        let a = self.lift(a, &ua, &universe)?;
+        let b = self.lift(b, &ub, &universe)?;
+        Ok((universe, a, b))
+    }
+
+    /// Move a set to a larger universe.
+    pub(super) fn lift(&mut self, node: Node, from: &Universe, to: &Universe) -> Result<Node> {
+        let positions: Option<Arc<[u8]>> = from
+            .values
+            .iter()
+            .map(|value| u8::try_from(to.position(value)?).ok())
+            .collect();
+        let positions = positions.ok_or(Decline("element outside its universe"))?;
+        Ok(self.graph.remap(node, &positions))
+    }
+
+    /// A node that fails where any part of `value` fails, if one can.
+    pub(super) fn failure(&mut self, value: &Val) -> Option<Node> {
+        match value {
+            Val::Const(_) => None,
+            Val::Fail => Some(self.graph.fail()),
+            Val::Truth(node) | Val::Int(_, _, node) | Val::Atom(_, node) | Val::Set(_, node) => {
+                let yes = self.graph.truth(true);
+                self.graph
+                    .can_fail(*node)
+                    .then(|| self.graph.after(*node, yes))
+            }
+            Val::Map(fields) => {
+                let mut all = None;
+                for value in &fields.values {
+                    let next = self.failure(value);
+                    all = self.either_failure(all, next);
+                }
+                all
+            }
+        }
+    }
+
+    pub(super) fn either_failure(&mut self, a: Option<Node>, b: Option<Node>) -> Option<Node> {
+        match (a, b) {
+            (Some(a), Some(b)) if a != b => Some(self.graph.after(a, b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// `value`, failing also where `first` fails, in whichever part is read.
+    pub(super) fn guarded(&mut self, first: Option<Node>, value: Val) -> Result<Val> {
+        let Some(first) = first else {
+            return Ok(value);
+        };
+        let node = match &value {
+            Val::Fail => return Ok(value),
+            Val::Map(fields) => return self.guarded_fields(first, fields),
+            Val::Const(constant) => match value.shape() {
+                Shape::Truth => self.truth(&value)?,
+                Shape::Int => self.int(&value)?.2,
+                Shape::Set => self.set(&value)?.1,
+                Shape::Map if constant.entries().is_ok_and(|mut e| e.next().is_some()) => {
+                    let fields = Self::fields(&value).ok_or(Decline("function value"))?;
+                    return self.guarded_fields(first, &fields);
+                }
+                _ => self.graph.constant(0),
+            },
+            Val::Truth(node) | Val::Int(_, _, node) | Val::Atom(_, node) | Val::Set(_, node) => {
+                *node
+            }
+        };
+        let node = self.graph.after(first, node);
+        Ok(match (&value, value.shape()) {
+            (_, Shape::Truth) => Val::Truth(node),
+            (_, Shape::Int) => {
+                let (low, high, _) = self.int(&value)?;
+                Val::Int(low, high, node)
+            }
+            (_, Shape::Set) => Val::Set(self.set(&value)?.0, node),
+            (Val::Atom(universe, _), _) => Val::Atom(Rc::clone(universe), node),
+            (Val::Const(constant), _) => Val::Atom(self.universe(vec![constant.clone()])?, node),
+            _ => Val::Fail,
+        })
+    }
+
+    fn guarded_fields(&mut self, first: Node, fields: &Fields) -> Result<Val> {
+        let values = fields
+            .values
+            .iter()
+            .map(|value| self.guarded(Some(first), value.clone()))
+            .collect::<Result<_>>()?;
+        Ok(Val::Map(Rc::new(Fields {
+            keys: Rc::clone(&fields.keys),
+            values,
+        })))
+    }
+
+    /// A function, tuple or record. TLC builds it in full, so reading any part
+    /// fails where another part does.
+    pub(super) fn map(&mut self, keys: Vec<Value>, values: Vec<Val>) -> Result<Val> {
+        if values.iter().any(Val::is_fail) {
+            return Ok(Val::Fail);
+        }
+        let constants: Option<Vec<Value>> = values
+            .iter()
+            .map(|value| match value {
+                Val::Const(value) => Some(value.clone()),
+                _ => None,
+            })
+            .collect();
+        if let Some(constants) = constants {
+            return constant_map(&keys, constants)
+                .map(Val::Const)
+                .ok_or(Decline("function with repeated keys"));
+        }
+        let value = Val::Map(Rc::new(Fields {
+            keys: keys.into(),
+            values,
+        }));
+        let failure = self.failure(&value);
+        self.guarded(failure, value)
+    }
+
+    /// Every value `value` can take, if there are at most `limit`.
+    pub(super) fn cases(&mut self, value: &Val, limit: usize) -> Option<Cases> {
+        match value {
+            Val::Const(value) => Some((vec![value.clone()], self.graph.constant(0))),
+            Val::Truth(node) => Some((vec![Value::bool(false), Value::bool(true)], *node)),
+            Val::Int(low, high, node) => {
+                let (low, high) = self.narrowed(*low, *high, *node);
+                if usize::try_from(high - low).ok()? >= limit {
+                    return None;
+                }
+                let values = (low..=high)
+                    .map(|value| i32::try_from(value).ok().map(Value::int))
+                    .collect::<Option<_>>()?;
+                Some((values, self.graph.offset(*node, -low)))
+            }
+            Val::Atom(universe, node) => {
+                (universe.len() <= limit).then(|| (universe.values.clone(), *node))
+            }
+            Val::Set(universe, node) => Some((subsets(universe, limit)?, *node)),
+            Val::Map(fields) => {
+                let parts = fields
+                    .values
+                    .iter()
+                    .map(|value| self.cases(value, limit))
+                    .collect::<Option<Vec<_>>>()?;
+                let (rows, node) = self.product(&parts, limit)?;
+                let values = rows
+                    .into_iter()
+                    .map(|row| constant_map(&fields.keys, row))
+                    .collect::<Option<_>>()?;
+                Some((values, node))
+            }
+            Val::Fail => None,
+        }
+    }
+
+    /// Every combination of the parts, and the index of the current one.
+    pub(super) fn product(
+        &mut self,
+        parts: &[Cases],
+        limit: usize,
+    ) -> Option<(Vec<Vec<Value>>, Node)> {
+        let mut rows = vec![Vec::new()];
+        let mut node = self.graph.constant(0);
+        for (values, part) in parts {
+            if rows.len().saturating_mul(values.len()) > limit {
+                return None;
+            }
+            rows = rows
+                .iter()
+                .flat_map(|row| {
+                    values.iter().map(move |value| {
+                        let mut row = row.clone();
+                        row.push(value.clone());
+                        row
+                    })
+                })
+                .collect();
+            node = self.graph.radix(node, values.len(), *part);
+        }
+        Some((rows, node))
+    }
+
+    /// The value listed at `index`. `None` entries fail.
+    pub(super) fn lookup(&mut self, entries: &[Option<Value>], index: Node) -> Result<Val> {
+        let listed: Vec<&Value> = entries.iter().flatten().collect();
+        let Some(&first) = listed.first() else {
+            return Ok(Val::Fail);
+        };
+        if listed.len() == entries.len() && listed.iter().all(|v| v.key() == first.key()) {
+            let failure = self.failure(&Val::Truth(index));
+            return self.guarded(failure, Val::Const(first.clone()));
+        }
+        let all = |kind| listed.iter().all(|value| value.kind() == kind);
+        if all(Kind::Bool) {
+            return Ok(self.lookup_truth(entries, index));
+        }
+        if all(Kind::Int) {
+            return Ok(self.lookup_int(entries, index));
+        }
+        if all(Kind::Set) {
+            return self.lookup_set(entries, index);
+        }
+        if listed.len() == entries.len()
+            && let Some(value) = self.lookup_map(&listed, index)?
+        {
+            return Ok(value);
+        }
+        let universe = self.universe(listed.into_iter().cloned().collect())?;
+        let positions = entries
+            .iter()
+            .map(|entry| Word::try_from(universe.position(entry.as_ref()?)?).ok())
+            .collect();
+        let node = self.graph.table(index, positions);
+        Ok(Val::Atom(universe, node))
+    }
+
+    fn lookup_truth(&mut self, entries: &[Option<Value>], index: Node) -> Val {
+        let words = entries
+            .iter()
+            .map(|entry| entry.as_ref()?.as_bool().map(Word::from))
+            .collect();
+        Val::Truth(self.graph.table(index, words))
+    }
+
+    fn lookup_int(&mut self, entries: &[Option<Value>], index: Node) -> Val {
+        let ints: Vec<Option<i64>> = entries
+            .iter()
+            .map(|entry| entry.as_ref()?.as_int().map(i64::from))
+            .collect();
+        let low = ints.iter().flatten().copied().min().unwrap_or(0);
+        let high = ints.iter().flatten().copied().max().unwrap_or(0);
+        let words = ints
+            .into_iter()
+            .map(|value| Word::try_from(value? - low).ok())
+            .collect();
+        let node = self.graph.table(index, words);
+        Val::Int(low, high, self.graph.offset(node, low))
+    }
+
+    fn lookup_set(&mut self, entries: &[Option<Value>], index: Node) -> Result<Val> {
+        let sets: Vec<Option<Vec<Value>>> = entries
+            .iter()
+            .map(|entry| entry.as_ref().map(|set| self.elements(set)).transpose())
+            .collect::<Result<_>>()?;
+        let universe = self.universe(sets.iter().flatten().flatten().cloned().collect())?;
+        full_mask(universe.len())?;
+        let words = sets
+            .into_iter()
+            .map(|set| {
+                set?.iter()
+                    .map(|element| universe.position(element))
+                    .try_fold(0, |mask, at| Some(mask | (1 << at?)))
+            })
+            .collect();
+        let node = self.graph.table(index, words);
+        Ok(Val::Set(universe, node))
+    }
+
+    /// Functions with the same keys, split by key.
+    fn lookup_map(&mut self, listed: &[&Value], index: Node) -> Result<Option<Val>> {
+        let maps: Option<Vec<Rc<Fields>>> = listed
+            .iter()
+            .map(|value| Self::fields(&Val::Const((*value).clone())))
+            .collect();
+        let Some(maps) = maps else {
+            return Ok(None);
+        };
+        let keys = Rc::clone(&maps[0].keys);
+        if keys.is_empty() {
+            return Ok(None);
+        }
+        let mut values = Vec::with_capacity(keys.len());
+        for key in keys.iter() {
+            let mut column = Vec::with_capacity(maps.len());
+            for map in &maps {
+                match map.get(key) {
+                    Some(Val::Const(value)) if map.keys.len() == keys.len() => {
+                        column.push(Some(value.clone()));
+                    }
+                    _ => return Ok(None),
+                }
+            }
+            values.push(self.lookup(&column, index)?);
+        }
+        Ok(Some(Val::Map(Rc::new(Fields { keys, values }))))
+    }
+
+    /// Any finite value as an index into a universe.
+    pub(super) fn atom(&mut self, value: &Val) -> Result<(Rc<Universe>, Node)> {
+        if let Val::Atom(universe, node) = value {
+            return Ok((Rc::clone(universe), *node));
+        }
+        let (values, index) = self
+            .cases(value, MAX_CASES)
+            .ok_or(Decline("value with too many cases"))?;
+        let universe = self.universe(values.clone())?;
+        let positions = values
+            .iter()
+            .map(|value| Word::try_from(universe.position(value)?).ok())
+            .collect();
+        let node = self.graph.table(index, positions);
+        Ok((universe, node))
+    }
+
+    /// Move an index to a larger universe.
+    pub(super) fn reindex(&mut self, node: Node, from: &Universe, to: &Universe) -> Node {
+        let positions = from
+            .values
+            .iter()
+            .map(|value| Word::try_from(to.position(value)?).ok())
+            .collect();
+        self.graph.table(node, positions)
+    }
+}
+
+/// A constant tuple, record or function, whichever its keys make it.
+fn constant_map(keys: &[Value], values: Vec<Value>) -> Option<Value> {
+    let numbered = keys
+        .iter()
+        .zip(1..)
+        .all(|(key, position)| key.as_int() == Some(position));
+    if numbered {
+        return Value::tuple(values).ok();
+    }
+    let names: Option<Vec<&str>> = keys.iter().map(Value::as_str).collect();
+    if let Some(names) = names {
+        return Value::record(names.into_iter().zip(values)).ok();
+    }
+    Value::function(keys.iter().cloned().zip(values)).ok()
+}
+
+/// The set of all `len` elements.
+pub(super) const fn full_mask(len: usize) -> Result<Word> {
+    match len {
+        MAX_SET => Ok(Word::MAX),
+        0..MAX_SET => Ok((1 << len) - 1),
+        _ => Err(Decline("set over more than 128 elements")),
+    }
+}
+
+fn subsets(universe: &Universe, limit: usize) -> Option<Vec<Value>> {
+    let count = 1_usize.checked_shl(u32::try_from(universe.len()).ok()?)?;
+    if universe.len() > 12 || count > limit {
+        return None;
+    }
+    let member = |mask: usize| {
+        universe
+            .values
+            .iter()
+            .enumerate()
+            .filter(move |(at, _)| (mask >> at) & 1 == 1)
+            .map(|(_, value)| value.clone())
+    };
+    Some((0..count).map(|mask| Value::set(member(mask))).collect())
+}

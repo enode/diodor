@@ -517,6 +517,10 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
         }
     }
 
+    pub(crate) const fn native_values(&self) -> Native<'m> {
+        self.native
+    }
+
     /// Return the bound model used by this provider.
     pub const fn model(&self) -> &Model<'c, 'p, 'ast, 'src> {
         self.model
@@ -607,6 +611,12 @@ impl<'m, 'c, 'p, 'ast, 'src> ConfiguredProvider<'m, 'c, 'p, 'ast, 'src> {
             cli_deadlock_disabled,
             retain_edges,
         };
+        if !retain_edges
+            && !retain_states
+            && let Some(report) = crate::typed::try_check(self, options, observer)
+        {
+            return report;
+        }
         if let Some(report) =
             flatten::try_check_flattened(self, options, retain_edges, retain_states, observer)
         {

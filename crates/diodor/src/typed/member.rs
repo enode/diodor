@@ -1,0 +1,466 @@
+//! Membership in sets that are not built, and standard operators.
+//!
+//! `[S -> T]`, `SUBSET S`, `[a : S]` and `Nat` are never enumerated. TLC still
+//! evaluates the sets they are made of, so those must not be able to fail.
+
+use diodor_syntax::{Bound, Expr, ExprKind, OperatorKind};
+use diodor_values::{Kind, Value};
+
+use super::compile::{Compiler, Place};
+use super::graph::{Arith, Node, Op, to_int};
+use super::scope::{Binding, Callee, bind_element, find};
+use super::value::{Builder, Val};
+use super::{Decline, Result};
+
+/// Largest interval with bounds that depend on the state.
+const MAX_INTERVAL: i64 = 64;
+/// TLC's integers have 32 bits.
+pub(super) const INT: (i64, i64) = (-2_147_483_648, 2_147_483_647);
+
+/// A set expression decided by its parts.
+enum Special<'m, 'p> {
+    Functions(&'m Expr<'p>, &'m Expr<'p>),
+    Records(&'m [diodor_syntax::RecordField<'p>]),
+    Subsets(&'m Expr<'p>),
+    Combined(OperatorKind, &'m Expr<'p>, &'m Expr<'p>),
+    Filter(&'m Bound<'p>, &'m Expr<'p>),
+    Interval(&'m Expr<'p>, &'m Expr<'p>),
+    Integers,
+    Naturals,
+    Strings,
+}
+
+impl<'m, 'p> Compiler<'m, 'p, '_> {
+    /// Classify a set, looking through names. `None` is a set to build.
+    fn special(
+        &mut self,
+        set: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Option<(Special<'m, 'p>, Place<'m, 'p>)>> {
+        self.enter()?;
+        let special = self.special_here(set, at);
+        self.leave();
+        special
+    }
+
+    fn special_here(
+        &mut self,
+        set: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Option<(Special<'m, 'p>, Place<'m, 'p>)>> {
+        let special = match &set.kind {
+            ExprKind::Group(inner) => return self.special(inner, at),
+            ExprKind::FunctionSet { domain, range } => Special::Functions(domain, range),
+            ExprKind::RecordSet(fields) => Special::Records(fields),
+            ExprKind::Prefix { operator, operand } if operator.kind == OperatorKind::PowerSet => {
+                Special::Subsets(operand)
+            }
+            ExprKind::Binary {
+                left,
+                operator,
+                right,
+            } if matches!(
+                operator.kind,
+                OperatorKind::Union | OperatorKind::Intersect | OperatorKind::SetDifference
+            ) =>
+            {
+                if self.special(left, at)?.is_none() && self.special(right, at)?.is_none() {
+                    return Ok(None);
+                }
+                Special::Combined(operator.kind, left, right)
+            }
+            ExprKind::SetFilter { bound, predicate } => {
+                if self.special(&bound.domain, at)?.is_none() {
+                    return Ok(None);
+                }
+                Special::Filter(bound, predicate)
+            }
+            ExprKind::GlobalRead { name, .. } => return self.special_call(name, &[], at),
+            ExprKind::GlobalCall {
+                name, arguments, ..
+            }
+            | ExprKind::Call { name, arguments } => {
+                return self.special_call(name.text, arguments, at);
+            }
+            ExprKind::Identifier(name) => {
+                let Some(frame) = find(&at.scope, name) else {
+                    return Ok(None);
+                };
+                return match &frame.binding {
+                    Binding::Lazy(lazy) => self.special(lazy.expr, &at.within(lazy.scope.clone())),
+                    _ => Ok(None),
+                };
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some((special, at.clone())))
+    }
+
+    fn special_call(
+        &mut self,
+        name: &str,
+        arguments: &'m [Expr<'p>],
+        at: &Place<'m, 'p>,
+    ) -> Result<Option<(Special<'m, 'p>, Place<'m, 'p>)>> {
+        let special = match self.standard_name(name) {
+            Some("Nat") => Special::Naturals,
+            Some("Int") => Special::Integers,
+            Some("STRING") => Special::Strings,
+            Some("..") => match arguments {
+                [low, high] => Special::Interval(low, high),
+                _ => return Ok(None),
+            },
+            Some(_) => return Ok(None),
+            None => {
+                let configured = self.model.executable().reference(name);
+                if configured.is_some_and(|id| self.model.literal(id).is_some()) {
+                    return Ok(None);
+                }
+                let Callee::Body {
+                    parameters,
+                    body,
+                    scope,
+                } = self.callee(name, &at.scope)?
+                else {
+                    return Ok(None);
+                };
+                let scope = self.pass(&parameters, arguments, &scope, &at.scope)?;
+                return self.special(body, &at.within(scope));
+            }
+        };
+        Ok(Some((special, at.clone())))
+    }
+
+    /// Decline unless evaluating the parts of a set always succeeds.
+    fn settled(&mut self, set: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<()> {
+        let Some((special, place)) = self.special(set, at)? else {
+            let value = self.expression(set, at)?;
+            return match self.build.failure(&value) {
+                Some(_) => Err(Decline("membership in a set that can fail")),
+                None => Ok(()),
+            };
+        };
+        match special {
+            Special::Functions(a, b) | Special::Combined(_, a, b) => {
+                self.settled(a, &place)?;
+                self.settled(b, &place)
+            }
+            Special::Interval(low, high) => {
+                for bound in [low, high] {
+                    let value = self.expression(bound, &place)?;
+                    if self.build.failure(&value).is_some() {
+                        return Err(Decline("interval whose bounds can fail"));
+                    }
+                }
+                Ok(())
+            }
+            Special::Records(fields) => fields
+                .iter()
+                .try_for_each(|field| self.settled(&field.value, &place)),
+            Special::Subsets(set) => self.settled(set, &place),
+            Special::Filter(bound, _) => self.settled(&bound.domain, &place),
+            Special::Integers | Special::Naturals | Special::Strings => Ok(()),
+        }
+    }
+
+    /// Whether `item` is in the set `set` evaluates to.
+    pub(super) fn member_of(
+        &mut self,
+        item: &Val,
+        set: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        if item.is_fail() {
+            return Ok(self.build.graph.fail());
+        }
+        if self.special(set, at)?.is_some() {
+            self.settled(set, at)?;
+        }
+        let node = self.member_settled(item, set, at)?;
+        let failure = self.build.failure(item);
+        Ok(self.build.guarded_node(failure, node))
+    }
+
+    fn member_settled(
+        &mut self,
+        item: &Val,
+        set: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        let Some((special, place)) = self.special(set, at)? else {
+            let set = self.expression(set, at)?;
+            return self.build.member(item, &set);
+        };
+        match special {
+            Special::Functions(domain, range) => self.member_functions(item, domain, range, &place),
+            Special::Records(fields) => self.member_records(item, fields, &place),
+            Special::Subsets(set) => self.subset_settled(item, set, &place),
+            Special::Combined(operator, left, right) => {
+                let a = self.member_settled(item, left, &place)?;
+                let b = self.member_settled(item, right, &place)?;
+                let (yes, graph) = (self.build.graph.truth(true), &mut self.build.graph);
+                Ok(match operator {
+                    OperatorKind::Union => self.build.quantify(&[(yes, a), (yes, b)], false),
+                    OperatorKind::Intersect => self.build.quantify(&[(yes, a), (yes, b)], true),
+                    _ => {
+                        let outside = graph.not(b);
+                        self.build.quantify(&[(yes, a), (yes, outside)], true)
+                    }
+                })
+            }
+            Special::Filter(bound, predicate) => {
+                let inside = self.member_settled(item, &bound.domain, &place)?;
+                let fields = Builder::fields(item);
+                let scope = bind_element(&place.scope, &bound.binder, 0, item, fields.as_deref())?;
+                let holds = self.condition(predicate, &place.within(scope))?;
+                Ok(self.build.graph.and(inside, holds))
+            }
+            Special::Interval(low, high) => {
+                let low = self.expression(low, &place)?;
+                let high = self.expression(high, &place)?;
+                self.member_interval(item, &low, &high)
+            }
+            Special::Integers => {
+                self.build.int(item)?;
+                Ok(self.build.graph.truth(true))
+            }
+            Special::Naturals => self.build.within(item, 0, INT.1),
+            Special::Strings => {
+                let cases = self.build.cases(item, super::value::MAX_CASES);
+                if cases.is_none_or(|(all, _)| all.iter().any(|v| v.kind() != Kind::String)) {
+                    return Err(Decline("STRING membership of another value"));
+                }
+                Ok(self.build.graph.truth(true))
+            }
+        }
+    }
+
+    fn member_functions(
+        &mut self,
+        item: &Val,
+        domain: &'m Expr<'p>,
+        range: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        let Val::Const(domain) = self.expression(domain, at)? else {
+            return Err(Decline("function set with a changing domain"));
+        };
+        let fields =
+            Builder::fields(item).ok_or(Decline("function set membership of another value"))?;
+        let keys = Value::set(fields.keys.iter().cloned());
+        match self.build.native.eq(&domain, &keys) {
+            Ok(true) => {}
+            Ok(false) => return Ok(self.build.graph.truth(false)),
+            Err(_) => return Err(Decline("function set over other keys")),
+        }
+        let yes = self.build.graph.truth(true);
+        let mut parts = Vec::with_capacity(fields.values.len());
+        for value in &fields.values {
+            parts.push((yes, self.member_settled(value, range, at)?));
+        }
+        Ok(self.build.quantify(&parts, true))
+    }
+
+    fn member_records(
+        &mut self,
+        item: &Val,
+        expected: &'m [diodor_syntax::RecordField<'p>],
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        let fields = Builder::fields(item)
+            .filter(|fields| fields.keys.iter().all(|key| key.as_str().is_some()))
+            .ok_or(Decline("record set membership of another value"))?;
+        let yes = self.build.graph.truth(true);
+        let mut parts = Vec::with_capacity(expected.len());
+        for field in expected {
+            let Some(value) = fields.get(&Value::string(field.name.text)) else {
+                return Ok(self.build.graph.truth(false));
+            };
+            parts.push((yes, self.member_settled(value, &field.value, at)?));
+        }
+        if fields.keys.len() != expected.len() {
+            return Ok(self.build.graph.truth(false));
+        }
+        Ok(self.build.quantify(&parts, true))
+    }
+
+    fn member_interval(&mut self, item: &Val, low: &Val, high: &Val) -> Result<Node> {
+        let (_, _, item) = self.build.int(item)?;
+        let (low, high) = (self.build.int(low)?.2, self.build.int(high)?.2);
+        let graph = &mut self.build.graph;
+        let (below, above) = (graph.less(item, low), graph.less(high, item));
+        let (not_below, not_above) = (graph.not(below), graph.not(above));
+        Ok(graph.and(not_below, not_above))
+    }
+
+    /// Whether every element of `set` is in the set `of` evaluates to.
+    pub(super) fn subset_of(
+        &mut self,
+        set: &Val,
+        of: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        if set.is_fail() {
+            return Ok(self.build.graph.fail());
+        }
+        if self.special(of, at)?.is_some() {
+            self.settled(of, at)?;
+        }
+        let node = self.subset_settled(set, of, at)?;
+        let failure = self.build.failure(set);
+        Ok(self.build.guarded_node(failure, node))
+    }
+
+    fn subset_settled(&mut self, set: &Val, of: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Node> {
+        if self.special(of, at)?.is_none() {
+            let of = self.expression(of, at)?;
+            if of.is_fail() {
+                return Ok(self.build.graph.fail());
+            }
+            let failure = self.build.failure(&of);
+            let (_, own, allowed) = self.build.aligned(set, &of)?;
+            let empty = self.build.graph.constant(0);
+            let extra = self.build.graph.without(own, allowed);
+            let node = self.build.graph.eq(extra, empty);
+            return Ok(self.build.guarded_node(failure, node));
+        }
+        let mut outside = 0;
+        let mut parts = Vec::new();
+        let (universe, bits) = self.build.set(set)?;
+        super::value::full_mask(universe.len())?;
+        for (position, element) in universe.values.iter().enumerate() {
+            let inside = self.member_settled(&Val::Const(element.clone()), of, at)?;
+            match self.build.graph.known(inside) {
+                Some(0) => outside |= 1 << position,
+                Some(_) => {}
+                None => {
+                    let present = self.build.graph.bit(bits, position);
+                    parts.push((present, inside));
+                }
+            }
+        }
+        let outside = self.build.graph.constant(outside);
+        let empty = self.build.graph.constant(0);
+        let common = self.build.graph.meet(bits, outside);
+        let inside = self.build.graph.eq(common, empty);
+        let rest = self.build.quantify(&parts, true);
+        // Elements that are certain can hide a failure of one that is not.
+        let failure = self.build.failure(&Val::Truth(rest));
+        let node = self.build.graph.and(inside, rest);
+        Ok(self.build.guarded_node(failure, node))
+    }
+
+    /// Apply an operator of a standard module.
+    pub(super) fn standard(&mut self, name: &str, arguments: &[Val]) -> Result<Val> {
+        if arguments.iter().any(Val::is_fail) {
+            return Ok(Val::Fail);
+        }
+        let mut failure = None;
+        for argument in arguments {
+            let next = self.build.failure(argument);
+            failure = self.build.either_failure(failure, next);
+        }
+        let result = match (name, arguments) {
+            ("Cardinality", [set]) => {
+                let (universe, node) = self.build.set(set)?;
+                let most = i64::try_from(universe.len()).unwrap_or(INT.1);
+                Val::Int(0, most, self.build.graph.count(node))
+            }
+            ("IsFiniteSet", [set]) => {
+                self.build.set(set)?;
+                Val::Const(Value::bool(true))
+            }
+            ("Len", [value]) => length(value)?,
+            ("-.", [value]) => {
+                let zero = Val::Const(Value::int(0));
+                self.arithmetic("-", &zero, value)?
+            }
+            ("..", [low, high]) => self.interval(low, high)?,
+            (_, [a, b]) => self.arithmetic(name, a, b)?,
+            _ => return Err(Decline("unsupported standard operator")),
+        };
+        self.build.guarded(failure, result)
+    }
+
+    fn interval(&mut self, low: &Val, high: &Val) -> Result<Val> {
+        let ((from, _, low), (_, to, high)) = (self.build.int(low)?, self.build.int(high)?);
+        if to - from >= MAX_INTERVAL {
+            return Err(Decline("large interval with changing bounds"));
+        }
+        let mut parts = Vec::new();
+        for value in from..=to {
+            let graph = &mut self.build.graph;
+            let node = graph.int(value);
+            let (below, above) = (graph.less(node, low), graph.less(high, node));
+            let (not_below, not_above) = (graph.not(below), graph.not(above));
+            let present = graph.and(not_below, not_above);
+            let value = i32::try_from(value).map_err(|_| Decline("large integer"))?;
+            parts.push((present, Val::Const(Value::int(value))));
+        }
+        self.build.collect(&parts)
+    }
+
+    fn arithmetic(&mut self, name: &str, a: &Val, b: &Val) -> Result<Val> {
+        let ((al, ah, x), (bl, bh, y)) = (self.build.int(a)?, self.build.int(b)?);
+        let corners = |of: fn(i64, i64) -> i64| {
+            let all = [of(al, bl), of(al, bh), of(ah, bl), of(ah, bh)];
+            let low = all.into_iter().min().unwrap_or(INT.0);
+            (low, all.into_iter().max().unwrap_or(INT.1))
+        };
+        let (op, (low, high)) = match name {
+            "<" => return Ok(Val::Truth(self.less((ah, x), (bl, y), (al, bh)))),
+            ">" => return Ok(Val::Truth(self.less((bh, y), (al, x), (bl, ah)))),
+            r"\leq" => {
+                let above = self.less((bh, y), (al, x), (bl, ah));
+                return Ok(Val::Truth(self.build.graph.not(above)));
+            }
+            r"\geq" => {
+                let below = self.less((ah, x), (bl, y), (al, bh));
+                return Ok(Val::Truth(self.build.graph.not(below)));
+            }
+            "+" => (Arith::Add, corners(|a, b| a + b)),
+            "-" => (Arith::Sub, corners(|a, b| a - b)),
+            "*" => (Arith::Mul, corners(|a, b| a * b)),
+            "%" if bl > 0 && al >= 0 => (Arith::Mod, (0, ah.min(bh - 1))),
+            "%" if bl > 0 => (Arith::Mod, (0, bh - 1)),
+            r"\div" if bl > 0 => (Arith::Div, corners(i64::div_euclid)),
+            "%" | r"\div" => return Err(Decline("division by a value that can be zero")),
+            _ => return Err(Decline("unsupported standard operator")),
+        };
+        let overflows = low < INT.0 || high > INT.1;
+        let graph = &mut self.build.graph;
+        // Without a possible overflow, a constant can be added directly.
+        let node = match (op, graph.known(x), graph.known(y)) {
+            (Arith::Add, _, Some(by)) if !overflows => graph.offset(x, to_int(by)),
+            (Arith::Add, Some(by), _) if !overflows => graph.offset(y, to_int(by)),
+            (Arith::Sub, _, Some(by)) if !overflows => graph.offset(x, -to_int(by)),
+            _ => graph.add(Op::Arith(op, x, y, overflows)),
+        };
+        Ok(Val::Int(low.max(INT.0), high.min(INT.1), node))
+    }
+
+    /// `x < y`, given the largest `x`, the smallest `y`, and the reverse.
+    fn less(&mut self, x: (i64, Node), y: (i64, Node), (low, high): (i64, i64)) -> Node {
+        if x.0 < y.0 {
+            self.build.graph.truth(true)
+        } else if low >= high {
+            self.build.graph.truth(false)
+        } else {
+            self.build.graph.less(x.1, y.1)
+        }
+    }
+}
+
+/// The length of a tuple whose length does not change.
+fn length(value: &Val) -> Result<Val> {
+    let fields = Builder::fields(value)
+        .filter(|fields| {
+            (1..)
+                .zip(fields.keys.iter())
+                .all(|(position, key)| key.as_int() == Some(position))
+        })
+        .ok_or(Decline("length of a value of changing length"))?;
+    i32::try_from(fields.keys.len())
+        .map(|len| Val::Const(Value::int(len)))
+        .map_err(|_| Decline("long sequence"))
+}
