@@ -60,7 +60,9 @@ jobs:
         run: bash scripts/quality.sh --core-only
       - name: VM and fast-path parity suite
         if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
-        run: DIODOR_VM=check cargo test --locked -p diodor --test fast_path_parity
+        run: |
+          DIODOR_VM=check cargo test --locked -p diodor --test fast_path_parity
+          DIODOR_TYPED=off cargo test --locked -p diodor --test fast_path_parity
       - name: Pure library build (--no-default-features)
         if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
         run: |

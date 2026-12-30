@@ -28,6 +28,8 @@ class SpecCase:
     tla: str
     cfg: str
     expect_reject: bool = False
+    # Whether only the typed engine generates as many states as TLC.
+    typed_count: bool = False
 
 
 class Rng:
@@ -916,6 +918,8 @@ Next == \\/ /\\ BagCardinality(b) < 3
         ("subset_violated", r"c \sqsubseteq b (+) SetToBag({1})"),
         ("sub_bag", r"\A s \in SubBag(b) : s \sqsubseteq b"),
         ("sub_bag_size", r"BagCardinality(b) = 3 /\ BagToSet(b) = {1} => SubBag(b) = {EmptyBag, SetToBag({1}), [i \in {1} |-> 2], b}"),
+        ("sub_bag_exact", r"LET B == [i \in {1, 2} |-> IF i = 1 THEN 2 ELSE 1] IN SubBag(B) = {EmptyBag, SetToBag({1}), SetToBag({2}), SetToBag({1, 2}), [i \in {1} |-> 2], B}"),
+        ("sub_bag_count", r"Cardinality(SubBag([i \in 1 .. 4 |-> IF i = 1 THEN 2 ELSE 1])) = 24"),
         ("of_all", r"LET Half(i) == i \div 2 IN BagCardinality(BagOfAll(Half, b)) = BagCardinality(b) /\ CopiesIn(1, BagOfAll(Half, b)) = CopiesIn(2, b) + CopiesIn(3, b)"),
         ("aliases", r"b \oplus c = b (+) c /\ (c \ominus b) = (c (-) b)"),
         ("violated", "BagCardinality(b) < 3"),
@@ -959,6 +963,65 @@ Sym == Permutations(Nodes)
         )
     )
     return cases
+
+
+def reached_error_cases() -> list[SpecCase]:
+    """Errors in a part that does not decide the result, reached at x = 2."""
+    failing = "<<1, 1>>[x + 1]"
+    conditions = [
+        ("except_field", f"[[a |-> {failing}] EXCEPT !.a = 1].a = 1"),
+        ("except_item", f"[<<{failing}>> EXCEPT ![1] = 2] = <<2>>"),
+        ("except_twice", f"[[a |-> 0] EXCEPT !.a = {failing}, !.a = 1].a = 1"),
+        ("record_set_interval", r'~([b |-> x] \in [a : 1 .. "a"])'),
+        ("subset_interval", r'{} \subseteq 1 .. "a"'),
+        ("subset_intersection", r'({x} \cap {}) \subseteq (Nat \cap {"a"})'),
+        ("subset_union", r'({x} \cap {}) \subseteq ((0 .. 1) \cup {"a"})'),
+        ("record_element", f"[a |-> 1, b |-> {failing}].a = 1"),
+        ("set_element", f"2 \\in {{2, {failing}}}"),
+        ("function_element", f"[i \\in 1 .. 2 |-> {failing}] # <<>>"),
+    ]
+    return [
+        SpecCase(
+            f"reached_error_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x < 3 /\\ ({condition}) /\\ x' = x + 1\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, condition in conditions
+    ]
+
+
+def branching_cases() -> list[SpecCase]:
+    """How often TLC generates a successor when a condition holds in many ways.
+
+    Every disjunct and element counts until all variables have a value. What
+    follows the last assignment is only tested.
+    """
+    actions = [
+        ("exists", r"x < 2 /\ (\E w \in 0 .. 1 : TRUE) /\ x' = x + 1"),
+        ("implies", r"x < 2 /\ (x < 1 => \E w \in 0 .. 1 : TRUE) /\ x' = x + 1"),
+        ("implies_left", r"x < 2 /\ ((x < 1 \/ x < 2) => (x < 5 \/ x < 6)) /\ x' = x + 1"),
+        ("equivalent", r"x < 2 /\ (x < 1 <=> \E w \in 0 .. 1 : x < 1) /\ x' = x + 1"),
+        ("negated", r"x < 2 /\ ~(x < 1 /\ \E w \in 0 .. 1 : x = 1) /\ x' = x + 1"),
+        ("case", r"CASE x < 2 -> (x < 5 \/ x < 6) /\ x' = x + 1 [] OTHER -> x' = 0"),
+        ("operator", r"x < 2 /\ (LET P(a) == \E w \in 0 .. a : TRUE IN P(x)) /\ x' = x + 1"),
+        ("applied", r"x < 2 /\ [i \in 0 .. 2 |-> \E w \in 0 .. 1 : TRUE][x] /\ x' = x + 1"),
+        ("two_bounds", r"x < 2 /\ (\E v, w \in 0 .. 1 : v <= w) /\ x' = x + 1"),
+        ("forall", r"x < 2 /\ (\A v \in 0 .. 1 : \E w \in 0 .. 1 : TRUE) /\ x' = x + 1"),
+        ("forall_implies", r"x < 2 /\ (\A v \in 0 .. 1 : v = x => \E w \in 0 .. 2 : w > x) /\ x' = x + 1"),
+        ("after_last", r"x' = 1 /\ x = 0 /\ (\E w \in 0 .. 3 : x = 0) /\ (x' = 1 \/ x' = 1)"),
+        ("after_last_in_binder", r"\E v \in 0 .. 1 : x' = v /\ (\E w \in 0 .. 3 : w > v)"),
+        ("repeated_union", r"x < 2 /\ (\E w \in UNION {0 .. 1, x .. 2} : x' = w)"),
+        ("merged_union", r"x < 2 /\ x' \in {y \in (0 .. 1) \cup (x .. 2) : TRUE}"),
+    ]
+    return [
+        SpecCase(
+            f"branching_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == {action}\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+            typed_count=name.startswith(("forall", "after_last")),
+        )
+        for name, action in actions
+    ]
 
 
 def repeated_element_cases() -> list[SpecCase]:
@@ -1063,47 +1126,59 @@ def run_one(case: SpecCase, java: str, jar: str, diodor: str) -> tuple[str, bool
             text=True,
             timeout=30,
         )
-        rs_proc = subprocess.run(
-            [diodor, "-workers", "2", "-config", cfg_path, tla_path],
-            cwd=tmp,
-            capture_output=True,
-            text=True,
-            timeout=30,
+        results = []
+        for typed in ("", "off"):
+            rs_proc = subprocess.run(
+                [diodor, "-workers", "2", "-config", cfg_path, tla_path],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                env={**os.environ, "DIODOR_TYPED": typed},
+            )
+            results.append(compare(case, tlc_proc, rs_proc, bool(typed)))
+        return next((result for result in results if not result[1]), results[0])
+
+
+def compare(
+    case: SpecCase,
+    tlc_proc: subprocess.CompletedProcess[str],
+    rs_proc: subprocess.CompletedProcess[str],
+    ordinary: bool,
+) -> tuple[str, bool, str]:
+    tlc_out = tlc_proc.stdout + "\n" + tlc_proc.stderr
+    rs_out = rs_proc.stdout + "\n" + rs_proc.stderr
+    tlc_v, tlc_d = classify(tlc_proc.returncode, tlc_out)
+    rs_v, rs_d = classify(rs_proc.returncode, rs_out)
+
+    if case.expect_reject:
+        ok = tlc_proc.returncode != 0 and rs_proc.returncode != 0
+        detail = f"TLC={tlc_v} diodor={rs_v}"
+        return (case.name, ok, detail)
+
+    if tlc_proc.returncode == 150:
+        return (case.name, False, f"SPEC REJECTED BY TLC:\n{tlc_out[:800]}")
+
+    if tlc_v != rs_v:
+        return (
+            case.name,
+            False,
+            f"VERDICT MISMATCH: TLC={tlc_v} (d={tlc_d}) vs diodor={rs_v} (d={rs_d})\nTLC:\n{tlc_out[:400]}\ndiodor:\n{rs_out[:400]}",
         )
-
-        tlc_out = tlc_proc.stdout + "\n" + tlc_proc.stderr
-        rs_out = rs_proc.stdout + "\n" + rs_proc.stderr
-        tlc_v, tlc_d = classify(tlc_proc.returncode, tlc_out)
-        rs_v, rs_d = classify(rs_proc.returncode, rs_out)
-
-        if case.expect_reject:
-            ok = tlc_proc.returncode != 0 and rs_proc.returncode != 0
-            detail = f"TLC={tlc_v} diodor={rs_v}"
-            return (case.name, ok, detail)
-
-        if tlc_proc.returncode == 150:
-            return (case.name, False, f"SPEC REJECTED BY TLC:\n{tlc_out[:800]}")
-
-        if tlc_v != rs_v:
-            return (
-                case.name,
-                False,
-                f"VERDICT MISMATCH: TLC={tlc_v} (d={tlc_d}) vs diodor={rs_v} (d={rs_d})\nTLC:\n{tlc_out[:400]}\ndiodor:\n{rs_out[:400]}",
-            )
-        if tlc_v == "pass" and tlc_d != rs_d:
-            return (
-                case.name,
-                False,
-                f"DISTINCT MISMATCH: TLC={tlc_d} vs diodor={rs_d}",
-            )
-        tlc_g, rs_g = generated_states(tlc_out), generated_states(rs_out)
-        if tlc_v == "pass" and tlc_g != rs_g:
-            return (
-                case.name,
-                False,
-                f"GENERATED MISMATCH: TLC={tlc_g} vs diodor={rs_g}",
-            )
-        return (case.name, True, f"{rs_v} (distinct={rs_d})")
+    if tlc_v == "pass" and tlc_d != rs_d:
+        return (
+            case.name,
+            False,
+            f"DISTINCT MISMATCH: TLC={tlc_d} vs diodor={rs_d}",
+        )
+    tlc_g, rs_g = generated_states(tlc_out), generated_states(rs_out)
+    if tlc_v == "pass" and tlc_g != rs_g and not (ordinary and case.typed_count):
+        return (
+            case.name,
+            False,
+            f"GENERATED MISMATCH: TLC={tlc_g} vs diodor={rs_g}",
+        )
+    return (case.name, True, f"{rs_v} (distinct={rs_d})")
 
 
 def sha256_arg(value: str) -> str:
@@ -1151,6 +1226,8 @@ def main() -> int:
         + name_capture_cases()
         + user_symbol_cases()
         + bag_cases()
+        + branching_cases()
+        + reached_error_cases()
         + repeated_element_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)

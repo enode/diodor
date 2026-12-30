@@ -32,6 +32,7 @@ bash scripts/quality.sh --core-only
 cargo test --locked -p diodor --no-default-features
 cargo run --locked -p diodor --no-default-features --example check_in_memory
 DIODOR_VM=check cargo test --locked -p diodor --test fast_path_parity
+DIODOR_TYPED=off cargo test --locked -p diodor --test fast_path_parity
 ```
 
 When changing evaluator, VM, search, or CLI behavior, also build release and run the live differential suite against TLC v1.8.0 and bundled benchmarks:

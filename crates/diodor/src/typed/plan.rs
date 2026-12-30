@@ -1,0 +1,359 @@
+//! Work out the variables' types and compile the specification for them.
+
+use std::rc::Rc;
+
+use diodor_model::{Model, Predicate, Term};
+use diodor_syntax::Expr;
+use diodor_values::{Native, Value};
+
+use super::action::Step;
+use super::compile::{Compiler, Place, Successor};
+use super::graph::{Graph, Node, Op, Word, high, to_int};
+use super::layout::{Layout, Leaf, Type, encode, same, widen};
+use super::scope::Scope;
+use super::value::Val;
+use super::{Decline, Result};
+
+/// Rounds before the bounds of a growing integer are widened to constants
+/// that the relation compares with, and before they are given up.
+const SMALL_ROUNDS: usize = 6;
+const CONSTANT_ROUNDS: usize = 9;
+const MAX_ROUNDS: usize = 40;
+/// Successors that one step of the relation is unrolled to.
+const MAX_BRANCHES: usize = 20_000;
+/// Words of a row, including spare ones.
+pub(super) const MAX_WORDS: usize = 16;
+
+/// A specification compiled for a layout of its variables.
+#[derive(Debug)]
+pub(super) struct Plan {
+    pub(super) ops: Vec<Op>,
+    /// Nodes kept as one bit for each state.
+    pub(super) truth: Vec<bool>,
+    /// Nodes whose words can need more than 64 bits.
+    pub(super) wide: Vec<bool>,
+    pub(super) leaves: Vec<Leaf>,
+    pub(super) words: usize,
+    pub(super) step: Step<Vec<(u32, Node)>>,
+    pub(super) constraints: Vec<Node>,
+    pub(super) invariants: Vec<Node>,
+    /// The initial states' rows, one after another.
+    pub(super) initial: Vec<u64>,
+}
+
+/// What the types are inferred from and checked against.
+pub(super) struct Subject<'m, 'p, 'n> {
+    pub(super) model: &'m Model<'m, 'p, 'm, 'm>,
+    pub(super) native: Native<'n>,
+    /// Each initial state's values, in the order of the variables' slots.
+    pub(super) initial: &'m [Vec<Value>],
+}
+
+struct Compiled {
+    step: Step<Vec<(u32, Node)>>,
+    layout: Layout,
+}
+
+pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Plan> {
+    let mut compiler = Compiler::new(subject.model, subject.native);
+    let mut types = initial_types(&mut compiler, subject.initial)?;
+    let Predicate::Expression(next) = &subject.model.behavior.next.action else {
+        return Err(Decline("constant next-state relation"));
+    };
+    for round in 0..MAX_ROUNDS {
+        let (relation, mut grown) = compile_round(&mut compiler, next, &types)?;
+        let settled = grown.iter().zip(&types).all(|(new, old)| same(new, old));
+        if settled {
+            return finish(compiler, subject, &types, relation);
+        }
+        if round >= SMALL_ROUNDS {
+            let constants = if round < CONSTANT_ROUNDS {
+                compared_constants(&compiler.build.graph)
+            } else {
+                Vec::new()
+            };
+            for (new, old) in grown.iter_mut().zip(&types) {
+                widen(new, old, &constants);
+            }
+        }
+        types = grown;
+    }
+    Err(Decline("variables whose types keep growing"))
+}
+
+fn initial_types(compiler: &mut Compiler<'_, '_, '_>, states: &[Vec<Value>]) -> Result<Vec<Type>> {
+    let first = states.first().ok_or(Decline("no initial state"))?;
+    let mut types: Vec<Type> = first
+        .iter()
+        .map(|value| compiler.build.type_of(&Val::Const(value.clone())))
+        .collect::<Result<_>>()?;
+    for (slot, known) in types.iter_mut().enumerate() {
+        let mut leaves = scratch(compiler, known);
+        for state in states {
+            let value = state.get(slot).ok_or(Decline("incomplete initial state"))?;
+            let mut row = [0; MAX_WORDS];
+            if leaves.words() <= MAX_WORDS
+                && encode(known, value, &mut leaves.leaves.iter(), &mut row).is_some()
+            {
+                continue;
+            }
+            let own = compiler.build.type_of(&Val::Const(value.clone()))?;
+            *known = compiler.build.join_types(known, &own)?;
+            leaves = scratch(compiler, known);
+            if leaves.words() > MAX_WORDS {
+                return Err(Decline("large variable"));
+            }
+        }
+    }
+    Ok(types)
+}
+
+fn scratch(compiler: &mut Compiler<'_, '_, '_>, of: &Type) -> Layout {
+    let mut layout = Layout::default();
+    compiler.build.read(of, &mut layout);
+    layout
+}
+
+/// Compile the relation once, and return the types its successors need.
+fn compile_round<'m, 'p>(
+    compiler: &mut Compiler<'m, 'p, '_>,
+    next: &'m Term<'m, 'p>,
+    types: &[Type],
+) -> Result<(Compiled, Vec<Type>)> {
+    compiler.restart();
+    let mut layout = Layout::default();
+    let mut starts = Vec::with_capacity(types.len());
+    for of in types {
+        starts.push(u32::try_from(layout.leaves.len()).map_err(|_| Decline("large state"))?);
+        let value = compiler.build.read(of, &mut layout);
+        compiler.variables.push(value);
+    }
+    if layout.words() > MAX_WORDS {
+        return Err(Decline("large state"));
+    }
+    let place = Place {
+        scope: compiler.term_scope(next)?,
+        successor: Rc::new(vec![None; types.len()]),
+        primed: false,
+    };
+    let mut grown = types.to_vec();
+    let mut branches = 0;
+    let step = compiler.action(next.expression, &place, &mut |this, successor| {
+        branches += 1;
+        if branches > MAX_BRANCHES {
+            return Err(Decline("next-state relation with many branches"));
+        }
+        emit(this, successor, (types, &starts), &mut grown).map(Step::Emit)
+    })?;
+    Ok((Compiled { step, layout }, grown))
+}
+
+fn emit(
+    compiler: &mut Compiler<'_, '_, '_>,
+    successor: &Successor,
+    (types, starts): (&[Type], &[u32]),
+    grown: &mut [Type],
+) -> Result<Vec<(u32, Node)>> {
+    let mut writes = Vec::new();
+    for (slot, value) in successor.iter().enumerate() {
+        let value = value
+            .as_ref()
+            .ok_or(Decline("successor that leaves a variable unassigned"))?;
+        let own = compiler.build.type_of(value)?;
+        let joined = compiler.build.join_types(&grown[slot], &own)?;
+        let fits = same(&joined, &types[slot]);
+        grown[slot] = joined;
+        if fits {
+            let mut at = starts[slot];
+            compiler
+                .build
+                .write(&types[slot], value, &mut at, &mut writes)?;
+        }
+    }
+    Ok(writes)
+}
+
+/// Integers near those that the relation compares with, in order.
+fn compared_constants(graph: &Graph) -> Vec<i64> {
+    let mut constants = Vec::new();
+    for op in graph.ops() {
+        let Op::Less(a, b) = op else {
+            continue;
+        };
+        for node in [*a, *b] {
+            if let Some(word) = graph.known(node)
+                && high(word) == 0
+            {
+                let value = to_int(word);
+                constants.extend([value.saturating_sub(1), value, value.saturating_add(1)]);
+            }
+        }
+    }
+    constants.sort_unstable();
+    constants.dedup();
+    constants
+}
+
+fn finish<'m, 'p>(
+    mut compiler: Compiler<'m, 'p, '_>,
+    subject: &Subject<'m, 'p, '_>,
+    types: &[Type],
+    Compiled { step, layout }: Compiled,
+) -> Result<Plan> {
+    let model = subject.model;
+    let constraints = model
+        .constraints
+        .iter()
+        .map(|selection| &selection.predicate);
+    let constraints = conditions(&mut compiler, constraints)?;
+    let invariants = model
+        .invariants
+        .iter()
+        .map(|selection| &selection.predicate);
+    let invariants = conditions(&mut compiler, invariants)?;
+    compiler.within_limits()?;
+    if compiler.printed() {
+        return Err(Decline("constant that prints"));
+    }
+    let words = layout.words();
+    let mut initial = vec![0; words * subject.initial.len()];
+    for (state, row) in subject.initial.iter().zip(initial.chunks_exact_mut(words)) {
+        let mut leaves = layout.leaves.iter();
+        for (of, value) in types.iter().zip(state) {
+            encode(of, value, &mut leaves, row).ok_or(Decline("initial state"))?;
+        }
+    }
+    let (ops, name) = reachable(&compiler.build.graph, &step, &[&constraints, &invariants]);
+    let (truth, wide) = forms(&ops, &layout.leaves);
+    let rename = |nodes: Vec<Node>| nodes.into_iter().map(|node| name[node.index()]).collect();
+    Ok(Plan {
+        step: rename_step(step, &name),
+        constraints: rename(constraints),
+        invariants: rename(invariants),
+        leaves: layout.leaves,
+        ops,
+        truth,
+        wide,
+        words,
+        initial,
+    })
+}
+
+fn conditions<'m, 'p: 'm>(
+    compiler: &mut Compiler<'m, 'p, '_>,
+    predicates: impl Iterator<Item = &'m Predicate<'m, 'p>>,
+) -> Result<Vec<Node>> {
+    let mut nodes = Vec::new();
+    for predicate in predicates {
+        let Predicate::Expression(term) = predicate else {
+            return Err(Decline("configured constant condition"));
+        };
+        let scope: Scope<'m, 'p> = compiler.term_scope(term)?;
+        let place = Place {
+            scope,
+            successor: Rc::new(Vec::new()),
+            primed: false,
+        };
+        let expression: &'m Expr<'p> = term.expression;
+        let node = compiler.condition(expression, &place)?;
+        if !compiler.build.graph.is_true(node) {
+            nodes.push(node);
+        }
+    }
+    Ok(nodes)
+}
+
+/// The nodes that are used, numbered from zero, and every node's new name.
+fn reachable(
+    graph: &Graph,
+    step: &Step<Vec<(u32, Node)>>,
+    roots: &[&[Node]],
+) -> (Vec<Op>, Vec<Node>) {
+    let mut used = vec![false; graph.len()];
+    mark_step(step, &mut used);
+    for node in roots.iter().copied().flatten() {
+        used[node.index()] = true;
+    }
+    // Operands always come before the nodes that use them.
+    for at in (0..graph.len()).rev() {
+        if used[at] {
+            for operand in graph.ops()[at].operands().into_iter().flatten() {
+                used[operand.index()] = true;
+            }
+        }
+    }
+    let mut names = vec![Node(0); graph.len()];
+    let mut ops = Vec::new();
+    for (at, op) in graph.ops().iter().enumerate() {
+        if used[at] {
+            names[at] = Node(u32::try_from(ops.len()).unwrap_or(u32::MAX));
+            ops.push(op.renamed(|node| names[node.index()]));
+        }
+    }
+    (ops, names)
+}
+
+fn mark_step(step: &Step<Vec<(u32, Node)>>, used: &mut [bool]) {
+    match step {
+        Step::All(steps) => steps.iter().for_each(|step| mark_step(step, used)),
+        Step::When(node, step) | Step::Times(node, step) => {
+            used[node.index()] = true;
+            mark_step(step, used);
+        }
+        Step::Emit(writes) => writes
+            .iter()
+            .for_each(|(_, node)| used[node.index()] = true),
+    }
+}
+
+fn rename_step(step: Step<Vec<(u32, Node)>>, names: &[Node]) -> Step<Vec<(u32, Node)>> {
+    match step {
+        Step::All(steps) => Step::All(
+            steps
+                .into_iter()
+                .map(|step| rename_step(step, names))
+                .collect(),
+        ),
+        Step::When(condition, step) => Step::When(
+            names[condition.index()],
+            Box::new(rename_step(*step, names)),
+        ),
+        Step::Times(count, step) => {
+            Step::Times(names[count.index()], Box::new(rename_step(*step, names)))
+        }
+        Step::Emit(writes) => Step::Emit(
+            writes
+                .into_iter()
+                .map(|(leaf, node)| (leaf, names[node.index()]))
+                .collect(),
+        ),
+    }
+}
+
+/// Which nodes are truth values, and which can need two words.
+fn forms(ops: &[Op], leaves: &[Leaf]) -> (Vec<bool>, Vec<bool>) {
+    let (mut truth, mut wide) = (Vec::with_capacity(ops.len()), Vec::with_capacity(ops.len()));
+    let long = |word: &Word| high(*word) != 0;
+    for op in ops {
+        truth.push(match op {
+            Op::And(..) | Op::Or(..) | Op::Not(_) | Op::Eq(..) | Op::Less(..) | Op::Bit(..) => true,
+            Op::After(_, value) => truth[value.index()],
+            _ => false,
+        });
+        let is_wide = |node: &Node| wide[node.index()];
+        wide.push(match op {
+            Op::Const(word) => long(word),
+            Op::Leaf(leaf) => usize::try_from(*leaf)
+                .ok()
+                .and_then(|leaf| leaves.get(leaf))
+                .is_some_and(|leaf| leaf.width > 64),
+            Op::Table(_, table) => table.iter().flatten().any(long),
+            Op::Remap(_, positions) => positions.iter().any(|position| *position >= 64),
+            Op::Select(_, a, b) | Op::Join(a, b) => is_wide(a) || is_wide(b),
+            Op::Meet(a, b) => is_wide(a) && is_wide(b),
+            Op::Without(a, _) | Op::After(_, a) => is_wide(a),
+            _ => false,
+        });
+    }
+    (truth, wide)
+}

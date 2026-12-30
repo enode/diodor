@@ -1,0 +1,316 @@
+//! Compiler state, and evaluation of parts that do not depend on the state.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use diodor_eval::{Context, ErrorKind, Evaluator, ValueFrame};
+use diodor_model::{DeclarationId, Model};
+use diodor_syntax::Expr;
+use diodor_values::{Native, Value};
+
+use super::graph::{Graph, Node, Op, to_int};
+use super::scope::{Binding, Flags, Info, Lazy, Scope, declaration, declared_flags, find};
+use super::value::{Builder, Fact, Shape, Val};
+use super::{Decline, Result};
+
+/// Compilation steps before a specification is left to the ordinary engine.
+const STEP_LIMIT: usize = 400_000;
+const NODE_LIMIT: usize = 100_000;
+const DEPTH_LIMIT: usize = 250;
+const GRAPH_DEPTH: usize = 50_000;
+/// Evaluations of one constant expression, one for each case of its names.
+const CASE_LIMIT: usize = 512;
+const EVALUATION_WORK: usize = 200_000;
+
+/// The successor's variables, where assigned.
+pub(super) type Successor = Rc<Vec<Option<Val>>>;
+
+/// Where an expression is evaluated.
+#[derive(Clone)]
+pub(super) struct Place<'m, 'p> {
+    pub(super) scope: Scope<'m, 'p>,
+    pub(super) successor: Successor,
+    /// Whether variables are read from the successor.
+    pub(super) primed: bool,
+}
+
+impl<'m, 'p> Place<'m, 'p> {
+    pub(super) fn within(&self, scope: Scope<'m, 'p>) -> Self {
+        Self {
+            scope,
+            successor: Rc::clone(&self.successor),
+            primed: self.primed,
+        }
+    }
+}
+
+/// The result of an expression that reads no variables.
+enum Evaluated {
+    Value(Value),
+    /// An error that TLC reports.
+    Failed,
+    /// A set such as `Nat`, or an operator, that has no concrete value.
+    Symbolic,
+}
+
+pub(super) struct Compiler<'m, 'p, 'n> {
+    pub(super) model: &'m Model<'m, 'p, 'm, 'm>,
+    pub(super) build: Builder<'n>,
+    pub(super) variables: Vec<Val>,
+    pub(super) declared: HashMap<DeclarationId, Flags>,
+    pub(super) infos: HashMap<*const Expr<'p>, Rc<Info<'p>>>,
+    evaluator: Evaluator<'n>,
+    empty: ValueFrame,
+    globals: HashMap<DeclarationId, (Val, u32)>,
+    /// Identifies the facts in force. Values computed under them are reused
+    /// only there. Zero means that none are.
+    facts: u32,
+    last_facts: u32,
+    steps: usize,
+    depth: usize,
+}
+
+impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
+    pub(super) fn new(model: &'m Model<'m, 'p, 'm, 'm>, native: Native<'n>) -> Self {
+        let declarations = model.executable().program().declarations();
+        let declared = declarations
+            .iter()
+            .map(|declaration| declaration.id)
+            .zip(declared_flags(model))
+            .collect();
+        Self {
+            model,
+            build: Builder {
+                graph: Graph::default(),
+                native,
+                facts: Vec::new(),
+            },
+            variables: Vec::new(),
+            declared,
+            infos: HashMap::new(),
+            evaluator: Evaluator::new(native).with_work_limit(EVALUATION_WORK),
+            empty: ValueFrame::new(),
+            globals: HashMap::new(),
+            facts: 0,
+            last_facts: 0,
+            steps: 0,
+            depth: 0,
+        }
+    }
+
+    /// Start over with other variables, keeping what does not depend on them.
+    pub(super) fn restart(&mut self) {
+        self.build.graph = Graph::default();
+        self.build.facts.clear();
+        self.globals.clear();
+        self.variables.clear();
+        self.facts = 0;
+        self.depth = 0;
+    }
+
+    /// Whether evaluating constants printed anything.
+    pub(super) fn printed(&mut self) -> bool {
+        !self.evaluator.take_effects().is_empty()
+    }
+
+    pub(super) const fn enter(&mut self) -> Result<()> {
+        self.steps += 1;
+        self.depth += 1;
+        if self.depth > DEPTH_LIMIT {
+            return Err(Decline("deep recursion"));
+        }
+        self.within_limits()
+    }
+
+    /// Keep compilation short, and evaluation within its stack.
+    pub(super) const fn within_limits(&self) -> Result<()> {
+        let graph = &self.build.graph;
+        if self.steps > STEP_LIMIT || graph.len() > NODE_LIMIT || graph.deepest() > GRAPH_DEPTH {
+            return Err(Decline("specification too large to specialize"));
+        }
+        Ok(())
+    }
+
+    pub(super) const fn leave(&mut self) {
+        self.depth -= 1;
+    }
+
+    pub(super) const fn spend(&mut self, steps: usize) {
+        self.steps = self.steps.saturating_add(steps);
+    }
+
+    /// Compile a part that is reached only where `condition` is `holds`.
+    pub(super) fn assuming<T>(
+        &mut self,
+        condition: Node,
+        holds: bool,
+        part: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let (count, outer) = (self.build.facts.len(), self.facts);
+        self.learn(condition, holds);
+        if self.build.facts.len() > count {
+            self.last_facts += 1;
+            self.facts = self.last_facts;
+        }
+        let result = part(self);
+        self.build.facts.truncate(count);
+        self.facts = outer;
+        result
+    }
+
+    fn learn(&mut self, condition: Node, holds: bool) {
+        let graph = &self.build.graph;
+        let fact = |node, low, high| Fact { node, low, high };
+        let found = match *graph.op(condition) {
+            Op::Not(inner) => return self.learn(inner, !holds),
+            Op::After(_, inner) => return self.learn(inner, holds),
+            Op::And(a, b) if holds => {
+                self.learn(a, true);
+                return self.learn(b, true);
+            }
+            Op::Or(a, b) if !holds => {
+                self.learn(a, false);
+                return self.learn(b, false);
+            }
+            Op::Less(a, b) => match (graph.known(a), graph.known(b), holds) {
+                (None, Some(limit), true) => fact(a, i64::MIN, to_int(limit) - 1),
+                (None, Some(limit), false) => fact(a, to_int(limit), i64::MAX),
+                (Some(limit), None, true) => fact(b, to_int(limit) + 1, i64::MAX),
+                (Some(limit), None, false) => fact(b, i64::MIN, to_int(limit)),
+                _ => return,
+            },
+            Op::Eq(a, b) if holds => match graph.known(b).and_then(|word| u64::try_from(word).ok())
+            {
+                Some(word) => fact(a, word.cast_signed(), word.cast_signed()),
+                None => return,
+            },
+            _ => return,
+        };
+        let shifted = match *graph.op(found.node) {
+            Op::Offset(base, by) => Fact {
+                node: base,
+                low: found.low.saturating_sub(by),
+                high: found.high.saturating_sub(by),
+            },
+            _ => found,
+        };
+        self.build.facts.push(shifted);
+    }
+
+    const fn usable(&self, computed_under: u32) -> bool {
+        computed_under == 0 || computed_under == self.facts
+    }
+
+    pub(super) fn cached_global(&self, id: DeclarationId) -> Option<Val> {
+        let (value, facts) = self.globals.get(&id)?;
+        self.usable(*facts).then(|| value.clone())
+    }
+
+    pub(super) fn cache_global(&mut self, id: DeclarationId, value: &Val) {
+        self.globals.insert(id, (value.clone(), self.facts));
+    }
+
+    /// The value of a definition or argument, computed when first read.
+    pub(super) fn force(&mut self, lazy: &Lazy<'m, 'p>, at: &Place<'m, 'p>) -> Result<Val> {
+        let place = at.within(lazy.scope.clone());
+        if at.primed || self.lazy_flags(lazy).has(Flags::PRIMED) {
+            return self.expression(lazy.expr, &place);
+        }
+        if let Some((value, facts)) = lazy.memo.borrow().as_ref()
+            && self.usable(*facts)
+        {
+            return Ok(value.clone());
+        }
+        let value = self.expression(lazy.expr, &place)?;
+        *lazy.memo.borrow_mut() = Some((value.clone(), self.facts));
+        Ok(value)
+    }
+
+    /// Evaluate a part that reads no variables with the ordinary evaluator,
+    /// once for each combination of values that its names can have.
+    pub(super) fn closed(&mut self, expr: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Option<Val>> {
+        let info = self.info(expr);
+        if info.flags.has(Flags::STATE) {
+            return Ok(None);
+        }
+        let (mut names, mut parts, mut count) = (Vec::new(), Vec::new(), 1_usize);
+        for name in &info.names {
+            let Some(frame) = find(&at.scope, name) else {
+                continue;
+            };
+            let value = match &frame.binding {
+                Binding::Value(value) => value.clone(),
+                Binding::Lazy(lazy) => {
+                    let value = self.force(lazy, at)?;
+                    // Choosing from a set such as `SUBSET S` follows its own order,
+                    // which the evaluated set no longer has.
+                    if info.flags.has(Flags::CHOOSE)
+                        && !matches!(value.shape(), Shape::Truth | Shape::Int)
+                        && self.lazy_flags(lazy).has(Flags::UNORDERED)
+                        && !self.ordered(lazy.expr, &lazy.scope)?
+                    {
+                        return Ok(None);
+                    }
+                    value
+                }
+                _ => return Ok(None),
+            };
+            let Some(cases) = self.build.cases(&value, CASE_LIMIT) else {
+                return Ok(None);
+            };
+            count = count.saturating_mul(cases.0.len());
+            if count > CASE_LIMIT {
+                return Ok(None);
+            }
+            names.push(*name);
+            parts.push(cases);
+        }
+        let Some((rows, index)) = self.build.product(&parts, CASE_LIMIT) else {
+            return Ok(None);
+        };
+        let mut results = Vec::with_capacity(rows.len());
+        for row in rows {
+            let bindings: Vec<_> = names.iter().copied().zip(row).collect();
+            match self.evaluate(expr, &bindings)? {
+                Evaluated::Value(value) => results.push(Some(value)),
+                Evaluated::Failed => results.push(None),
+                Evaluated::Symbolic => return Ok(None),
+            }
+        }
+        self.build.meet(results.iter().flatten())?;
+        self.build.lookup(&results, index).map(Some)
+    }
+
+    fn evaluate(&mut self, expr: &'m Expr<'p>, bindings: &[(&'p str, Value)]) -> Result<Evaluated> {
+        self.spend(20);
+        let context = Context::new(self.model.environment(), &self.empty);
+        match self
+            .evaluator
+            .evaluate_with_bindings(expr, context, bindings)
+        {
+            Ok(value) => Ok(Evaluated::Value(value)),
+            Err(error) => match error.kind {
+                ErrorKind::NonEnumerable(_)
+                | ErrorKind::SymbolicValue(_)
+                | ErrorKind::ExpectedOperator
+                | ErrorKind::UnknownName(_) => Ok(Evaluated::Symbolic),
+                ErrorKind::Unsupported(_)
+                | ErrorKind::UnsupportedOperator(_)
+                | ErrorKind::DepthLimit
+                | ErrorKind::WorkLimit
+                | ErrorKind::DeadlineExceeded => Err(Decline("constant the evaluator rejects")),
+                _ => Ok(Evaluated::Failed),
+            },
+        }
+    }
+
+    /// The name of a standard operator or set.
+    pub(super) fn standard_name(&self, name: &str) -> Option<&'m str> {
+        let id = declaration(self.model, name)?;
+        let executable = self.model.executable();
+        if executable.body(id).is_some() {
+            return None;
+        }
+        executable.program().declaration(id).name
+    }
+}

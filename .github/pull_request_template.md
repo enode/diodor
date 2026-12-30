@@ -9,4 +9,5 @@
 - [ ] `bash scripts/quality.sh --core-only`
 - [ ] `cargo test --locked -p diodor --no-default-features`
 - [ ] `DIODOR_VM=check cargo test --locked -p diodor --test fast_path_parity`
+- [ ] `DIODOR_TYPED=off cargo test --locked -p diodor --test fast_path_parity`
 - [ ] Confirmed no secrets, internal references, or unattributed third-party specs are included

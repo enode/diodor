@@ -1,0 +1,565 @@
+//! The typed engine must report what TLC does, or leave the specification to
+//! the ordinary engine. Expected counts come from TLC v1.8.0.
+//!
+//! `DIODOR_TYPED=only` turns a declined specification into an error that names
+//! the reason, and `DIODOR_TYPED=off` runs only the ordinary engine.
+
+#![cfg(test)]
+
+use std::fs;
+use std::process::Command;
+
+use tempfile::TempDir;
+
+const CFG: &str = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n";
+const STOPPED: &str = "violation, deadlock or evaluation error";
+
+struct Spec(TempDir);
+
+impl Spec {
+    fn new(tla: &str, cfg: &str) -> Self {
+        let dir = TempDir::new().expect("tempdir");
+        fs::write(dir.path().join("Spec.tla"), tla).expect("write tla");
+        fs::write(dir.path().join("Spec.cfg"), cfg).expect("write cfg");
+        Self(dir)
+    }
+
+    /// Exit code and output without the time and date.
+    fn run(&self, mode: &str, workers: &str) -> (Option<i32>, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_diodor"))
+            .current_dir(self.0.path())
+            .env("DIODOR_TYPED", mode)
+            .args(["-workers", workers, "Spec.tla"])
+            .output()
+            .expect("run diodor");
+        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        let lines = text.lines().filter(|line| !line.starts_with("Finished in"));
+        (output.status.code(), lines.collect::<Vec<_>>().join("\n"))
+    }
+
+    /// The typed engine explores the state space and agrees with TLC.
+    fn assert_counts(&self, label: &str, generated: usize, distinct: usize) {
+        let expected = format!("{generated} states generated, {distinct} distinct states found");
+        let (code, one) = self.run("only", "1");
+        assert_eq!(code, Some(0), "{label}\n{one}");
+        assert!(
+            one.contains(&expected),
+            "{label}: expected {expected}\n{one}"
+        );
+        // The ordinary engine can count the generated states differently.
+        let found = |out: &str| {
+            let counts = out
+                .lines()
+                .filter(|line| line.contains("distinct states found"));
+            let distinct = counts.map(|line| line.split(", ").nth(1).map(str::to_owned));
+            let depth = out.lines().filter(|line| line.contains("depth"));
+            (
+                distinct.collect::<Vec<_>>(),
+                depth.map(str::to_owned).collect::<Vec<_>>(),
+            )
+        };
+        let ordinary = self.run("off", "1");
+        assert_eq!(
+            (ordinary.0, found(&ordinary.1)),
+            (code, found(&one)),
+            "{label}"
+        );
+        assert_eq!(found(&one).1.len(), 1, "{label}\n{one}");
+        for (mode, workers) in [("only", "4"), ("", "1")] {
+            assert_eq!(
+                self.run(mode, workers),
+                (code, one.clone()),
+                "{label} ({mode:?}, {workers} workers)"
+            );
+        }
+    }
+
+    /// The typed engine gives up for `reason`, which changes nothing about the
+    /// result.
+    fn assert_declined(&self, label: &str, reason: &str, expected: i32) {
+        let (code, out) = self.run("only", "1");
+        assert_eq!(code, Some(3), "{label}\n{out}");
+        assert!(
+            out.contains("typed engine: ") && out.contains(reason),
+            "{label}: expected {reason}\n{out}"
+        );
+        let ordinary = self.run("off", "1");
+        assert_eq!(ordinary.0, Some(expected), "{label}\n{}", ordinary.1);
+        assert_eq!(self.run("", "1"), ordinary, "{label}");
+    }
+}
+
+fn module(body: &str) -> String {
+    format!("---- MODULE Spec ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\n{body}\n====\n")
+}
+
+/// One variable that starts at 0.
+fn counter(next: &str) -> String {
+    module(&format!("VARIABLE x\nInit == x = 0\nNext == {next}"))
+}
+
+/// Two steps, and an invariant over a variable, a set, a function and a record.
+fn invariant(inv: &str) -> Spec {
+    let body = format!(
+        r#"VARIABLES x, s, f, r
+Init == x = 0 /\ s = {{}} /\ f = [i \in 1..2 |-> 0] /\ r = [a |-> 0, b |-> "p"]
+Next == /\ x < 2 /\ x' = x + 1 /\ s' = s \cup {{x}} /\ f' = [f EXCEPT ![x + 1] = x]
+        /\ r' = [r EXCEPT !.a = x + 1]
+Part(i) == [j \in 0..1 |-> j][i]
+Inv == {inv}"#
+    );
+    Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"))
+}
+
+#[test]
+fn conditions_generate_a_successor_for_each_way_they_hold() {
+    for (next, generated, distinct) in [
+        (r"x < 2 /\ (\E w \in 0..1 : TRUE) /\ x' = x + 1", 5, 3),
+        (r"x < 2 /\ (x < 5 \/ x < 6) /\ x' = x + 1", 5, 3),
+        (
+            r"x < 2 /\ (x < 1 => \E w \in 0..1 : TRUE) /\ x' = x + 1",
+            4,
+            3,
+        ),
+        (
+            r"x < 2 /\ ((x < 1 \/ x < 2) => (x < 5 \/ x < 6)) /\ x' = x + 1",
+            5,
+            3,
+        ),
+        (
+            r"x < 2 /\ (x < 1 <=> \E w \in 0..1 : x < 1) /\ x' = x + 1",
+            3,
+            3,
+        ),
+        (
+            r"x < 2 /\ ~(x < 1 /\ \E w \in 0..1 : x = 1) /\ x' = x + 1",
+            3,
+            3,
+        ),
+        (
+            r"CASE x < 2 -> (x < 5 \/ x < 6) /\ x' = x + 1 [] OTHER -> x' = 0",
+            6,
+            3,
+        ),
+        (
+            r"x < 2 /\ (LET P(a) == \E w \in 0..a : TRUE IN P(x)) /\ x' = x + 1",
+            4,
+            3,
+        ),
+        (
+            r"x < 2 /\ [i \in 0..2 |-> \E w \in 0..1 : TRUE][x] /\ x' = x + 1",
+            3,
+            3,
+        ),
+    ] {
+        Spec::new(&counter(next), CFG).assert_counts(next, generated, distinct);
+    }
+}
+
+/// The definition reads `x'` only through the domain of a function.
+#[test]
+fn a_definition_is_evaluated_for_each_successor() {
+    let next = |used: &str, first: &str, second: &str| {
+        module(&format!(
+            "VARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == LET f[i \\in {used}] == i\n            a == {first}\n        IN (x' = 2 /\\ y' = {second}) \\/ (x' = 1 /\\ y' = {second})\nInv == y = 0"
+        ))
+    };
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    let changing = next("{x'}", r"2 \in DOMAIN f", "IF a THEN 0 ELSE 1");
+    Spec::new(&changing, &cfg).assert_declined("changing", STOPPED, 12);
+    // The operator is renamed, since it has a variable's name.
+    let renamed = module(
+        r"VARIABLES x, y, z
+Init == x = 0 /\ y = 0 /\ z = 0
+Next == y' = 0 /\ (LET y(n) == x' + n
+                      a == y(1)
+                  IN (x' = 2 /\ z' = a) \/ (x' = 1 /\ z' = a))
+Inv == z \in {0, 3}",
+    );
+    Spec::new(&renamed, &cfg).assert_declined("renamed", STOPPED, 12);
+    let failing = next("0..x'", "f[2]", "a - a");
+    Spec::new(&failing, &cfg).assert_declined("failing", STOPPED, 75);
+}
+
+/// TLC cannot compare the keys of an interval with a model value.
+#[test]
+fn an_interval_is_not_compared_with_model_values() {
+    for inv in [
+        r"<<x>> # [i \in {m} |-> x]",
+        r"[i \in 2..2 |-> x] # [i \in {m} |-> x]",
+        r"[i \in 2..2 |-> x] \notin {[i \in {m} |-> 0]}",
+        r"(IF x = 0 THEN [i \in {1} |-> 0] ELSE <<0>>) # [i \in {m} |-> 0]",
+        r"<<x, [i \in 1..1 |-> 0]>> # <<x, [i \in {m} |-> 0]>>",
+        r"[k \in {[i \in {m} |-> 0], [i \in {1} |-> 0]} |-> x][<<0>>] = x",
+        r"[f \in {[i \in 2..2 |-> 0]} |-> x] \notin [{[k \in {m} |-> 0]} -> {0}]",
+        r"\E f \in {[i \in 1..1 |-> 0], [i \in {m} |-> 0]} : f # <<>> \/ x > 9",
+    ] {
+        let body = format!(
+            "CONSTANT m\nVARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == {inv}"
+        );
+        let cfg = format!("{CFG}CONSTANT m = m\nINVARIANT Inv\n");
+        let (code, out) = Spec::new(&module(&body), &cfg).run("only", "1");
+        assert_eq!(code, Some(3), "{inv}\n{out}");
+    }
+}
+
+#[test]
+fn a_count_too_large_to_follow_is_declined() {
+    let ways = r"(\A v \in 1..20 : \E w \in 0..1 : TRUE)";
+    let next = format!(r"{ways} /\ {ways} /\ {ways} /\ {ways} /\ x' = 0");
+    let (code, out) = Spec::new(&counter(&next), CFG).run("only", "1");
+    assert_eq!(code, Some(3), "{out}");
+    assert!(out.contains(STOPPED), "{out}");
+    // 16 ^ 16 is 0 in 64 bits, and the empty set makes the whole product 0.
+    let part = |part: &str| format!("            /\\ {part}\n");
+    let ways = part(r"\E a \in 1..4, b \in 1..4 : TRUE").repeat(16);
+    let rest = part(r"1 \div 0 = 0") + &part(r"\E k \in {} : TRUE");
+    let next =
+        format!("\n    \\/ (\\A i \\in {{0}} :\n{ways}{rest}       ) /\\ x' = 1\n    \\/ x' = 0");
+    Spec::new(&counter(&next), CFG).assert_declined("product", "very many ways", 75);
+}
+
+/// TLC does not branch on an argument that reads no variable.
+#[test]
+fn a_constant_argument_is_one_value() {
+    for (next, generated) in [
+        ("A(TRUE \\/ TRUE)", 4),
+        (r"A(\E i \in 1..3 : TRUE)", 4),
+        (r"\E i \in 1..2 : A(i > 0 \/ i > 1)", 7),
+        (r"(\A i \in 1..2 : B(i > 0 \/ i > 1)) /\ A(TRUE)", 4),
+        (r"A(x < 5 \/ x < 6)", 7),
+        (r"LET q == TRUE \/ TRUE IN q /\ A(TRUE)", 7),
+    ] {
+        let body = format!(
+            "VARIABLE x\nA(p) == p /\\ x < 3 /\\ x' = x + 1\nB(p) == p\nInit == x = 0\nNext == {next}"
+        );
+        Spec::new(&module(&body), CFG).assert_counts(next, generated, 4);
+    }
+}
+
+#[test]
+fn a_definition_without_an_end_is_declined() {
+    let body = "VARIABLES x, y\nRECURSIVE R\nR == R\nInit == x = 0 /\\ y = 0\nNext == (x < 2 /\\ x' = x + 1 /\\ y' = 0) \\/ (x * x = 3 /\\ UNCHANGED R)";
+    let spec = Spec::new(&module(body), CFG);
+    spec.assert_declined("recursion", "deep recursion", 0);
+}
+
+#[test]
+fn a_universal_condition_multiplies_the_ways_of_its_parts() {
+    for (next, generated, distinct) in [
+        (
+            r"x < 2 /\ (\A v \in 0..1 : \E w \in 0..1 : TRUE) /\ x' = x + 1",
+            9,
+            3,
+        ),
+        (
+            r"x < 2 /\ (\A v \in 0..1 : x < 1 => \E w \in 0..1 : TRUE) /\ x' = x + 1",
+            6,
+            3,
+        ),
+        (
+            r"x < 2 /\ (\A v \in 0..1 : v = x => \E w \in 0..2 : w > x) /\ x' = x + 1",
+            4,
+            3,
+        ),
+        (
+            r"x < 2 /\ x' = x + 1 /\ (\A v \in 0..2 : x' > v \/ x' < 9)",
+            3,
+            3,
+        ),
+    ] {
+        Spec::new(&counter(next), CFG).assert_counts(next, generated, distinct);
+    }
+    let two = "VARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == x < 2 /\\ x' = x + 1 /\\ (\\A v \\in 0..2 : x' > v \\/ x' < 9) /\\ y' = 0";
+    Spec::new(&module(two), CFG).assert_counts("before the last assignment", 7, 3);
+}
+
+/// TLC visits the first element and then the others from the last one, which
+/// decides what is assigned, what is only tested, and which error is reached.
+#[test]
+fn an_assignment_in_a_universal_quantifier_is_declined() {
+    for (next, expected) in [
+        (
+            r"\A v \in 0..1 : (\E w \in 0..3 : w > v) /\ (x' = 1 \/ x' = 2)",
+            None,
+        ),
+        (
+            r"x < 3 /\ (\A i \in 1..3 : i # 2 /\ (i # 3 \/ <<1>>[i] = 1) /\ x' = x + 1)",
+            Some(75),
+        ),
+        (
+            r"x < 3 /\ (\A i \in 1..3 : IF i = 2 THEN x' = x + 1 ELSE (x >= 0 \/ x < 9))",
+            None,
+        ),
+    ] {
+        let (code, out) = Spec::new(&counter(next), CFG).run("only", "1");
+        assert_eq!(code, Some(3), "{next}\n{out}");
+        assert!(out.contains("typed engine: "), "{next}\n{out}");
+        if expected.is_some() {
+            assert_eq!(
+                Spec::new(&counter(next), CFG).run("", "1").0,
+                expected,
+                "{next}"
+            );
+        }
+    }
+}
+
+/// Evaluation recurses as deep as the graph, on every thread.
+#[test]
+fn a_long_chain_fits_the_stack() {
+    let body = r"VARIABLES x, y
+Init == x \in 0..599 /\ y = 0
+Next == y < 1 /\ y' = y + 1 /\ x' = x
+Inv == \A i \in 0..80, j \in 0..80 : i * 200 + j # x + 30000 + y";
+    let spec = Spec::new(&module(body), &format!("{CFG}INVARIANT Inv\n"));
+    for workers in ["1", "4"] {
+        let (code, out) = spec.run("only", workers);
+        assert_eq!(code, Some(0), "{workers} workers\n{out}");
+        assert!(out.contains("1200 distinct states found"), "{out}");
+    }
+}
+
+/// More states in a layer than one worker takes, so that several add rows to
+/// the visited set at once.
+#[test]
+fn workers_share_a_wide_layer() {
+    let body = r"VARIABLES x, y
+Init == x \in 0..1999 /\ y = 0
+Next == y < 3 /\ y' = y + 1 /\ (x' = x \/ x' = (x * 7 + y) % 2000 \/ x' = (x + 1) % 2000)
+Inv == x \in 0..1999";
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    let spec = Spec::new(&module(body), &cfg);
+    let ordinary = spec.run("off", "1");
+    assert_eq!(ordinary.0, Some(0), "{}", ordinary.1);
+    for workers in ["1", "2", "4", "8"] {
+        assert_eq!(spec.run("only", workers), ordinary, "{workers} workers");
+    }
+}
+
+#[test]
+fn conditions_after_the_last_assignment_are_only_tested() {
+    for (next, generated, distinct) in [
+        (r"x' = 1 /\ x = 0 /\ (\E w \in 0..3 : x = 0)", 2, 2),
+        (r"x' = 1 /\ x = 0 /\ (x' = 1 \/ x' = 1)", 2, 2),
+        (
+            r"x = 0 /\ (x' = 1 \/ x' = 1) /\ (\E w \in 0..3 : w >= x')",
+            3,
+            2,
+        ),
+        (r"x' = 1 /\ x = 0 /\ (x' \in {1, 2} \/ UNCHANGED x)", 2, 2),
+        (
+            r"(x' = 1 /\ x = 0) \/ (x' = 1 /\ (x = 0 \/ x = 1 \/ x < 5))",
+            4,
+            2,
+        ),
+        (r"\E v \in 0..1 : x' = v /\ (\E w \in 0..3 : w > v)", 5, 2),
+    ] {
+        Spec::new(&counter(next), CFG).assert_counts(next, generated, distinct);
+    }
+}
+
+#[test]
+fn a_set_that_can_repeat_elements_is_not_assigned_from() {
+    let reason = "assignment from a set that can repeat elements";
+    for next in [
+        r"x < 2 /\ x' \in UNION {{0, x}, 1..3, {1}}",
+        r"x < 2 /\ x' \in {y \in UNION {0..1, x..2} : TRUE}",
+        r"x < 2 /\ (LET s == UNION {0..1, x..2} IN x' \in s)",
+        r"x < 2 /\ (\E s \in {UNION {0..1, x..2}} : x' \in s)",
+    ] {
+        Spec::new(&counter(next), CFG).assert_declined(next, reason, 0);
+    }
+    let stored = module(
+        "VARIABLES x, s\nInit == x = 0 /\\ s = {}\nNext == x < 2 /\\ s' = UNION {s, 0..x + 1} /\\ x' \\in (0..1) \\cup s",
+    );
+    Spec::new(&stored, CFG).assert_declined("stored union", reason, 0);
+    for (next, generated, distinct) in [
+        (r"x < 2 /\ x' \in {0, x} \cup (1..3)", 9, 4),
+        (r"x < 2 /\ x' \in {y \in (0..1) \cup (x..2) : TRUE}", 7, 3),
+        (r"x < 2 /\ x' \in {y \div 2 : y \in 0..3}", 5, 2),
+        (r"x < 2 /\ (\E w \in UNION {0..1, x..2} : x' = w)", 7, 3),
+    ] {
+        Spec::new(&counter(next), CFG).assert_counts(next, generated, distinct);
+    }
+}
+
+#[test]
+fn values_of_every_shape_are_checked() {
+    for inv in [
+        r"x \in 0..2 /\ s \subseteq 0..1 /\ Cardinality(s) = x",
+        r"f \in [1..2 -> 0..1] /\ DOMAIN f = {1, 2}",
+        r#"r \in [a : 0..2, b : {"p", "q"}] /\ r.a = x"#,
+        r"\A i \in s : \E j \in 1..2 : f[j] = i \/ i = 0",
+        r"(CHOOSE i \in 0..2 : i \notin s) = x",
+        r"x > 1 => Part(x - 1) = 1",
+        r"<<x, r.a>> = <<r.a, x>> /\ UNION {s, {x}} = 0..x",
+        r"LET n[i \in 0..2] == i * i IN n[x] = x * x",
+    ] {
+        invariant(inv).assert_counts(inv, 3, 3);
+    }
+}
+
+/// TLC stops at each of these. An order of evaluation that skips the failing
+/// part would report success instead.
+#[test]
+fn an_error_is_never_hidden() {
+    for inv in [
+        // Outside a function's domain, wherever the value ends up.
+        r"Part(x) \in 0..2",
+        r"x \in {0, 1, 2, Part(x)}",
+        r"[a |-> x, b |-> Part(x)].a = x",
+        r"<<x, Part(x)>>[1] = x",
+        r"{x, Part(x)} # {}",
+        r"[i \in 0..1 |-> Part(x + i)][0] >= 0",
+        r"[f EXCEPT ![1] = Part(x)][2] >= 0",
+        r"Cardinality({Part(x + i) : i \in 0..1}) >= 0",
+        r"{i \in 0..1 : Part(x + i) >= 0} # {5}",
+        r"Part(x) = 0 \/ TRUE",
+        r"(Part(x) = 0) => TRUE",
+        // One element of a quantifier fails and another one decides it.
+        r"\E i \in 0..1 : Part(x + i) >= 0",
+        r"\A i \in 0..1 : Part(1 - i + x) >= 0",
+        r"\E i \in {j \in 0..1 : Part(x + j) >= 0} : TRUE",
+        // Memberships whose first part already decides them.
+        r"~(9 \in {8} \cup {Part(x)})",
+        r"~([a |-> 9, b |-> 0] \in [a : 0..1, b : {Part(x)}])",
+        r"~({9} \in SUBSET {Part(x)})",
+        r#"{} \subseteq (Nat \cap {"a"})"#,
+        r#"~({x} \cap {} \subseteq ((0..1) \cup {"a"}))"#,
+        r"{} \subseteq ((x..2) \cap STRING)",
+        r"{} \subseteq ((x..2) \ STRING)",
+        r"{} \subseteq (((x..2) \cap Nat) \cap STRING)",
+        r#"{} \subseteq (((x..2) \cap Nat) \cup {"a"})"#,
+        r"~(5 \in ((0..1) \cap {i \in Nat : Part(x + i) >= 0}))",
+        r#"~([b |-> x] \in [a : 1.."a"])"#,
+        r#"~([a |-> x] \in [a : 9..10, b : 1.."a"])"#,
+        // An element or field that is replaced.
+        r"[<<Part(x)>> EXCEPT ![1] = 2] = <<2>>",
+        r"[[a |-> Part(x)] EXCEPT !.a = 1].a = 1",
+        r"[[i \in 1..2 |-> Part(x)] EXCEPT ![1] = 1, ![2] = 1] = <<1, 1>>",
+        r"~(9 \in 0..Part(x))",
+        // No value to choose, and no arm that holds.
+        r"(CHOOSE i \in 0..2 : i > x) > 0",
+        r"(CASE x < 2 -> TRUE)",
+        // Values that cannot be compared or combined.
+        r#"x < 2 \/ x = "a""#,
+        r"x < 2 \/ x + r.b > 0",
+        r#"x < 2 \/ x \in {1, "a"}"#,
+        r"x < 2 \/ s = 3",
+        r"x < 2 \/ (x /\ TRUE)",
+        r"x < 2 \/ r.c = 0",
+        r"x < 2 \/ 2147483647 + x > 0",
+        r"x < 2 \/ x \div (x - 2) = 0",
+    ] {
+        invariant(inv).assert_declined(inv, "", 75);
+    }
+}
+
+/// TLC builds a filtered interval before it tests anything against it.
+#[test]
+fn a_filtered_interval_is_tested_for_every_element() {
+    for inv in [
+        r"~(5 \in {i \in 0..1 : Part(x + i) = 0})",
+        r"~(5 \in {i \in (0..1) \cap Nat : Part(x + i) = 0})",
+        r"({x} \cap {}) \subseteq {i \in 0..1 : Part(x + i) = 0}",
+    ] {
+        let (code, out) = invariant(inv).run("only", "1");
+        assert_eq!(code, Some(3), "{inv}\n{out}");
+        assert!(out.contains(STOPPED), "{inv}\n{out}");
+    }
+}
+
+#[test]
+fn an_error_in_an_action_is_never_hidden() {
+    let part = |next: &str| {
+        module(&format!(
+            "VARIABLES x, y\nPart(i) == [j \\in 0..1 |-> j][i]\nInit == x = 0 /\\ y = 0\nNext == {next}"
+        ))
+    };
+    for next in [
+        r"y' = Part(x) /\ x' = x + 1 /\ x < 2",
+        r"x' = x + 1 /\ y' = [<<Part(x)>> EXCEPT ![1] = 2][1]",
+        r"x' = x + 1 /\ x < 9 /\ y' = [a |-> 0, b |-> Part(x)].a",
+        r"x' = x + 1 /\ x < 9 /\ y' \in {0, Part(x)}",
+        r"(\E i \in {Part(x)} : i > 5 /\ x' = 0 /\ y' = 0) \/ (x' = x + 1 /\ y' = y)",
+        r"x' = x + 1 /\ y' = y /\ (\E i \in 0..1 : Part(x + i) >= 0)",
+        r"x' = x + 1 /\ y' = y /\ (Part(x) > 5 => x > 9)",
+        r"x' = x + 1 /\ (CASE x < 2 -> y' = 0)",
+    ] {
+        Spec::new(&part(next), CFG).assert_declined(next, STOPPED, 75);
+    }
+}
+
+/// TLC warns about these, or enumerates past the largest integer.
+#[test]
+fn what_only_the_ordinary_engine_does_is_left_to_it() {
+    for next in [
+        r"(x' = 1 /\ UNCHANGED x) \/ x' = 0",
+        r"x' = 1 /\ (UNCHANGED x \/ TRUE)",
+        r"x' = 0 /\ (\E i \in 2147483646..2147483647 : i > x)",
+        r#"x' = 0 /\ [a |-> "q", b |-> x] \notin [c : {0}, a : {0}]"#,
+        r"x' = 0 /\ (LET P(n) == n + 1 IN LET P(n) == IF n = 0 THEN 9 ELSE P(0) IN P(x) = 9)",
+    ] {
+        let (code, out) = Spec::new(&counter(next), CFG).run("only", "1");
+        assert_eq!(code, Some(3), "{next}\n{out}");
+        assert!(out.contains("typed engine: "), "{next}\n{out}");
+    }
+}
+
+#[test]
+fn violations_and_deadlocks_come_from_the_ordinary_engine() {
+    let steps = |rest: &str| {
+        module(&format!(
+            "VARIABLE x\nInit == x = 0\nNext == x < 3 /\\ x' = x + 1\n{rest}"
+        ))
+    };
+    let small = steps("Inv == x < 3\nCon == x < 2");
+    let local = steps(r"Inv == x \in Nat /\ LET Nat(n) == {n} IN x \in Nat(0)");
+    Spec::new(&local, &format!("{CFG}INVARIANT Inv\n")).assert_declined("local", STOPPED, 12);
+    Spec::new(&small, &format!("{CFG}INVARIANT Inv\n")).assert_declined("invariant", STOPPED, 12);
+    Spec::new(&small, "INIT Init\nNEXT Next\n").assert_declined("deadlock", STOPPED, 11);
+    // A state outside the constraint is still checked, but has no successors.
+    let edge = steps("Inv == x < 2\nCon == x < 2");
+    Spec::new(&edge, &format!("{CFG}INVARIANT Inv\nCONSTRAINT Con\n")).assert_declined(
+        "constrained state",
+        STOPPED,
+        12,
+    );
+    Spec::new(
+        &small,
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTRAINT Con\n",
+    )
+    .assert_counts("constraint", 3, 2);
+}
+
+#[test]
+fn unsupported_checks_and_effects_are_declined() {
+    let spec = module(
+        r#"CONSTANT P
+VARIABLE x
+Init == x \in P
+Next == x' \in P
+Spec == Init /\ [][Next]_x
+Live == Spec /\ WF_x(Next)
+Inv == x \in P
+Loud == Print("seen", x \in P)
+Sym == Permutations(P)
+View == <<x>>
+Act == x' \in P"#,
+    );
+    let constants = "CONSTANT P = {a, b}\nCHECK_DEADLOCK FALSE\n";
+    let plain = format!("{constants}INIT Init\nNEXT Next\n");
+    for (cfg, expected) in [
+        (format!("{constants}SPECIFICATION Live\n"), 0),
+        (format!("{plain}INVARIANT Loud\n"), 0),
+        (format!("{plain}SYMMETRY Sym\n"), 0),
+        (format!("{plain}VIEW View\n"), 0),
+        (format!("{plain}ACTION_CONSTRAINT Act\n"), 0),
+    ] {
+        Spec::new(&spec, &cfg).assert_declined(&cfg, "", expected);
+    }
+    let supported = format!("{constants}SPECIFICATION Spec\nINVARIANT Inv\n");
+    Spec::new(&spec, &supported).assert_counts("specification", 6, 2);
+}

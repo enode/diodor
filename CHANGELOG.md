@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- A second engine for safety checks. It infers the variables' types, packs each state into a few machine words and evaluates 64 states at a time. Specifications with only `INIT`/`NEXT` or `SPECIFICATION` without fairness, invariants and state constraints use it when it supports their operators; `KVSSmall` checks about 40 times as fast on one worker. Everything else, and every error and trace, still comes from the ordinary engine. `DIODOR_TYPED=off` turns it off.
+
+### Fixed
+- The new engine generates as many states as TLC where the ordinary engine counts fewer or more: conditions such as `\A p \in S : \E m \in msgs : ...` in an action, and conditions after the last assignment. The number of distinct states was already the same.
+
 ## [0.2.2] - 2026-12-30
 
 ### Changed
