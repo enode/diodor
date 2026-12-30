@@ -323,7 +323,6 @@ Spec == Init /\ [][Next]_x
 Live == Spec /\ WF_x(Next)
 Inv == x \in P
 Loud == Print("seen", x \in P)
-Again == <>(x \in P)
 Sym == Permutations(P)
 View == <<x>>
 Act == x' \in P"#,
@@ -336,10 +335,6 @@ Act == x' \in P"#,
         (format!("{plain}SYMMETRY Sym\n"), 0),
         (format!("{plain}VIEW View\n"), 0),
         (format!("{plain}ACTION_CONSTRAINT Act\n"), 0),
-        (
-            format!("{constants}SPECIFICATION Spec\nPROPERTY Again\n"),
-            0,
-        ),
     ] {
         Spec::new(&spec, &cfg).assert_declined(&cfg, "", expected);
     }

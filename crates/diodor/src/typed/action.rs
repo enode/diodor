@@ -101,30 +101,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 left,
                 operator,
                 right,
-            } => match operator.kind {
-                OperatorKind::And => self.in_turn(&[left, right], place, then),
-                OperatorKind::Or => self.any_of(&[left, right], place, then),
-                OperatorKind::Implies => {
-                    let condition = self.condition(left, place)?;
-                    self.either(
-                        condition,
-                        |this, then| this.action(right, place, then),
-                        |this, then| then(this, &place.successor),
-                        then,
-                    )
-                }
-                OperatorKind::Equal | OperatorKind::In => {
-                    match unassigned(left, &place.successor) {
-                        Some(slot) if operator.kind == OperatorKind::Equal => {
-                            let value = self.expression(right, place)?;
-                            self.assign(slot, value, place, then)
-                        }
-                        Some(slot) => self.assign_each(slot, right, place, then),
-                        None => self.guard(expr, place, then),
-                    }
-                }
-                _ => self.guard(expr, place, then),
-            },
+            } => self.binary_action(expr, (left, operator.kind, right), place, then),
             ExprKind::Prefix { operator, operand } if operator.kind == OperatorKind::Unchanged => {
                 self.unchanged(operand, place, then)
             }
@@ -158,6 +135,37 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 self.elements(*kind, rows, body, place, then)
             }
             _ => self.named(expr, place, then),
+        }
+    }
+
+    fn binary_action<L>(
+        &mut self,
+        expr: &'m Expr<'p>,
+        (left, operator, right): (&'m Expr<'p>, OperatorKind, &'m Expr<'p>),
+        place: &Place<'m, 'p>,
+        then: Then<'_, 'm, 'p, 'n, L>,
+    ) -> Result<Step<L>> {
+        match operator {
+            OperatorKind::And => self.in_turn(&[left, right], place, then),
+            OperatorKind::Or => self.any_of(&[left, right], place, then),
+            OperatorKind::Implies => {
+                let condition = self.condition(left, place)?;
+                self.either(
+                    condition,
+                    |this, then| this.action(right, place, then),
+                    |this, then| then(this, &place.successor),
+                    then,
+                )
+            }
+            OperatorKind::Equal | OperatorKind::In => match unassigned(left, &place.successor) {
+                Some(slot) if operator == OperatorKind::Equal => {
+                    let value = self.expression(right, place)?;
+                    self.assign(slot, value, place, then)
+                }
+                Some(slot) => self.assign_each(slot, right, place, then),
+                None => self.guard(expr, place, then),
+            },
+            _ => self.guard(expr, place, then),
         }
     }
 

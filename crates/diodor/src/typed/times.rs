@@ -58,27 +58,13 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 operator,
                 right,
             } if operator.kind == OperatorKind::Implies => {
-                let condition = self.condition(left, at)?;
-                let held = self.assuming(condition, true, |this| this.times(right, at))?;
-                let one = self.constant_times(1);
-                Ok(Times {
-                    node: self.build.graph.select(condition, held.node, one.node),
-                    most: held.most.max(1),
-                })
+                self.times_either(left, (right, None), at)
             }
             ExprKind::If {
                 condition,
                 then_branch,
                 else_branch,
-            } => {
-                let condition = self.condition(condition, at)?;
-                let a = self.assuming(condition, true, |this| this.times(then_branch, at))?;
-                let b = self.assuming(condition, false, |this| this.times(else_branch, at))?;
-                Ok(Times {
-                    node: self.build.graph.select(condition, a.node, b.node),
-                    most: a.most.max(b.most),
-                })
-            }
+            } => self.times_either(condition, (then_branch, Some(else_branch)), at),
             ExprKind::Quantifier {
                 kind: kind @ (QuantifierKind::ForAll | QuantifierKind::Exists),
                 bindings: QuantifierBindings::Bounded(bounds),
@@ -112,6 +98,25 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             }
             _ => self.once(expr, at),
         }
+    }
+
+    /// Without a second branch, the condition holds once where it isn't met.
+    fn times_either(
+        &mut self,
+        condition: &'m Expr<'p>,
+        (yes, no): (&'m Expr<'p>, Option<&'m Expr<'p>>),
+        at: &Place<'m, 'p>,
+    ) -> Result<Times> {
+        let condition = self.condition(condition, at)?;
+        let yes = self.assuming(condition, true, |this| this.times(yes, at))?;
+        let no = match no {
+            Some(no) => self.assuming(condition, false, |this| this.times(no, at))?,
+            None => self.constant_times(1),
+        };
+        Ok(Times {
+            node: self.build.graph.select(condition, yes.node, no.node),
+            most: yes.most.max(no.most),
+        })
     }
 
     fn once(&mut self, expr: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Times> {

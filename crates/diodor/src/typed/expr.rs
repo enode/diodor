@@ -33,6 +33,12 @@ pub(super) struct Rows<'m, 'p> {
     pub(super) failure: Option<Node>,
 }
 
+/// The images of a mapped set, each with the condition for its presence.
+struct Images {
+    parts: Vec<(Node, Val)>,
+    failure: Option<Node>,
+}
+
 impl<'m, 'p> Compiler<'m, 'p, '_> {
     pub(super) fn expression(&mut self, expr: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Val> {
         self.enter()?;
@@ -395,12 +401,15 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
     }
 
     fn union_of(&mut self, operand: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Val> {
-        let (parts, failure) = match &ungroup(operand).kind {
+        let Images { parts, failure } = match &ungroup(operand).kind {
             ExprKind::Set(items) => {
                 let present = self.build.graph.truth(true);
                 let values = self.expressions(items, at)?;
                 let parts = values.into_iter().map(|value| (present, value)).collect();
-                (parts, None)
+                Images {
+                    parts,
+                    failure: None,
+                }
             }
             ExprKind::SetMap { element, bounds } => self.images(element, bounds, at)?,
             _ => {
@@ -411,7 +420,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 let failure = self.build.failure(&sets);
                 let each = self.build.each(&sets)?.into_iter();
                 let parts = each.map(|(present, set)| (present, Val::Const(set)));
-                (parts.collect(), failure)
+                let parts = parts.collect();
+                Images { parts, failure }
             }
         };
         let union = self.build.union(&parts)?;
@@ -672,18 +682,17 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         bounds: &'m [Bound<'p>],
         at: &Place<'m, 'p>,
     ) -> Result<Val> {
-        let (parts, failure) = self.images(element, bounds, at)?;
+        let Images { parts, failure } = self.images(element, bounds, at)?;
         let set = self.build.collect(&parts)?;
         self.build.guarded(failure, set)
     }
 
-    /// The images of a mapped set, each with the condition for its presence.
     fn images(
         &mut self,
         element: &'m Expr<'p>,
         bounds: &'m [Bound<'p>],
         at: &Place<'m, 'p>,
-    ) -> Result<(Vec<(Node, Val)>, Option<Node>)> {
+    ) -> Result<Images> {
         let Rows { rows, failure } = self.rows(bounds, at)?;
         let mut parts = Vec::with_capacity(rows.len());
         for row in rows {
@@ -692,7 +701,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             })?;
             parts.push((row.present, value));
         }
-        Ok((parts, failure))
+        Ok(Images { parts, failure })
     }
 
     fn function(
