@@ -36,7 +36,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             ExprKind::StateRead { .. } | ExprKind::Index { .. } | ExprKind::Field { .. }
                 if reads_variable(set) =>
             {
-                Form::Listed
+                Form::Distinct
             }
             ExprKind::SetFilter { bound, .. } => self.form(&bound.domain, at)?,
             ExprKind::Prefix { operator, .. } if operator.kind == OperatorKind::PowerSet => {
@@ -123,7 +123,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
     }
 }
 
-/// Whether a value is part of a variable's, which TLC has normalized.
+/// Whether a value is part of a variable's. TLC has merged its elements, but
+/// can still keep it as a `UNION`, which does not merge with other sets.
 fn reads_variable(expr: &Expr<'_>) -> bool {
     match &ungroup(expr).kind {
         ExprKind::StateRead { .. } => true,

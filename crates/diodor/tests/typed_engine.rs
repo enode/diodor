@@ -283,6 +283,10 @@ fn a_set_that_can_repeat_elements_is_not_assigned_from() {
     ] {
         Spec::new(&counter(next), CFG).assert_declined(next, reason, 0);
     }
+    let stored = module(
+        "VARIABLES x, s\nInit == x = 0 /\\ s = {}\nNext == x < 2 /\\ s' = UNION {s, 0..x + 1} /\\ x' \\in (0..1) \\cup s",
+    );
+    Spec::new(&stored, CFG).assert_declined("stored union", reason, 0);
     for (next, generated, distinct) in [
         (r"x < 2 /\ x' \in {0, x} \cup (1..3)", 9, 4),
         (r"x < 2 /\ x' \in {y \in (0..1) \cup (x..2) : TRUE}", 7, 3),
