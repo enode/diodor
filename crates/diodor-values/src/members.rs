@@ -307,11 +307,12 @@ impl Value {
     #[must_use]
     #[inline]
     pub fn stored(self) -> Self {
-        let origin = self.origin();
-        if origin == origin.stored() {
-            self
-        } else {
-            self.with_origin(origin.stored())
+        match &self.0 {
+            Repr::Set(data) if data.origin.stored() != data.origin => {
+                let origin = data.origin.stored();
+                self.with_origin(origin)
+            }
+            _ => self,
         }
     }
 }

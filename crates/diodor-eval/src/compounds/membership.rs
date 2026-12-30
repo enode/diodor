@@ -240,7 +240,10 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             return self.finite(expression, view);
         }
         let span = expression.span;
-        let value = self.eval(expression, view)?;
+        let value = match self.eval(expression, view)? {
+            Datum::Finite(value) => return Ok(value.stored()),
+            value => value,
+        };
         let is_union = matches!(&value, Datum::Deferred(set)
             if matches!(set.as_ref(), Deferred::Union(_) | Deferred::BigUnion(_)));
         let value = self.force(value, span, view.depth)?;
