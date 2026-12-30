@@ -1,13 +1,13 @@
-# Fresh FastTool ordering
+# String order at TLC's startup
 
 Internal component of [`diodor`](https://crates.io/crates/diodor). Most users should depend on `diodor`. This crate is released in lockstep with `diodor`, so any 0.x minor release may change its API.
 
 `FreshOrder::compute` takes a release, a parsed TLC configuration and resolves
 the root and its project modules by name. `Release::V1_8_0` follows the model
 checker of TLC v1.8.0, which `diodor` uses, and `Release::V1_7_4` the observer
-that the FP64 controls come from. It reconstructs the fresh FastTool observer's
-intern table through standard override registration, along with the completed
-root SANY Context. It uses the default SANY configuration and five pinned
+that the FP64 controls come from. It reconstructs the intern table of a fresh start
+through standard override registration, along with the completed root SANY
+Context. It uses the default SANY configuration and five pinned
 standard modules. The Rust library runs without Java, corpus files or baseline
 JSON.
 
@@ -33,8 +33,8 @@ unresolved dependencies with their phase and source location. The covered
 source subset includes top-level named and unnamed INSTANCE declarations,
 bracketed function definitions, expression-valued facts, and scoped
 expressions. Nested modules, qualified selectors, and structured proofs are
-outside the supported parser subset. The scope is the fresh first-step
-FastTool observer. CLI, checkpoint recovery, and distributed TLC startup have
+outside the supported parser subset. The scope is a fresh start of either
+release. CLI, checkpoint recovery, and distributed TLC startup have
 separate allocation paths.
 
 ## Pinned data

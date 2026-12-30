@@ -108,7 +108,7 @@ impl Datum<'_, '_> {
 
     pub(crate) fn finite(self, span: Span) -> Result<Value> {
         match self {
-            Self::Finite(value) => Ok(value),
+            Self::Finite(value) => Ok(value.stored()),
             Self::Symbolic { domain, .. } => {
                 Err(EvalError::new(span, ErrorKind::SymbolicValue(domain)))
             }

@@ -324,6 +324,21 @@ pub(super) fn in_explicit_set_with_index(
     super::super::scalar::fast_explicit_set_contains(base, elem, native)
 }
 
+/// Whether a listed set holds a pair that equals none of its elements. TLC
+/// can fail to convert it.
+pub(in super::super) fn holds_other_pair(
+    set: &Value,
+    a: &Value,
+    b: &Value,
+    native: Native<'_>,
+) -> Option<bool> {
+    if !set.origin().converts() {
+        return Some(false);
+    }
+    let pair = Value::tuple(vec![a.clone(), b.clone()]).ok()?;
+    native.contains(set, &pair).ok()
+}
+
 pub(super) fn eval_set_bin(
     cache: &mut VmUpdateCache,
     op: BitsetBinOp,
@@ -334,6 +349,27 @@ pub(super) fn eval_set_bin(
     if lhs.kind() != Kind::Set || rhs.kind() != Kind::Set {
         return None;
     }
+    let origin = lhs.origin();
+    if origin.converts() && op == BitsetBinOp::Diff {
+        let listed = !rhs.origin().converts() || origin.converts_as(rhs.origin());
+        let made = listed.then(|| made_from_sets(cache, op, lhs, rhs, native))??;
+        return Some(made.with_origin(origin.part()));
+    }
+    // The interpreter keeps what TLC does not list.
+    if origin.converts() || rhs.origin().converts() {
+        return None;
+    }
+    made_from_sets(cache, op, lhs, rhs, native)
+}
+
+/// The elements of a union, intersection or difference.
+fn made_from_sets(
+    cache: &mut VmUpdateCache,
+    op: BitsetBinOp,
+    lhs: &Value,
+    rhs: &Value,
+    native: Native<'_>,
+) -> Option<Value> {
     let lhs_raw = lhs.explicit_set_raw();
     let rhs_raw = rhs.explicit_set_raw();
     let lhs_empty = lhs_raw.is_some_and(<[_]>::is_empty);
@@ -353,6 +389,10 @@ pub(super) fn eval_set_bin(
             if rraw.len() > 8 && lraw.len() <= 8 {
                 let mut buf = lraw.to_vec();
                 return fast_union_batch(cache, rhs, &mut buf, native);
+            }
+            // TLC compares an element of one set with those of the other.
+            if !lraw[0].kind_compares_with(&rraw[0]) {
+                return None;
             }
             return lhs.set_union(rhs);
         }

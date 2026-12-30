@@ -439,13 +439,20 @@ pub(super) fn alike(items: &[Value], elements: &[Value]) -> bool {
         let typed = |value: &&Value| value.model_type() != Some(ModelType::Untyped);
         values.iter().filter(typed).cloned().collect::<Vec<_>>()
     };
+    let is_untyped = |value: &Value| value.model_type() == Some(ModelType::Untyped);
+    let holds_untyped = items.iter().any(is_untyped);
+    let is_empty = elements.is_empty();
     let (items, elements) = (typed(items), typed(elements));
+    let Some(kind) = elements.first().map(Value::kind) else {
+        return items.is_empty() && !(holds_untyped && is_empty);
+    };
+    // A model value is no set, which an item of `SUBSET S` must be.
+    if holds_untyped && kind == Kind::Set {
+        return false;
+    }
     if items.is_empty() {
         return true;
     }
-    let Some(kind) = elements.first().map(Value::kind) else {
-        return false;
-    };
     let mut all = items;
     all.extend(elements);
     all.iter().all(|value| value.kind() == kind)

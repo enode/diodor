@@ -2406,7 +2406,7 @@ fn ref_set_contains_pair(set: &Value, a: &Value, b: &Value, native: Native<'_>) 
                 return Some(true);
             }
         }
-        return Some(false);
+        return super::compound::holds_other_pair(set, a, b, native);
     }
     let order = native.set_binding_order(set).ok()?;
     let len = match &order {

@@ -1693,7 +1693,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         // expression. Keep intervals that cannot be traversed within
         // the allowance available for point membership and bindings.
         let reducible = matches!(&domain, Datum::Finite(value)
-            if value.kind() == Kind::Set && value.interval_bounds().is_none_or(|(low, high)|
+            if value.kind() == Kind::Set && !value.origin().converts() && value.interval_bounds().is_none_or(|(low, high)|
                 high != i32::MAX && sets::interval_len(low, high) <= self.remaining as u64));
         if reducible && let Datum::Finite(value) = domain {
             return self

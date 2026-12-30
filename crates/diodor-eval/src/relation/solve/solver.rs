@@ -818,7 +818,11 @@ const fn has_alternatives(expr: &Expr<'_>) -> bool {
         }
         ExprKind::Junction { kind, .. } => matches!(kind, OperatorKind::Or),
         ExprKind::Quantifier { kind, .. } => matches!(kind, QuantifierKind::Exists),
-        ExprKind::Case { .. } => true,
+        ExprKind::Case { .. }
+        | ExprKind::Action {
+            kind: ActionKind::Square,
+            ..
+        } => true,
         _ => false,
     }
 }

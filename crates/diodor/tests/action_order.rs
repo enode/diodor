@@ -9,8 +9,8 @@ use std::process::Command;
 use tempfile::TempDir;
 
 /// What a run printed, with the typed engine, without it, with checked VM
-/// programs, and without splitting functions into columns.
-fn runs(spec: &str) -> [(Option<i32>, String); 4] {
+/// programs, without VM programs, and without splitting functions into columns.
+fn runs(spec: &str) -> [(Option<i32>, String); 5] {
     let dir = TempDir::new().expect("tempdir");
     fs::write(dir.path().join("Spec.tla"), spec).expect("write tla");
     let cfg = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n";
@@ -19,6 +19,7 @@ fn runs(spec: &str) -> [(Option<i32>, String); 4] {
         ("", "", ""),
         ("off", "", ""),
         ("off", "check", ""),
+        ("off", "off", ""),
         ("off", "", "off"),
     ]
     .map(|(typed, vm, flatten)| {
@@ -120,6 +121,60 @@ fn a_false_condition_does_not_hide_an_error_before_it() {
     ] {
         let spec = format!(
             "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, r, f\nInit == x \\in 0..3 /\\ r = 0 /\\ f = [i \\in 0..2 |-> 0]\nNext == {next}\n====\n"
+        );
+        assert_exits(&spec, expected);
+    }
+}
+
+fn pair(next: &str) -> String {
+    format!(
+        "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == {next}\n====\n"
+    )
+}
+
+/// `[A]_v` is `A \/ UNCHANGED v`.
+#[test]
+fn an_action_in_square_brackets_is_a_disjunction() {
+    assert_exits(&pair(r"x' = 0 /\ y' = 0 /\ [x = 0]_(1 \div 0)"), 0);
+    assert_exits(&pair(r"x' = 0 /\ [x = 0]_(1 \div 0) /\ y' = 0"), 75);
+    for (next, generated) in [
+        (r"x' = 0 /\ y' = 0 /\ [x' = 0]_x", 2),
+        (r"x' = 0 /\ [x' = 0]_x /\ y' = 0", 3),
+    ] {
+        let expected = format!("{generated} states generated, 1 distinct");
+        for (_, text) in runs(&pair(next)) {
+            assert!(text.contains(&expected), "{next}: {expected}\n{text}");
+        }
+    }
+}
+
+/// `UNCHANGED y` comes last, so `y' = 1` does not stop the disjunct before it.
+#[test]
+fn a_later_unchanged_does_not_decide_an_earlier_assignment() {
+    for (next, expected) in [
+        (
+            r"((x' = 1 /\ y' = 1 /\ 1 \div 0 = 0) \/ (x' = 2 /\ y' = 0)) /\ UNCHANGED y",
+            75,
+        ),
+        (
+            r"((x' = 1 /\ y' = 1) \/ (x' = 2 /\ y' = 0)) /\ UNCHANGED y",
+            0,
+        ),
+    ] {
+        assert_exits(&pair(next), expected);
+    }
+}
+
+#[test]
+fn a_union_of_other_types_stops() {
+    for (x, y, expected) in [
+        ("{1}", r#"{"a"}"#, 75),
+        ("{1}", "{}", 0),
+        ("{<<1>>}", "{[a |-> 1, b |-> 2]}", 0),
+        ("{1, 2}", "{2, 3}", 0),
+    ] {
+        let spec = format!(
+            "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y, z\nInit == x = {x} /\\ y = {y} /\\ z = {{}}\nNext == z' = x \\cup y /\\ UNCHANGED <<x, y>>\n====\n"
         );
         assert_exits(&spec, expected);
     }

@@ -83,10 +83,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<Value> {
-        let value = match value {
-            Datum::Finite(value) => return Ok(value.stored()),
-            Datum::Symbolic { .. } => return value.finite(span),
-            Datum::Deferred(value) => value,
+        let Datum::Deferred(value) = value else {
+            return value.finite(span);
         };
         if depth >= MAX_DEPTH {
             return Err(EvalError::new(span, ErrorKind::DepthLimit));

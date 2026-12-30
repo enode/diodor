@@ -196,7 +196,8 @@ fn has_alternatives(expr: &Expr<'_>, ctx: &ReadWalkCtx<'_, '_, '_>, depth: usize
     }
     let any = |expr: &Expr<'_>| has_alternatives(expr, ctx, depth + 1);
     match &strip_groups(expr).kind {
-        ExprKind::Junction {
+        ExprKind::Action { .. }
+        | ExprKind::Junction {
             kind: OperatorKind::Or,
             ..
         } => true,

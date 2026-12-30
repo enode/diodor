@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use crate::shape::same_fields;
 use crate::{
-    Enumeration, Indexed, IntRange, Kind, ModelType, Native, Repr, SYM_HAS_MODEL, SetData, Shape,
-    Value, ValueError, set_sym_flags,
+    Enumeration, Indexed, IntRange, Kind, ModelType, Native, Repr, SYM_HAS_MODEL, SetData, Value,
+    ValueError, set_sym_flags,
 };
 
 /// What a set such as `[S -> T]` holds.
@@ -109,6 +109,8 @@ impl Origin {
     /// A set that TLC does not list, such as `SUBSET S`.
     pub const LAZY: Self = Self(1);
     const FILTERED: u8 = 1 << 6;
+    /// Every element comes from one such set, not from a union.
+    const WHOLE: u8 = 1 << 7;
     const KINDS: [(u8, Members); 5] = [
         (1 << 1, Members::Functions),
         (1 << 2, Members::Records),
@@ -137,6 +139,12 @@ impl Origin {
         self.kinds() == other.kinds()
     }
 
+    /// Some of the elements of the set, without listing them.
+    #[must_use]
+    pub const fn part(self) -> Self {
+        Self((self.0 | Self::LAZY.0) & !Self::FILTERED)
+    }
+
     const fn kinds(self) -> u8 {
         self.0 & 0b11_1110
     }
@@ -144,7 +152,7 @@ impl Origin {
     /// A set made of both without listing them.
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
-        Self((self.0 | other.0 | Self::LAZY.0) & !Self::FILTERED)
+        Self((self.0 | other.0 | Self::LAZY.0) & !(Self::FILTERED | Self::WHOLE))
     }
 
     /// A filter over a set. TLC filters a listed set at once.
@@ -196,7 +204,7 @@ impl From<Members> for Origin {
             Members::Sequences => 1 << 4,
             Members::Subsets => 1 << 5,
         };
-        Self(bit | Self::LAZY.0)
+        Self(bit | Self::LAZY.0 | Self::WHOLE)
     }
 }
 
@@ -231,6 +239,19 @@ impl Value {
             Repr::IntervalFunction(function) => any(&function.values),
             _ => false,
         }
+    }
+
+    /// Whether values of these two kinds can be compared. Their parts can still
+    /// be impossible to compare.
+    #[must_use]
+    #[inline]
+    pub fn kind_compares_with(&self, other: &Self) -> bool {
+        let is_map = |kind| matches!(kind, Kind::Function | Kind::Record | Kind::Tuple);
+        self.kind() == other.kind()
+            || (is_map(self.kind()) && is_map(other.kind()))
+            || [self, other]
+                .map(Self::model_type)
+                .contains(&Some(ModelType::Untyped))
     }
 
     /// Remember how TLC holds a set.
@@ -285,79 +306,41 @@ impl Native<'_> {
         Ok(found)
     }
 
-    /// Fail where TLC does for an item that is not in a set such as `[a : S]`.
+    /// Fail for an item that is not in a set such as `[a : S]` if that proves
+    /// that TLC stops. The set keeps its elements but not the parts it was made
+    /// of, so an error that depends on them is missed.
     #[inline(never)]
     fn test_absent(self, set: &Value, item: &Value) -> Result<(), ValueError> {
         let origin = set.origin();
         origin.admit(item)?;
         let elements = set.explicit_set_raw().unwrap_or_default();
-        let Some(first) = elements.first() else {
-            return Ok(());
-        };
-        let mut shape = Shape::default();
-        let same_names = match (&first.0, &item.0) {
-            (Repr::Record(a), Repr::Record(b)) => same_fields(&a.domain, &b.domain),
-            _ => true,
-        };
-        if same_names && shape.accept(first) && shape.accept(item) {
-            return Ok(());
-        }
-        // The parts have other types, so testing one of them can fail.
-        if origin.converts_as(Members::Records.into()) || origin.converts_as(Members::Tuples.into())
+        if let Some(Repr::Record(first)) = elements.first().map(|value| &value.0)
+            && let Repr::Record(record) = &item.0
+            && origin.0 & Origin::WHOLE != 0
+            && !same_fields(&first.domain, &record.domain)
         {
-            self.test_fields(elements, first, item)
-        } else if origin.converts_as(Members::Functions.into()) {
-            self.test_values(elements, first, item)
-        } else {
-            Ok(())
+            self.test_shared_fields(elements, item)?;
         }
+        Ok(())
     }
 
-    /// Test the fields in TLC's order, up to one that is not in its set.
-    fn test_fields(
-        self,
-        elements: &[Value],
-        first: &Value,
-        item: &Value,
-    ) -> Result<(), ValueError> {
-        let (own, expected) = (self.domain(item)?, self.domain(first)?);
+    /// TLC goes through the names of the item and of the set side by side, and
+    /// tests a field that both have before it finds one that differs.
+    fn test_shared_fields(self, elements: &[Value], item: &Value) -> Result<(), ValueError> {
+        let (own, expected) = (self.domain(item)?, self.domain(&elements[0])?);
         let own = self.enumerate(&own, Enumeration::Normalized)?;
         let expected = self.enumerate(&expected, Enumeration::Normalized)?;
         if own.len() != expected.len() {
             return Ok(());
         }
-        for (key, name) in own.zip(expected) {
-            if !self.eq(&key, &name)? {
+        for (name, other) in own.zip(expected) {
+            if name.as_str() != other.as_str() {
                 return Ok(());
             }
-            let value = self.apply(item, &key)?;
+            let value = self.apply(item, &name)?;
             let mut present = false;
             for element in elements {
-                present = present || self.eq(self.apply(element, &key)?, value)?;
-            }
-            if !present {
-                return Ok(());
-            }
-        }
-        Ok(())
-    }
-
-    /// Compare the domains, and then test the values.
-    fn test_values(
-        self,
-        elements: &[Value],
-        first: &Value,
-        item: &Value,
-    ) -> Result<(), ValueError> {
-        if !self.eq(&self.domain(item)?, &self.domain(first)?)? {
-            return Ok(());
-        }
-        for (_, value) in item.entries()? {
-            let mut present = false;
-            for element in elements {
-                for (_, other) in element.entries()? {
-                    present = present || self.eq(other, value)?;
-                }
+                present = present || self.eq(self.apply(element, &name)?, value)?;
             }
             if !present {
                 return Ok(());

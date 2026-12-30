@@ -8,16 +8,27 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-/// Exit codes with the typed engine, without it, and with checked VM programs.
-fn exits(init: &str, condition: &str) -> [Option<i32>; 3] {
-    let dir = TempDir::new().expect("tempdir");
-    let spec = format!(
+/// Exit codes with the typed engine, without it, with checked VM programs, and
+/// without VM programs.
+fn exits(init: &str, condition: &str) -> [Option<i32>; 4] {
+    run(&format!(
         "---- MODULE Spec ----\nEXTENDS Integers, Sequences\nCONSTANT m\nVARIABLE x\nR == [a : 0..1]\nP == (0..1) \\X (0..1)\nFiltered == {{r \\in [a : 0..1] : r.a = 0}}\nInit == x = {init}\nNext == x' = x\nInv == ({condition}) \\/ TRUE\n====\n"
-    );
+    ))
+}
+
+/// The same when `x` gets its value in one step and the next step tests it.
+fn exits_after_a_step(value: &str, condition: &str) -> [Option<i32>; 4] {
+    run(&format!(
+        "---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLES n, x\nInit == n = 0 /\\ x = {{}}\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {value}\n        \\/ n > 0 /\\ (({condition}) \\in BOOLEAN) /\\ n' = 2 /\\ x' = x\nInv == TRUE\n====\n"
+    ))
+}
+
+fn run(spec: &str) -> [Option<i32>; 4] {
+    let dir = TempDir::new().expect("tempdir");
     fs::write(dir.path().join("Spec.tla"), spec).expect("write tla");
     let cfg = "CONSTANT m = m\nINIT Init\nNEXT Next\nINVARIANT Inv\n";
     fs::write(dir.path().join("Spec.cfg"), cfg).expect("write cfg");
-    [("", ""), ("off", ""), ("off", "check")].map(|(typed, vm)| {
+    [("", ""), ("off", ""), ("off", "check"), ("off", "off")].map(|(typed, vm)| {
         let output = Command::new(env!("CARGO_BIN_EXE_diodor"))
             .current_dir(dir.path())
             .env("DIODOR_TYPED", typed)
@@ -32,7 +43,7 @@ fn exits(init: &str, condition: &str) -> [Option<i32>; 3] {
 fn assert_exits(item: &str, condition: &str, expected: i32) {
     assert_eq!(
         exits(item, condition),
-        [Some(expected); 3],
+        [Some(expected); 4],
         "{item}: {condition}"
     );
 }
@@ -180,5 +191,142 @@ fn an_empty_set_remembers_what_it_was() {
         ("{}", r"0 \in x", 0),
     ] {
         assert_exits(item, condition, expected);
+    }
+}
+
+#[test]
+fn a_stored_union_does_not_mix_its_parts() {
+    for (item, condition, expected) in [
+        (r#"({1} \X {"a"}) \cup ({2} \X {1})"#, r"<<2, 2>> \in x", 0),
+        (
+            r"[a : {1}, b : {1}] \cup [c : {1}]",
+            r#"[a |-> 2, b |-> "s"] \in x"#,
+            0,
+        ),
+        (
+            r#"[a : {1}, b : {1}] \cup [b : {"s"}, c : {1}]"#,
+            r#"[b |-> 0, c |-> "s"] \in x"#,
+            75,
+        ),
+        (
+            r#"({1} \X {"a"}) \cup ({2} \X {1})"#,
+            r#"<<2, "a">> \in x"#,
+            75,
+        ),
+        (
+            r#"[{1} -> {1}] \cup [{2} -> {"a"}]"#,
+            r"[i \in {2} |-> 2] \in x",
+            75,
+        ),
+        (r#"({1} \X {"a"}) \cup ({2} \X {1})"#, r"7 \in x", 75),
+    ] {
+        assert_exits(item, condition, expected);
+    }
+}
+
+#[test]
+fn the_values_of_a_function_are_tested_in_the_order_of_its_keys() {
+    for (item, condition, expected) in [
+        (
+            r#"[{"a", "b"} -> {1}]"#,
+            r#"[k \in {"b", "a"} |-> IF k = "a" THEN 2 ELSE "s"] \in x"#,
+            0,
+        ),
+        (
+            r#"[{"a", "b"} -> {1}]"#,
+            r#"[k \in {"b", "a"} |-> IF k = "a" THEN 1 ELSE "s"] \in x"#,
+            75,
+        ),
+        (
+            r#"[{"a", "b"} -> {1}]"#,
+            r#"[k \in {"b", "a"} |-> IF k = "a" THEN "s" ELSE 2] \in x"#,
+            75,
+        ),
+        ("[1..2 -> {1}]", r#"<<2, "s">> \in x"#, 0),
+        ("[1..2 -> {1}]", r#"<<1, "s">> \in x"#, 75),
+    ] {
+        assert_exits(item, condition, expected);
+    }
+}
+
+#[test]
+fn a_filter_inside_another_value_is_a_plain_set() {
+    for (item, condition, expected) in [
+        (r"<<{r \in [a : 0..1] : FALSE}>>", r"1 \in x[1]", 0),
+        (
+            r"[k |-> {r \in [a : 0..1] : r.a = 0}]",
+            r"<<0, 0>> \in x.k",
+            0,
+        ),
+        (
+            r"[[k |-> 0] EXCEPT !.k = {r \in [a : 0..1] : r.a = 0}]",
+            r"<<0, 0>> \in x.k",
+            0,
+        ),
+        ("<<Filtered>>", r"<<0, 0>> \in x[1]", 0),
+    ] {
+        assert_exits(item, condition, expected);
+    }
+}
+
+#[test]
+fn a_filter_over_a_stored_set_is_evaluated_for_its_items() {
+    for (item, condition, expected) in [
+        ("[a : {1}]", r"[a |-> 2] \in {r \in x : 1 \div 0 = 0}", 0),
+        ("[a : {1}]", r"[a |-> 2] \in {r \in x : r.b = 0}", 0),
+        ("[a : {1}]", r"[a |-> 1] \in {r \in x : r[1] = 0}", 75),
+        ("SUBSET {1}", r"{2} \in {r \in x : r[1] = 0}", 0),
+    ] {
+        assert_exits(item, condition, expected);
+    }
+}
+
+#[test]
+fn an_item_of_a_power_set_is_a_set() {
+    for (item, condition, expected) in [
+        ("SUBSET {1}", r"m \in x", 75),
+        ("SUBSET {1}", r"{m} \in x", 0),
+        ("{{1}}", r"m \in x", 0),
+        ("SUBSET {1}", r"1 \in x", 75),
+    ] {
+        assert_exits(item, condition, expected);
+    }
+}
+
+#[test]
+fn a_union_keeps_the_first_of_two_equal_sets() {
+    let item = r"[i \in 0..1 |-> 0]";
+    for (set, expected) in [
+        ("UNION {{[a |-> 0]}, x}", 0),
+        ("UNION {x, {[a |-> 0]}}", 75),
+        ("UNION {{[a |-> 1]}, x}", 75),
+        (r"UNION ({{[a |-> 0]}} \cup {x})", 0),
+    ] {
+        assert_exits("[a : {0}]", &format!(r"{item} \in {set}"), expected);
+    }
+}
+
+#[test]
+fn a_set_made_from_one_in_a_later_state_converts_an_item() {
+    for (value, condition, expected) in [
+        ("[a : 0..1]", r"<<0>> \in (x \ x)", 75),
+        ("[a : 0..1]", r"<<0>> \in (x \cap {})", 0),
+        ("[a : 0..1]", r"<<0>> \in ({} \cap x)", 0),
+        ("[a : {}]", r"<<0>> \in (x \cup {})", 75),
+        (r"[a : {0}] \ [a : {0}]", r"<<0>> \in x", 75),
+        (r"[a : {0}] \ [a : {0}]", r"<<0, 1>> \in x", 75),
+        ("SUBSET {1}", r"<<0, 1>> \in (x \ x)", 75),
+        (
+            "[a : {0}]",
+            r"[i \in 0..1 |-> 0] \in UNION {{[a |-> 1]}, x}",
+            75,
+        ),
+        ("{[a |-> 0]}", r"[i \in 0..1 |-> 0] \in (x \ x)", 0),
+    ] {
+        assert_eq!(
+            exits_after_a_step(value, condition),
+            [Some(expected); 4],
+            "{value}: {condition}"
+        );
     }
 }

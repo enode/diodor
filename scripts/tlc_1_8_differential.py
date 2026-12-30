@@ -1020,6 +1020,34 @@ def stored_set_cases() -> list[SpecCase]:
     return cases
 
 
+def stored_part_cases() -> list[SpecCase]:
+    """Items tested against the parts of a set in a variable."""
+    tests = [
+        ("tuples", r'({1} \X {"a"}) \cup ({2} \X {1})', r"<<2, 2>> \in x"),
+        ("records", r"[a : {1}, b : {1}] \cup [c : {1}]", r'[a |-> 2, b |-> "s"] \in x'),
+        ("key_order", '[{"a", "b"} -> {1}]', r'("b" :> "bad" @@ "a" :> 2) \in x'),
+        ("model_power_set", "SUBSET {1}", r"m \in x"),
+        ("difference", "[a : {0, 1}]", r"<<0>> \in (x \ x)"),
+        ("empty_difference", r"[a : {0}] \ [a : {0}]", r"<<0>> \in x"),
+        ("equal_listed_first", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {{[a |-> 0]}, x}"),
+        ("equal_listed_last", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {x, {[a |-> 0]}}"),
+    ]
+    return [
+        SpecCase(
+            f"stored_part_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers, TLC\nCONSTANT m\nVARIABLES n, x\nInit == n = 0 /\\ x = {{}}\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {value}\n        \\/ n = 1 /\\ ~({test}) /\\ UNCHANGED <<n, x>>\n====\n",
+            "CONSTANT m = m\nINIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, value, test in tests
+    ] + [
+        SpecCase(
+            "stored_part_nested_filter",
+            "---- MODULE Spec ----\nVARIABLES x, y\nInit == x = [a : {1}] /\\ y = <<>>\nNext == x' = x /\\ y' = <<{r \\in x : FALSE}>>\nInv == y = <<>> \\/ 1 \\notin y[1]\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+    ]
+
+
 def action_order_cases() -> list[SpecCase]:
     """Conditions after the last assignment, and errors before a false one."""
     way = r"(x = 0 \/ g[x] > 1)"
@@ -1035,6 +1063,9 @@ def action_order_cases() -> list[SpecCase]:
         ("not_counted", r"x' = 0 /\ UNCHANGED <<y, f>> /\ (x = 0 \/ x < 5)"),
         ("error_first", r"x' = 0 /\ y' = f[x + 3] /\ x = 9 /\ UNCHANGED f"),
         ("error_later", r"x = 9 /\ x' = 0 /\ y' = f[x + 3] /\ UNCHANGED f"),
+        ("tested_box", r"x' = 0 /\ UNCHANGED <<y, f>> /\ [x = 0]_(1 \div 0)"),
+        ("counted_box", r"x' = 0 /\ [x' = 0]_x /\ UNCHANGED <<y, f>>"),
+        ("not_counted_box", r"x' = 0 /\ UNCHANGED <<y, f>> /\ [x' = 0]_x"),
         ("guard_error_first", r"f[x + 3] = 0 /\ x = 9 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
     ]
     return [
@@ -1044,6 +1075,12 @@ def action_order_cases() -> list[SpecCase]:
             "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
         )
         for name, action in actions
+    ] + [
+        SpecCase(
+            "action_order_later_unchanged",
+            '---- MODULE Spec ----\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == ((x\' = 1 /\\ y\' = 1 /\\ "a" = 1) \\/ (x\' = 2 /\\ y\' = 0)) /\\ UNCHANGED y\n====\n',
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
     ]
 
 
@@ -1067,6 +1104,7 @@ def evaluated_part_cases() -> list[SpecCase]:
         ("domain_filter", r"{} \subseteq DOMAIN [i \in {j \in 1 .. 2 : j > 0} |-> 1 \div x]"),
         ("domain_large", r"<<1, 1>> \in DOMAIN [p \in (1 .. 50000) \X (1 .. 50000) |-> 0]"),
         ("choose_filtered", r"(CHOOSE t \in {u \in SUBSET {1, 2, 3} : x = 0} : t = {1, 2} \/ t = {3}) = {3}"),
+        ("choose_constant", r"(CHOOSE t \in {u \in SUBSET {1, 2, 3} : u = {1, 2} \/ u = {3}} : x = x) = {3}"),
         ("domain_recursive", r"LET f[i \in 1 .. 3] == IF i = 1 THEN 1 ELSE f[1] + 1 \div x IN DOMAIN f = 1 .. 3"),
     ]
     return [
@@ -1384,6 +1422,7 @@ def main() -> int:
         + member_kind_cases()
         + stored_set_cases()
         + evaluated_part_cases()
+        + stored_part_cases()
         + action_order_cases()
         + initial_count_cases()
         + repeated_element_cases()

@@ -1,6 +1,7 @@
 //! Dynamic filtered powerset loop compilation (cardinality, table, and projection-card plans).
 
 use diodor_syntax::{Expr, ExprKind, OperatorKind};
+use diodor_values::Enumeration;
 
 use crate::environment::Scope;
 
@@ -22,7 +23,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         filter: &super::super::ResolvedFilter<'ast, 'src>,
     ) -> Option<(LoopHandle, u16, u16)> {
         let start = self.code.len();
-        self.open_fused_filter_chain(filter, 0)
+        self.normalized(|this| this.open_fused_filter_chain(filter, 0))
             .filter(|_| self.keeps_order_since(start))
     }
 
@@ -33,8 +34,16 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         primed: bool,
     ) -> Option<(LoopHandle, u16, u16)> {
         let start = self.code.len();
-        self.emit_loop_open(domain, scope, primed)
+        self.normalized(|this| this.emit_loop_open(domain, scope, primed))
             .filter(|_| self.keeps_order_since(start))
+    }
+
+    /// List constant domains in normalized order while something is compiled.
+    fn normalized<T>(&mut self, compile: impl FnOnce(&mut Self) -> T) -> T {
+        let before = std::mem::replace(&mut self.domain_order, Enumeration::Normalized);
+        let compiled = compile(self);
+        self.domain_order = before;
+        compiled
     }
 
     /// A loop over `SUBSET S` does not take smaller sets first.

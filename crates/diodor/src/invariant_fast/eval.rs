@@ -4,7 +4,7 @@ use super::const_set::{
     elem_in_const_set, elem_in_const_set_spec, elem_in_const_set_spec_incremental,
     elem_in_func_set, elem_in_func_set_incremental, elem_in_record_set, elem_in_record_set_union,
     eval_slot_subset_const_set, eval_slot_subset_pred, eval_slot_subset_pred_incremental,
-    explicit_set_appended_tail, fast_eq_checked, proved_not_in_normalized_set,
+    explicit_set_appended_tail, fast_eq_checked, proved_not_in_slot,
 };
 use super::{
     ConstSetFilterLeNeSpec, DagVertexTypeSpec, FastInvCheck, FlatNotExistsDistinctPairSpec,
@@ -381,8 +381,7 @@ impl FastInvCheck {
                     == Some(true)
             }
             Self::SlotIsBool { slot } => get(*slot).and_then(Value::as_bool).is_some(),
-            Self::ConstNotInSlot { slot, elem } => get(*slot)
-                .is_some_and(|s| s.is_empty_set() || proved_not_in_normalized_set(s, elem, native)),
+            Self::ConstNotInSlot { slot, elem } => proved_not_in_slot(get(*slot), elem, native),
             Self::SlotInIntRange { slot, lo, hi } => get(*slot)
                 .and_then(Value::as_int)
                 .is_some_and(|n| n >= *lo && n <= *hi),

@@ -386,7 +386,7 @@ fn is_unprimed_test<'ast, 'src>(
         }
         ExprKind::Junction { kind, .. } => matches!(kind, OperatorKind::Or),
         ExprKind::Quantifier { kind, .. } => matches!(kind, QuantifierKind::Exists),
-        ExprKind::Call { .. } | ExprKind::GlobalCall { .. } => true,
+        ExprKind::Call { .. } | ExprKind::GlobalCall { .. } | ExprKind::Action { .. } => true,
         _ => false,
     };
     has_alternatives && expr_is_unprimed(expr, environment, scope, depth)

@@ -8,8 +8,9 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-/// Exit codes with the typed engine, without it, and with checked VM programs.
-fn exits(condition: &str) -> [Option<i32>; 3] {
+/// Exit codes with the typed engine, without it, with checked VM programs, and
+/// without VM programs.
+fn exits(condition: &str) -> [Option<i32>; 4] {
     let dir = TempDir::new().expect("tempdir");
     let spec = format!(
         "---- MODULE Spec ----\nEXTENDS Integers, Sequences, FiniteSets\nCONSTANTS m, a_1, a_2, b_2\nVARIABLES x, s\nOwn[i \\in 1..2] == IF i = 0 THEN Own[i] ELSE 1 \\div 0\nInit == x = 0 /\\ s = {{}}\nNext == UNCHANGED <<x, s>>\nInv == ({condition}) \\/ TRUE\n====\n"
@@ -18,7 +19,7 @@ fn exits(condition: &str) -> [Option<i32>; 3] {
     let cfg =
         "CONSTANTS m = m a_1 = a_1 a_2 = a_2 b_2 = b_2\nINIT Init\nNEXT Next\nINVARIANT Inv\n";
     fs::write(dir.path().join("Spec.cfg"), cfg).expect("write cfg");
-    [("", ""), ("off", ""), ("off", "check")].map(|(typed, vm)| {
+    [("", ""), ("off", ""), ("off", "check"), ("off", "off")].map(|(typed, vm)| {
         let output = Command::new(env!("CARGO_BIN_EXE_diodor"))
             .current_dir(dir.path())
             .env("DIODOR_TYPED", typed)
@@ -32,7 +33,7 @@ fn exits(condition: &str) -> [Option<i32>; 3] {
 
 fn assert_exits(cases: &[(&str, i32)]) {
     for (condition, expected) in cases {
-        assert_eq!(exits(condition), [Some(*expected); 3], "{condition}");
+        assert_eq!(exits(condition), [Some(*expected); 4], "{condition}");
     }
 }
 
@@ -187,10 +188,21 @@ fn set_operators_test_what_tlc_lists() {
 
 #[test]
 fn choose_takes_a_smaller_set_first() {
-    assert_exits(&[(
-        r"(IF Cardinality(CHOOSE t \in {u \in SUBSET {1, 2, 3} : x = 0} : t = {1, 2} \/ t = {3}) = 1 THEN 1 ELSE 1 \div 0) = 1",
-        0,
-    )]);
+    assert_exits(&[
+        (
+            r"(IF Cardinality(CHOOSE t \in {u \in SUBSET {1, 2, 3} : x = 0} : t = {1, 2} \/ t = {3}) = 1 THEN 1 ELSE 1 \div 0) = 1",
+            0,
+        ),
+        // The filter reads no variable, so the set is listed once.
+        (
+            r"(IF Cardinality(CHOOSE t \in {u \in SUBSET {1, 2, 3} : u = {1, 2} \/ u = {3}} : TRUE) = 1 THEN 1 ELSE 1 \div 0) = 1",
+            0,
+        ),
+        (
+            r"(IF Cardinality(CHOOSE t \in {u \in SUBSET {1, 2, 3} : u = {1, 2} \/ u = {3}} : x = x) = 1 THEN 1 ELSE 1 \div 0) = 1",
+            0,
+        ),
+    ]);
 }
 
 /// Each definition reads the one before it twice, 2^40 times in all.
@@ -208,5 +220,5 @@ fn definitions_that_share_earlier_ones_are_analyzed_once() {
         .expect("write definition");
     }
     condition.push_str("\n    IN s40 = {0}");
-    assert_eq!(exits(&condition), [Some(0); 3]);
+    assert_eq!(exits(&condition), [Some(0); 4]);
 }

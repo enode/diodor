@@ -13,7 +13,7 @@ use super::super::direct_cache::analyze_guard_cache;
 use super::super::solve::Goal;
 use super::analysis::{
     domain_is_pure_static, expr_is_constant, expr_is_guaranteed_pure_set, is_scope_independent,
-    mark_unchanged,
+    mark_unchanged, may_assign,
 };
 use super::direct::{DirectCtx, Kept, compile_direct, specialize_direct_ops};
 use super::exists::{
@@ -127,6 +127,10 @@ impl<'ast, 'src> NextCompiler<'_, '_, 'ast, 'src> {
                     0,
                 )
             {
+                if target.is_some_and(|body| may_assign(body, self.environment, &next_unchanged)) {
+                    self.push_leaf(expr, scope, name, enclosing, depth);
+                    return true;
+                }
                 peeled += 1;
                 next_unchanged.later |= target.is_some();
             } else if target.is_none()

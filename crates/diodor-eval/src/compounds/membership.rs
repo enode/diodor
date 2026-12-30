@@ -184,9 +184,7 @@ impl Deferred<'_, '_> {
                 .iter()
                 .fold(Origin::LAZY, |all, item| all.with(item.origin())),
             // An item outside the first set is not tested against the second.
-            Self::Intersection(left, _) | Self::Difference(left, _) => {
-                left.origin().with(Origin::LAZY)
-            }
+            Self::Intersection(left, _) | Self::Difference(left, _) => left.origin().part(),
             _ => Origin::LAZY,
         }
     }
@@ -444,9 +442,14 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             keep |= self.is_kept(set, span, depth)?;
         }
         let as_written = Datum::from(Deferred::BigUnion(sets.to_vec()));
-        let origin = as_written.origin();
         if keep {
             return Ok(as_written);
+        }
+        let mut origin = as_written.origin();
+        if origin.converts() {
+            // TLC drops a set that equals an earlier one, whatever their kinds.
+            let distinct = self.sorted_sets(sets, span, depth)?;
+            origin = Deferred::BigUnion(distinct).origin();
         }
         self.list_or(as_written, origin, |run| {
             let value = run.union_evaluated_items(sets, span, depth)?;

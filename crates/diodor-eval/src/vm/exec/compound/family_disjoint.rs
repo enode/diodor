@@ -256,6 +256,10 @@ pub(super) fn eval_big_union(
         return None;
     }
     if let Some(raw) = outer.explicit_set_raw() {
+        // The interpreter keeps what TLC does not list.
+        if raw.iter().any(|inner| inner.origin().converts()) {
+            return None;
+        }
         if raw.len() >= 2
             && raw.len() <= 64
             && let Some(entry) = cache.get_or_build_family_cov_index(
@@ -338,6 +342,10 @@ pub(super) fn eval_set_disjoint(
     native: Native<'_>,
 ) -> Option<bool> {
     if lhs.kind() != Kind::Set || rhs.kind() != Kind::Set {
+        return None;
+    }
+    // The interpreter tests an item where TLC cannot convert it.
+    if lhs.origin().converts() || rhs.origin().converts() {
         return None;
     }
     if let (Some(lraw), Some(rraw)) = (lhs.explicit_set_raw(), rhs.explicit_set_raw()) {

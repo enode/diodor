@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use diodor_syntax::{Expr, ExprKind, OperatorKind, QuantifierBindings};
-use diodor_values::{Enumeration, FunctionLayout, Kind, RecordLayout, Value};
+use diodor_values::{Enumeration, FunctionLayout, Kind, Members, RecordLayout, Value};
 
 use crate::environment::{Binding, Parameter, Scope, Target};
 use crate::operators::Lookup;
@@ -18,6 +18,12 @@ use super::super::value::{
 };
 use super::analysis::{is_pure_vm_builtin, strip_group};
 use super::{ElemShape, LocalVal, MAX_CONST_DOMAIN_ELEMS, RegTy, VmCompiler};
+
+/// Whether a set can become a bit mask, which does not hold what TLC converts
+/// an item to. `S \X T`, such as the positions of a grid, always can.
+pub(in crate::vm) fn fits_mask(set: &Value) -> bool {
+    !set.origin().converts() || set.origin().converts_as(Members::Tuples.into())
+}
 
 impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     pub(in crate::vm) fn emit(&mut self, instr: Instr) -> Option<u16> {
@@ -319,7 +325,8 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     }
 
     pub(in crate::vm) fn find_universe_for_set(&self, set: &Value) -> Option<(UnivId, u64)> {
-        if set.explicit_set_raw().is_some_and(<[_]>::is_empty)
+        if !fits_mask(set)
+            || set.explicit_set_raw().is_some_and(<[_]>::is_empty)
             || set.interval_bounds().is_some_and(|(lo, hi)| hi < lo)
         {
             return None;
@@ -416,10 +423,9 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         let dom = run
             .eval(expr, crate::View::default().in_scope(&eval_scope))
             .ok()?;
-        let mut cursor =
-            crate::compounds::SetCursor::new(&run, &dom, Enumeration::Bindings, expr.span, 0)
-                .ok()?;
-        if self.in_action {
+        let order = self.domain_order;
+        let mut cursor = crate::compounds::SetCursor::new(&run, &dom, order, expr.span, 0).ok()?;
+        if self.in_action && order == Enumeration::Bindings {
             cursor = cursor.with_record_binding_order();
         }
         let mut vals = Vec::new();

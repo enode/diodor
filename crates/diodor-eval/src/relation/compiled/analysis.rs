@@ -308,6 +308,54 @@ struct UnprimedCtx<'a, 'ast, 'src> {
     visiting: std::collections::HashSet<usize>,
 }
 
+/// Whether an action can give one of the `kept` variables a value, or read it.
+pub(super) fn may_assign(
+    expr: &Expr<'_>,
+    environment: &Environment<'_, '_>,
+    kept: &[bool],
+) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    primes_any(expr, (environment, kept), false, &mut seen, 0)
+}
+
+fn primes_any(
+    expr: &Expr<'_>,
+    of: (&Environment<'_, '_>, &[bool]),
+    primed: bool,
+    seen: &mut std::collections::HashSet<(String, bool)>,
+    depth: usize,
+) -> bool {
+    if depth > 64 {
+        return true;
+    }
+    let (environment, kept) = of;
+    let (name, primed) = match &expr.kind {
+        ExprKind::StateRead { slot, .. } => return primed && kept.get(*slot) == Some(&true),
+        ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => (Some(*name), primed),
+        ExprKind::Call { name, .. } | ExprKind::GlobalCall { name, .. } => {
+            (Some(name.text), primed)
+        }
+        ExprKind::Postfix { operator, .. } if operator.kind == OperatorKind::Prime => (None, true),
+        ExprKind::Prefix { operator, .. } if operator.kind == OperatorKind::Unchanged => {
+            (None, true)
+        }
+        _ => (None, primed),
+    };
+    if let Some(name) = name {
+        if let Some(slot) = environment.variables.slot(name) {
+            return primed && kept[slot];
+        }
+        if seen.insert((name.to_owned(), primed))
+            && let Some(closure) = environment.operator(name)
+            && let Target::Definition { body, .. } | Target::Function { body, .. } = closure.target
+            && primes_any(body, of, primed, seen, depth + 1)
+        {
+            return true;
+        }
+    }
+    expr.any_child(&mut |child| primes_any(child, of, primed, seen, depth + 1))
+}
+
 pub(super) fn expr_is_unprimed(
     expr: &Expr<'_>,
     environment: &Environment<'_, '_>,
