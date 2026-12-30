@@ -1073,6 +1073,8 @@ def action_order_cases() -> list[SpecCase]:
         ("tested_box", r"x' = 0 /\ UNCHANGED <<y, f>> /\ [x = 0]_(1 \div 0)"),
         ("counted_box", r"x' = 0 /\ [x' = 0]_x /\ UNCHANGED <<y, f>>"),
         ("not_counted_box", r"x' = 0 /\ UNCHANGED <<y, f>> /\ [x' = 0]_x"),
+        ("member_before_false", r"y \in 3 /\ x = 2 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("type_before_false", r'''x' = 0 /\ y = "a" /\ x > 1 /\ UNCHANGED <<y, f>>'''),
         ("guard_error_first", r"f[x + 3] = 0 /\ x = 9 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
     ]
     return [
@@ -1083,6 +1085,11 @@ def action_order_cases() -> list[SpecCase]:
         )
         for name, action in actions
     ] + [
+        SpecCase(
+            "action_order_parameter_unchanged",
+            '---- MODULE Spec ----\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nSet(v, w) == v\' = w\nNext == ((x\' = 1 /\\ x = 0) \\/ (Set(y, "a") /\\ x\' = 2 /\\ FALSE)) /\\ UNCHANGED y\n====\n',
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        ),
         SpecCase(
             "action_order_later_unchanged",
             '---- MODULE Spec ----\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == ((x\' = 1 /\\ y\' = 1 /\\ "a" = 1) \\/ (x\' = 2 /\\ y\' = 0)) /\\ UNCHANGED y\n====\n',

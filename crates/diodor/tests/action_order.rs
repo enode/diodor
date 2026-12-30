@@ -179,3 +179,54 @@ fn a_union_of_other_types_stops() {
         assert_exits(&spec, expected);
     }
 }
+
+/// A primed parameter can be the variable that `UNCHANGED` names later.
+#[test]
+fn an_operator_can_assign_a_variable_before_a_later_unchanged() {
+    let set = "Set(v, w) == v' = w\nInit";
+    for (action, expected) in [
+        (r#"x' = 1 /\ (x = 0 \/ (Set(y, "a") /\ FALSE))"#, 0),
+        (
+            r#"(x' = 1 /\ x = 0) \/ (Set(y, "a") /\ x' = 2 /\ FALSE)"#,
+            0,
+        ),
+        (r#"IF x = 0 THEN x' = 1 ELSE Set(y, "a") /\ FALSE"#, 0),
+        (
+            r#"LET Q(v) == v' = "a" IN x' = 1 /\ (x = 0 \/ (Q(y) /\ FALSE))"#,
+            0,
+        ),
+        (r"(x' = 1 /\ x = 0) \/ (Set(y, 0) /\ x' = 2)", 0),
+        (r#"(x' = 1 /\ x = 0) \/ (Set(y, "a") /\ x' = 2)"#, 75),
+    ] {
+        let spec = pair(&format!(r"({action}) /\ UNCHANGED y")).replacen("Init", set, 1);
+        assert_exits(&spec, expected);
+    }
+}
+
+/// An error stops TLC although a condition after it does not hold.
+#[test]
+fn a_later_false_condition_does_not_hide_an_error() {
+    for error in [r"1 \div y = 1", r#"y = "a""#, r"y \in 3", "f[2] = 0"] {
+        for later in ["x = 2", "x > 1", r"x \in {}"] {
+            for next in [
+                format!(r"{error} /\ {later} /\ x' = 0 /\ y' = y /\ f' = f"),
+                format!(r"x' = 0 /\ {error} /\ {later} /\ y' = y /\ f' = f"),
+                format!(r"x' = 0 /\ UNCHANGED <<y, f>> /\ {error} /\ {later}"),
+            ] {
+                assert_exits(&columns(&next), 75);
+            }
+            assert_exits(
+                &columns(&format!(
+                    r"{later} /\ {error} /\ x' = 0 /\ UNCHANGED <<y, f>>"
+                )),
+                0,
+            );
+        }
+    }
+}
+
+fn columns(next: &str) -> String {
+    format!(
+        "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y, f\nInit == x \\in 0..1 /\\ y = 0 /\\ f = [i \\in 0..1 |-> i]\nNext == {next}\n====\n"
+    )
+}

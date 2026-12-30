@@ -16,8 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `DOMAIN f` stops if the function fails for an element of its domain. As in TLC, a function that applies itself or whose domain is not listed, such as `SUBSET S`, is not evaluated.
 - `CHOOSE` from a filtered `SUBSET S` takes the smallest set first. It could take another one, which could report a violation that TLC does not find.
 - A condition after the last assignment of an action or `Init` is only tested, as in TLC, so `x' = 0 /\ (x = 0 \/ f[x] > 1)` no longer stops because `f[0]` fails. `[A]_v` is tested in the same way. This also makes the number of generated states TLC's in these cases, and for `x \in UNION {0..1, 1..2}` in `Init`.
-- A condition that does not hold no longer hides an error before it in an action over a function, as in `r' = f[x] /\ x = 9` where `f[x]` fails.
-- An `UNCHANGED y` at the end of an action no longer hides an error in a disjunct before it that gives `y` another value.
+- A condition that does not hold no longer hides an error before it in an action, as in `r' = f[x] /\ x = 9` where `f[x]` fails, and in `1 \div y = 1 /\ x = 2` where `y` is `0`.
+- An `UNCHANGED y` at the end of an action no longer hides an error in a disjunct before it that gives `y` another value, and no longer stops a disjunct that TLC drops because of a later condition. This includes an operator that primes its parameter, such as `Set(v, w) == v' = w`.
 - `LET` definitions that use earlier ones several times are analyzed once each. A chain of 35 did not finish.
 - The new engine generates as many states as TLC where the ordinary engine counts fewer or more: conditions such as `\A p \in S : \E m \in msgs : ...` in an action, and conditions after the last assignment. The number of distinct states was already the same.
 

@@ -417,6 +417,8 @@ impl<'r, 'a> PackedDirectPlan<'r, 'a> {
     {
         let mut enabled = all_actions_mask;
         let mut recheck_any = 0_u64;
+        // A slot that comes later can hold an earlier guard, whose error must not
+        // be hidden, so every slot is read even if no action is left.
         for (slot_pos, islot) in slots.iter().enumerate() {
             let id = usize::from(env.parent_row.get_u16(usize::from(islot.slot)));
             let entry = match tls.slot_masks[slot_pos].get(id).copied() {
@@ -425,9 +427,6 @@ impl<'r, 'a> PackedDirectPlan<'r, 'a> {
             };
             enabled &= entry.active;
             recheck_any |= entry.recheck & all_actions_mask;
-            if enabled == 0 && recheck_any == 0 {
-                return true;
-            }
         }
         if recheck_any != 0 {
             return self.collect_masked_linear(&[all_actions_mask, 0, 0, 0], env, tls);
@@ -476,14 +475,9 @@ impl<'r, 'a> PackedDirectPlan<'r, 'a> {
                 Some(e) if e.populated => e,
                 _ => self.populate_slot_mask_wide(slot_pos, islot, id, env, tls, all_actions_mask),
             };
-            let mut any_enabled = 0_u64;
             for w in 0..word_count {
                 enabled[w] &= entry.active[w];
-                any_enabled |= enabled[w];
                 recheck_any |= entry.recheck[w] & all_actions_mask[w];
-            }
-            if any_enabled == 0 && recheck_any == 0 {
-                return true;
             }
         }
         if recheck_any != 0 {

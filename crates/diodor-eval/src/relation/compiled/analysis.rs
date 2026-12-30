@@ -345,6 +345,10 @@ fn primes_any(
         if let Some(slot) = environment.variables.slot(name) {
             return primed && kept[slot];
         }
+        // A parameter can stand for any variable.
+        if primed && environment.operator(name).is_none() && environment.constant(name).is_none() {
+            return true;
+        }
         if seen.insert((name.to_owned(), primed))
             && let Some(closure) = environment.operator(name)
             && let Target::Definition { body, .. } | Target::Function { body, .. } = closure.target
