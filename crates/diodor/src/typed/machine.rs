@@ -451,12 +451,31 @@ impl<'c> Machine<'c> {
                 }
                 for (leaf, node) in writes {
                     self.column(*node);
-                    self.failed |= self.fails(*node) & live != 0;
-                    self.store(self.plan.leaves[to_index(*leaf)], *node, &mut rows);
+                    let leaf = self.plan.leaves[to_index(*leaf)];
+                    let unusable = self.fails(*node) | self.misfits(leaf, *node);
+                    self.failed |= unusable & live != 0;
+                    self.store(leaf, *node, &mut rows);
                 }
                 emit(&rows, live, times);
             }
         }
+    }
+
+    /// States whose value is outside the range that was inferred for it. There
+    /// should be none, and storing one would make it another value.
+    fn misfits(&self, leaf: Leaf, node: Node) -> Mask {
+        let (mask, by) = (leaf.mask(), leaf.low.cast_unsigned());
+        if leaf.width > 64 {
+            return mask_of(self.high(node), |word| word & !mask != 0);
+        }
+        let outside = self
+            .low(node)
+            .iter()
+            .fold(0, |all, word| all | (word.wrapping_sub(by) & !mask));
+        if outside == 0 {
+            return 0;
+        }
+        mask_of(self.low(node), |word| word.wrapping_sub(by) & !mask != 0)
     }
 
     fn store(&self, leaf: Leaf, node: Node, rows: &mut [Column]) {

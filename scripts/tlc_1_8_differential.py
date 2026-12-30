@@ -965,6 +965,31 @@ Sym == Permutations(Nodes)
     return cases
 
 
+def reached_error_cases() -> list[SpecCase]:
+    """Errors in a part that does not decide the result, reached at x = 2."""
+    failing = "<<1, 1>>[x + 1]"
+    conditions = [
+        ("except_field", f"[[a |-> {failing}] EXCEPT !.a = 1].a = 1"),
+        ("except_item", f"[<<{failing}>> EXCEPT ![1] = 2] = <<2>>"),
+        ("except_twice", f"[[a |-> 0] EXCEPT !.a = {failing}, !.a = 1].a = 1"),
+        ("record_set_interval", r'~([b |-> x] \in [a : 1 .. "a"])'),
+        ("subset_interval", r'{} \subseteq 1 .. "a"'),
+        ("subset_intersection", r'({x} \cap {}) \subseteq (Nat \cap {"a"})'),
+        ("subset_union", r'({x} \cap {}) \subseteq ((0 .. 1) \cup {"a"})'),
+        ("record_element", f"[a |-> 1, b |-> {failing}].a = 1"),
+        ("set_element", f"2 \\in {{2, {failing}}}"),
+        ("function_element", f"[i \\in 1 .. 2 |-> {failing}] # <<>>"),
+    ]
+    return [
+        SpecCase(
+            f"reached_error_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x < 3 /\\ ({condition}) /\\ x' = x + 1\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, condition in conditions
+    ]
+
+
 def branching_cases() -> list[SpecCase]:
     """How often TLC generates a successor when a condition holds in many ways.
 
@@ -1202,6 +1227,7 @@ def main() -> int:
         + user_symbol_cases()
         + bag_cases()
         + branching_cases()
+        + reached_error_cases()
         + repeated_element_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)

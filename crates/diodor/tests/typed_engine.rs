@@ -47,6 +47,25 @@ impl Spec {
             one.contains(&expected),
             "{label}: expected {expected}\n{one}"
         );
+        // The ordinary engine can count the generated states differently.
+        let found = |out: &str| {
+            let counts = out
+                .lines()
+                .filter(|line| line.contains("distinct states found"));
+            let distinct = counts.map(|line| line.split(", ").nth(1).map(str::to_owned));
+            let depth = out.lines().filter(|line| line.contains("depth"));
+            (
+                distinct.collect::<Vec<_>>(),
+                depth.map(str::to_owned).collect::<Vec<_>>(),
+            )
+        };
+        let ordinary = self.run("off", "1");
+        assert_eq!(
+            (ordinary.0, found(&ordinary.1)),
+            (code, found(&one)),
+            "{label}"
+        );
+        assert_eq!(found(&one).1.len(), 1, "{label}\n{one}");
         for (mode, workers) in [("only", "4"), ("", "1")] {
             assert_eq!(
                 self.run(mode, workers),
@@ -157,12 +176,77 @@ fn a_universal_condition_multiplies_the_ways_of_its_parts() {
             3,
         ),
         (
-            r"\A v \in 0..1 : (\E w \in 0..3 : w > v) /\ (x' = 1 \/ x' = 2)",
-            19,
+            r"x < 2 /\ x' = x + 1 /\ (\A v \in 0..2 : x' > v \/ x' < 9)",
+            3,
             3,
         ),
     ] {
         Spec::new(&counter(next), CFG).assert_counts(next, generated, distinct);
+    }
+    let two = "VARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == x < 2 /\\ x' = x + 1 /\\ (\\A v \\in 0..2 : x' > v \\/ x' < 9) /\\ y' = 0";
+    Spec::new(&module(two), CFG).assert_counts("before the last assignment", 7, 3);
+}
+
+/// TLC visits the first element and then the others from the last one, which
+/// decides what is assigned, what is only tested, and which error is reached.
+#[test]
+fn an_assignment_in_a_universal_quantifier_is_declined() {
+    for (next, expected) in [
+        (
+            r"\A v \in 0..1 : (\E w \in 0..3 : w > v) /\ (x' = 1 \/ x' = 2)",
+            None,
+        ),
+        (
+            r"x < 3 /\ (\A i \in 1..3 : i # 2 /\ (i # 3 \/ <<1>>[i] = 1) /\ x' = x + 1)",
+            Some(75),
+        ),
+        (
+            r"x < 3 /\ (\A i \in 1..3 : IF i = 2 THEN x' = x + 1 ELSE (x >= 0 \/ x < 9))",
+            None,
+        ),
+    ] {
+        let (code, out) = Spec::new(&counter(next), CFG).run("only", "1");
+        assert_eq!(code, Some(3), "{next}\n{out}");
+        assert!(out.contains("typed engine: "), "{next}\n{out}");
+        if expected.is_some() {
+            assert_eq!(
+                Spec::new(&counter(next), CFG).run("", "1").0,
+                expected,
+                "{next}"
+            );
+        }
+    }
+}
+
+/// Evaluation recurses as deep as the graph, on every thread.
+#[test]
+fn a_long_chain_fits_the_stack() {
+    let body = r"VARIABLES x, y
+Init == x \in 0..599 /\ y = 0
+Next == y < 1 /\ y' = y + 1 /\ x' = x
+Inv == \A i \in 0..80, j \in 0..80 : i * 200 + j # x + 30000 + y";
+    let spec = Spec::new(&module(body), &format!("{CFG}INVARIANT Inv\n"));
+    for workers in ["1", "4"] {
+        let (code, out) = spec.run("only", workers);
+        assert_eq!(code, Some(0), "{workers} workers\n{out}");
+        assert!(out.contains("1200 distinct states found"), "{out}");
+    }
+}
+
+/// More states in a layer than one worker takes, so that several add rows to
+/// the visited set at once.
+#[test]
+fn workers_share_a_wide_layer() {
+    let body = r"VARIABLES x, y
+Init == x \in 0..1999 /\ y = 0
+Next == y < 3 /\ y' = y + 1 /\ (x' = x \/ x' = (x * 7 + y) % 2000 \/ x' = (x + 1) % 2000)
+Inv == x \in 0..1999";
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    let spec = Spec::new(&module(body), &cfg);
+    let ordinary = spec.run("off", "1");
+    assert_eq!(ordinary.0, Some(0), "{}", ordinary.1);
+    for workers in ["1", "2", "4", "8"] {
+        assert_eq!(spec.run("only", workers), ordinary, "{workers} workers");
     }
 }
 
@@ -250,6 +334,14 @@ fn an_error_is_never_hidden() {
         r"~(9 \in {8} \cup {Part(x)})",
         r"~([a |-> 9, b |-> 0] \in [a : 0..1, b : {Part(x)}])",
         r"~({9} \in SUBSET {Part(x)})",
+        r#"{} \subseteq (Nat \cap {"a"})"#,
+        r#"~({x} \cap {} \subseteq ((0..1) \cup {"a"}))"#,
+        r#"~([b |-> x] \in [a : 1.."a"])"#,
+        r#"~([a |-> x] \in [a : 9..10, b : 1.."a"])"#,
+        // An element or field that is replaced.
+        r"[<<Part(x)>> EXCEPT ![1] = 2] = <<2>>",
+        r"[[a |-> Part(x)] EXCEPT !.a = 1].a = 1",
+        r"[[i \in 1..2 |-> Part(x)] EXCEPT ![1] = 1, ![2] = 1] = <<1, 1>>",
         r"~(9 \in 0..Part(x))",
         // No value to choose, and no arm that holds.
         r"(CHOOSE i \in 0..2 : i > x) > 0",
@@ -291,6 +383,7 @@ fn an_error_in_an_action_is_never_hidden() {
     };
     for next in [
         r"y' = Part(x) /\ x' = x + 1 /\ x < 2",
+        r"x' = x + 1 /\ y' = [<<Part(x)>> EXCEPT ![1] = 2][1]",
         r"x' = x + 1 /\ x < 9 /\ y' = [a |-> 0, b |-> Part(x)].a",
         r"x' = x + 1 /\ x < 9 /\ y' \in {0, Part(x)}",
         r"(\E i \in {Part(x)} : i > 5 /\ x' = 0 /\ y' = 0) \/ (x' = x + 1 /\ y' = y)",
@@ -299,6 +392,20 @@ fn an_error_in_an_action_is_never_hidden() {
         r"x' = x + 1 /\ (CASE x < 2 -> y' = 0)",
     ] {
         Spec::new(&part(next), CFG).assert_declined(next, STOPPED, 75);
+    }
+}
+
+/// TLC warns about these, or enumerates past the largest integer.
+#[test]
+fn what_only_the_ordinary_engine_does_is_left_to_it() {
+    for next in [
+        r"(x' = 1 /\ UNCHANGED x) \/ x' = 0",
+        r"x' = 1 /\ (UNCHANGED x \/ TRUE)",
+        r"x' = 0 /\ (\E i \in 2147483646..2147483647 : i > x)",
+    ] {
+        let (code, out) = Spec::new(&counter(next), CFG).run("only", "1");
+        assert_eq!(code, Some(3), "{next}\n{out}");
+        assert!(out.contains("typed engine: "), "{next}\n{out}");
     }
 }
 

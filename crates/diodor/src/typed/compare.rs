@@ -17,6 +17,13 @@ impl Builder<'_> {
         Ok(self.guarded_node(failure, node))
     }
 
+    /// Whether an unchanged variable has the `same` value. TLC prints a warning
+    /// where it does not, which is left to the ordinary engine.
+    pub(super) fn warned(&mut self, same: Node) -> Node {
+        let (yes, no) = (self.graph.truth(true), self.graph.fail());
+        self.graph.select(same, yes, no)
+    }
+
     pub(super) fn guarded_node(&mut self, failure: Option<Node>, node: Node) -> Node {
         failure.map_or(node, |failure| self.graph.after(failure, node))
     }

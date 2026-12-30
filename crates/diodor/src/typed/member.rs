@@ -9,7 +9,7 @@ use diodor_values::{Kind, Value};
 use super::compile::{Compiler, Place};
 use super::graph::{Arith, Node, Op, to_int};
 use super::scope::{Binding, Callee, bind_element, find};
-use super::value::{Builder, Val};
+use super::value::{Builder, Shape, Val};
 use super::{Decline, Result};
 
 /// Largest interval with bounds that depend on the state.
@@ -64,7 +64,11 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 OperatorKind::Union | OperatorKind::Intersect | OperatorKind::SetDifference
             ) =>
             {
-                if self.special(left, at)?.is_none() && self.special(right, at)?.is_none() {
+                // TLC builds the set, and compares its elements, if it can.
+                let listed = |special: Option<(Special<'_, '_>, _)>| {
+                    matches!(special, None | Some((Special::Interval(..), _)))
+                };
+                if listed(self.special(left, at)?) && listed(self.special(right, at)?) {
                     return Ok(None);
                 }
                 Special::Combined(operator.kind, left, right)
@@ -140,6 +144,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
     fn settled(&mut self, set: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Option<Node>> {
         let Some((special, place)) = self.special(set, at)? else {
             let value = self.expression(set, at)?;
+            if !matches!(value.shape(), Shape::Set | Shape::Fail) {
+                return Err(Decline("membership in a value that is not a set"));
+            }
             return Ok(self.build.failure(&value));
         };
         let parts = match special {
@@ -149,6 +156,11 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                     self.expression(low, &place)?,
                     self.expression(high, &place)?,
                 );
+                for bound in [&low, &high] {
+                    if !matches!(bound.shape(), Shape::Int | Shape::Fail) {
+                        return Err(Decline("interval between values that are not integers"));
+                    }
+                }
                 let (low, high) = (self.build.failure(&low), self.build.failure(&high));
                 return Ok(self.build.either_failure(low, high));
             }
@@ -161,6 +173,20 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         for part in parts {
             let next = self.settled(part, &place)?;
             failure = self.build.either_failure(failure, next);
+        }
+        // TLC builds these by testing each element of the side it can list.
+        let tested = match special {
+            Special::Combined(OperatorKind::Intersect, a, b) => vec![(a, b), (b, a)],
+            Special::Combined(OperatorKind::SetDifference, a, b) => vec![(a, b)],
+            _ => Vec::new(),
+        };
+        for (listed, other) in tested {
+            if self.special(listed, &place)?.is_none() {
+                let elements = self.expression(listed, &place)?;
+                let inside = self.subset_settled(&elements, other, &place)?;
+                let next = self.build.failure(&Val::Truth(inside));
+                failure = self.build.either_failure(failure, next);
+            }
         }
         Ok(failure)
     }
@@ -384,7 +410,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
 
     fn interval(&mut self, low: &Val, high: &Val) -> Result<Val> {
         let ((from, _, low), (_, to, high)) = (self.build.int(low)?, self.build.int(high)?);
-        if to - from >= MAX_INTERVAL {
+        // TLC's enumeration of an interval up to its largest integer wraps.
+        if to - from >= MAX_INTERVAL || to >= INT.1 {
             return Err(Decline("large interval with changing bounds"));
         }
         let mut parts = Vec::new();

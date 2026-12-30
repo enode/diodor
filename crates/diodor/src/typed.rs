@@ -53,8 +53,8 @@ type Result<T> = std::result::Result<T, Decline>;
 /// Initial states that are compiled for before the rest are generated.
 const SAMPLE: usize = 64;
 const MAX_INITIAL: usize = 1 << 21;
-/// Compilation recurses with the specification's expressions.
-const STACK: usize = 64 << 20;
+/// For recursion as deep as `compile.rs` lets a graph get.
+const STACK: usize = 128 << 20;
 
 /// How to treat specifications that this engine declines.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -142,13 +142,29 @@ fn check(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>, options: Options) ->
         return Err(Decline("assumption or constant check with a result"));
     }
     let check_deadlock = options.check_deadlock.unwrap_or(true) && !options.cli_deadlock_disabled;
-    match worker_count(options.workers) {
-        1 => run(&plan, check_deadlock, None),
-        workers => {
-            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build();
-            run(&plan, check_deadlock, pool.ok().as_ref())
-        }
-    }
+    let pool = match worker_count(options.workers) {
+        1 => None,
+        workers => rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .stack_size(STACK)
+            .build()
+            .ok(),
+    };
+    with_stack(|| run(&plan, check_deadlock, pool.as_ref()))
+}
+
+/// Compilation recurses with the specification's expressions, and evaluation
+/// with the graph made from them.
+fn with_stack<T: Send>(work: impl FnOnce() -> Result<T> + Send) -> Result<T> {
+    scope(|threads| {
+        let thread = std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(threads, work)
+            .map_err(|_| Decline("no thread to work on"))?;
+        thread
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
 }
 
 fn worker_count(workers: Workers) -> usize {
@@ -187,25 +203,17 @@ fn eligible(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<()> {
 
 /// Compile for a sample of the initial states before generating them all.
 fn prepare(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<Plan> {
-    scope(|threads| {
-        let builder = std::thread::Builder::new().stack_size(STACK);
-        let compiling = builder
-            .spawn_scoped(threads, || {
-                let sample = initial_states(provider, SAMPLE)?;
-                if sample.len() < SAMPLE {
-                    return compile_for(provider, &sample);
-                }
-                compile_for(provider, &sample)?;
-                let all = initial_states(provider, MAX_INITIAL)?;
-                if all.len() == MAX_INITIAL {
-                    return Err(Decline("many initial states"));
-                }
-                compile_for(provider, &all)
-            })
-            .map_err(|_| Decline("no thread to compile on"))?;
-        compiling
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    with_stack(|| {
+        let sample = initial_states(provider, SAMPLE)?;
+        if sample.len() < SAMPLE {
+            return compile_for(provider, &sample);
+        }
+        compile_for(provider, &sample)?;
+        let all = initial_states(provider, MAX_INITIAL)?;
+        if all.len() == MAX_INITIAL {
+            return Err(Decline("many initial states"));
+        }
+        compile_for(provider, &all)
     })
 }
 

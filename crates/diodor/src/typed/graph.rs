@@ -127,26 +127,35 @@ pub(super) fn high(word: Word) -> u64 {
     low(word >> 64)
 }
 
-pub(super) fn remap_bits(mut word: Word, to: &[u8]) -> Word {
-    let mut out = 0;
-    while word != 0 {
-        let from = usize::try_from(word.trailing_zeros()).unwrap_or(0);
-        out |= 1 << to[from];
-        word &= word - 1;
-    }
-    out
+/// Bits outside the universe are dropped. Only states whose value is not used
+/// have them.
+pub(super) fn remap_bits(word: Word, to: &[u8]) -> Word {
+    to.iter()
+        .enumerate()
+        .filter(|(from, _)| (word >> from) & 1 == 1)
+        .fold(0, |out, (_, to)| out | (1 << to))
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Graph {
     ops: Vec<Op>,
     fails: Vec<bool>,
+    /// Nodes on the longest path below each node, and the longest of all.
+    depths: Vec<usize>,
+    deepest: usize,
     known: HashMap<Op, Node>,
+    /// Sets that were moved before, which other sets can share.
+    remapped: HashMap<(Node, Arc<[u8]>), Node>,
 }
 
 impl Graph {
     pub(super) const fn len(&self) -> usize {
         self.ops.len()
+    }
+
+    /// How deep evaluating a node can recurse.
+    pub(super) const fn deepest(&self) -> usize {
+        self.deepest
     }
 
     pub(super) fn op(&self, node: Node) -> &Op {
@@ -168,6 +177,11 @@ impl Graph {
         }
         let node = Node(u32::try_from(self.ops.len()).unwrap_or(u32::MAX));
         self.fails.push(self.op_can_fail(&op));
+        let operands = op.operands().into_iter().flatten();
+        let below = operands.map(|node| self.depths[node.index()]).max();
+        let depth = below.map_or(1, |below| below + 1);
+        self.depths.push(depth);
+        self.deepest = self.deepest.max(depth);
         self.ops.push(op.clone());
         self.known.insert(op, node);
         node
@@ -406,6 +420,15 @@ impl Graph {
         {
             return a;
         }
+        if let Some(&node) = self.remapped.get(&(a, Arc::clone(to))) {
+            return node;
+        }
+        let node = self.remap_parts(a, to);
+        self.remapped.insert((a, Arc::clone(to)), node);
+        node
+    }
+
+    fn remap_parts(&mut self, a: Node, to: &Arc<[u8]>) -> Node {
         match self.op(a).clone() {
             Op::Const(word) => self.constant(remap_bits(word, to)),
             Op::Table(index, entries) => {

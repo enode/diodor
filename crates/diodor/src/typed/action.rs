@@ -9,7 +9,7 @@ use diodor_syntax::{CaseArm, Expr, ExprKind, OperatorKind, QuantifierBindings, Q
 
 use super::compile::{Compiler, Place, Successor};
 use super::distinct::Form;
-use super::expr::{Row, Rows};
+use super::expr::Rows;
 use super::graph::Node;
 use super::scope::{Binding, Callee, Flags, declaration, define, find, ungroup};
 use super::value::Val;
@@ -79,6 +79,11 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         place: &Place<'m, 'p>,
         then: Then<'_, 'm, 'p, 'n, L>,
     ) -> Result<Step<L>> {
+        if let ExprKind::Prefix { operator, operand } = &expr.kind
+            && operator.kind == OperatorKind::Unchanged
+        {
+            return self.unchanged(operand, place, then);
+        }
         // Once every variable has a value, TLC only tests what remains.
         if place.successor.iter().all(Option::is_some) {
             return self.guard(expr, place, then);
@@ -102,9 +107,6 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 operator,
                 right,
             } => self.binary_action(expr, (left, operator.kind, right), place, then),
-            ExprKind::Prefix { operator, operand } if operator.kind == OperatorKind::Unchanged => {
-                self.unchanged(operand, place, then)
-            }
             ExprKind::If {
                 condition,
                 then_branch,
@@ -124,9 +126,9 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 bindings: QuantifierBindings::Bounded(bounds),
                 body,
             } => {
-                let tests = *kind == QuantifierKind::ForAll
-                    && !self.deep_flags(expr, &place.scope).has(Flags::PRIMED);
-                if tests && self.branches(body, place).unwrap_or(true) {
+                // An assignment in the body declines: TLC visits the elements
+                // in an order that decides what is assigned and what is tested.
+                if *kind == QuantifierKind::ForAll && self.branches(body, place)? {
                     let times = self.times(expr, place)?;
                     let step = then(self, &place.successor)?;
                     return Ok(Step::Times(times.node, Box::new(step)));
@@ -328,9 +330,6 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 }
                 Step::all(steps)
             }
-            QuantifierKind::ForAll if self.any_branches(&rows, body, place)? => {
-                self.every(&rows, body, place, then)?
-            }
             QuantifierKind::ForAll => {
                 let mut parts = Vec::with_capacity(rows.len());
                 for row in rows {
@@ -350,19 +349,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         })
     }
 
-    fn any_branches(
-        &mut self,
-        rows: &[Row<'m, 'p>],
-        body: &'m Expr<'p>,
-        place: &Place<'m, 'p>,
-    ) -> Result<bool> {
-        rows.first().map_or(Ok(false), |row| {
-            self.branches(body, &place.within(row.scope.clone()))
-        })
-    }
-
-    /// Whether an action can assign variables or generate several successors,
-    /// rather than only test the state.
+    /// Whether a condition can hold in several ways, each with a successor.
     fn branches(&mut self, expr: &'m Expr<'p>, place: &Place<'m, 'p>) -> Result<bool> {
         self.enter()?;
         let any = |this: &mut Self, items: &[&'m Expr<'p>], place: &Place<'m, 'p>| {
@@ -386,13 +373,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             } if operator.kind == OperatorKind::And => any(self, &[left, right], place)?,
             ExprKind::Binary {
                 operator, right, ..
-            } if operator.kind == OperatorKind::Implies => {
-                self.deep_flags(expr, &place.scope).has(Flags::PRIMED)
-                    || self.branches(right, place)?
-            }
-            ExprKind::Binary { operator, .. } if operator.kind != OperatorKind::Or => {
-                self.deep_flags(expr, &place.scope).has(Flags::PRIMED)
-            }
+            } if operator.kind == OperatorKind::Implies => self.branches(right, place)?,
+            ExprKind::Binary { operator, .. } if operator.kind != OperatorKind::Or => false,
             ExprKind::GlobalCall {
                 name, arguments, ..
             }
@@ -407,44 +389,12 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 }
                 Callee::Standard(_) => false,
             },
-            ExprKind::Prefix { operator, .. } if operator.kind == OperatorKind::Not => {
-                self.deep_flags(expr, &place.scope).has(Flags::PRIMED)
-            }
-            ExprKind::Boolean(_) | ExprKind::Index { .. } | ExprKind::Field { .. } => {
-                self.deep_flags(expr, &place.scope).has(Flags::PRIMED)
-            }
+            ExprKind::Prefix { operator, .. } if operator.kind == OperatorKind::Not => false,
+            ExprKind::Boolean(_) | ExprKind::Index { .. } | ExprKind::Field { .. } => false,
             _ => true,
         };
         self.leave();
         Ok(branches)
-    }
-
-    /// TLC treats a universal quantifier in an action as a conjunction with a
-    /// part for each element.
-    fn every<L>(
-        &mut self,
-        rows: &[Row<'m, 'p>],
-        body: &'m Expr<'p>,
-        place: &Place<'m, 'p>,
-        then: Then<'_, 'm, 'p, 'n, L>,
-    ) -> Result<Step<L>> {
-        let Some((first, rest)) = rows.split_first() else {
-            return then(self, &place.successor);
-        };
-        let inner = place.within(first.scope.clone());
-        let present = |this: &mut Self, then: Then<'_, 'm, 'p, 'n, L>| {
-            this.action(body, &inner, &mut |this, successor| {
-                let place = Place {
-                    scope: place.scope.clone(),
-                    successor: Rc::clone(successor),
-                    primed: false,
-                };
-                this.every(rest, body, &place, then)
-            })
-        };
-        let absent =
-            |this: &mut Self, then: Then<'_, 'm, 'p, 'n, L>| this.every(rest, body, place, then);
-        self.either(first.present, present, absent, then)
     }
 
     fn assign<L>(
@@ -509,7 +459,13 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         match &ungroup(expr).kind {
             ExprKind::StateRead { slot, .. } => {
                 let value = self.variables.get(*slot).cloned();
-                self.assign(*slot, value.ok_or(Decline("variable"))?, place, then)
+                let value = value.ok_or(Decline("variable"))?;
+                if let Some(assigned) = place.successor.get(*slot).and_then(Option::as_ref) {
+                    let same = self.build.equal(assigned, &value)?;
+                    let same = self.build.warned(same);
+                    return self.when(same, |this| then(this, &place.successor));
+                }
+                self.assign(*slot, value, place, then)
             }
             ExprKind::Tuple(items) => {
                 let items: Vec<_> = items.iter().collect();

@@ -175,9 +175,6 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
 
     fn global(&mut self, name: &str, at: &Place<'m, 'p>) -> Result<Val> {
         let id = declaration(self.model, name).ok_or(Decline("unresolved name"))?;
-        if let Some(value) = self.model.literal(id) {
-            return Ok(Val::Const(value.clone()));
-        }
         let primed = at.primed
             || self
                 .declared
@@ -317,7 +314,10 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
     ) -> Result<Val> {
         let mut value = self.expression(target, at)?;
         for update in updates {
-            value = self.update(&value, &update.selectors, &update.value, at)?;
+            // TLC evaluates also what an update replaces.
+            let failure = self.build.failure(&value);
+            let next = self.update(&value, &update.selectors, &update.value, at)?;
+            value = self.build.guarded(failure, next)?;
         }
         Ok(value)
     }
@@ -394,7 +394,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                     self.expression(operand, at)?,
                     self.expression(operand, &next)?,
                 );
-                self.build.equal(&now, &next).map(Val::Truth)
+                let same = self.build.equal(&now, &next)?;
+                Ok(Val::Truth(self.build.warned(same)))
             }
             _ => Err(Decline("unsupported prefix operator")),
         }

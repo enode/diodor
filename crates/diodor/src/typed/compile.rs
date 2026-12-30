@@ -17,6 +17,7 @@ use super::{Decline, Result};
 const STEP_LIMIT: usize = 400_000;
 const NODE_LIMIT: usize = 100_000;
 const DEPTH_LIMIT: usize = 250;
+const GRAPH_DEPTH: usize = 50_000;
 /// Evaluations of one constant expression, one for each case of its names.
 const CASE_LIMIT: usize = 512;
 const EVALUATION_WORK: usize = 200_000;
@@ -115,11 +116,17 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
     pub(super) const fn enter(&mut self) -> Result<()> {
         self.steps += 1;
         self.depth += 1;
-        if self.steps > STEP_LIMIT || self.build.graph.len() > NODE_LIMIT {
-            return Err(Decline("specification too large to specialize"));
-        }
         if self.depth > DEPTH_LIMIT {
             return Err(Decline("deep recursion"));
+        }
+        self.within_limits()
+    }
+
+    /// Keep compilation short, and evaluation within its stack.
+    pub(super) const fn within_limits(&self) -> Result<()> {
+        let graph = &self.build.graph;
+        if self.steps > STEP_LIMIT || graph.len() > NODE_LIMIT || graph.deepest() > GRAPH_DEPTH {
+            return Err(Decline("specification too large to specialize"));
         }
         Ok(())
     }

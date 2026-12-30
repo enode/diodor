@@ -211,6 +211,7 @@ fn finish<'m, 'p>(
         .iter()
         .map(|selection| &selection.predicate);
     let invariants = conditions(&mut compiler, invariants)?;
+    compiler.within_limits()?;
     if compiler.printed() {
         return Err(Decline("constant that prints"));
     }

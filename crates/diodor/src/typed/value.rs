@@ -154,7 +154,15 @@ impl Builder<'_> {
         if elements.len() > MAX_ELEMENTS {
             return Err(Decline("large constant set"));
         }
-        Ok(elements.collect())
+        let elements: Vec<_> = elements.collect();
+        // TLC's enumeration of an interval up to this integer wraps.
+        if elements
+            .iter()
+            .any(|value| value.as_int() == Some(i32::MAX))
+        {
+            return Err(Decline("set with the largest integer"));
+        }
+        Ok(elements)
     }
 
     pub(super) fn universe(&self, values: Vec<Value>) -> Result<Rc<Universe>> {
