@@ -15,7 +15,7 @@ use super::analysis::{
     domain_is_pure_static, expr_is_constant, expr_is_guaranteed_pure_set, is_scope_independent,
     mark_unchanged,
 };
-use super::direct::{DirectCtx, compile_direct, specialize_direct_ops};
+use super::direct::{DirectCtx, Kept, compile_direct, specialize_direct_ops};
 use super::exists::{
     analyze_hoistable_exists, analyze_hoistable_single_var, compile_solver_prefix_vm,
     materialize_static_domain, ops_has_exists_count, ops_needs_vm, try_compile_exists_direct,
@@ -33,7 +33,7 @@ pub(super) struct NextCompiler<'env, 'order, 'ast, 'src> {
     pub(super) actions: Vec<CompiledAction<'ast, 'src>>,
     pub(super) guard_independent: Vec<bool>,
     pub(super) next_ordinal: usize,
-    pub(super) outer_unchanged: Vec<bool>,
+    pub(super) outer_unchanged: Kept,
 }
 
 impl<'ast, 'src> NextCompiler<'_, '_, 'ast, 'src> {
@@ -128,7 +128,11 @@ impl<'ast, 'src> NextCompiler<'_, '_, 'ast, 'src> {
                 )
             {
                 peeled += 1;
-            } else if target.is_none() && is_expandable_body(c) {
+                next_unchanged.later |= target.is_some();
+            } else if target.is_none()
+                && is_expandable_body(c)
+                && !next_unchanged.completes(&assigned)
+            {
                 target = Some(c);
             } else {
                 self.push_leaf(expr, scope, name, enclosing, depth);
@@ -786,6 +790,7 @@ impl<'ast, 'src> NextCompiler<'_, '_, 'ast, 'src> {
             first_guard_true_skip_mask: ActionMask::default(),
             body: compiled_body,
             outer_unchanged: self.outer_unchanged_slots(),
+            unchanged_later: self.outer_unchanged.later,
         });
         self.guard_independent.push(independent);
     }

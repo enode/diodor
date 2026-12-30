@@ -208,7 +208,10 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         {
             return Ok(());
         }
-        self.search(goal, site, state)
+        self.assigns_later = entry.unchanged_later;
+        let result = self.search(goal, site, state);
+        self.assigns_later = false;
+        result
     }
 
     fn check_compiled_guard_skip(

@@ -5335,21 +5335,44 @@ fn review_regressions_schema_hit_and_outer_const_shadowing() {
 
     // 7b. Simultaneous multi-bound WitnessCount after Or (both branches succeeding) must
     // evaluate later domains in outer scope (i = 3 => 6 witnesses per branch = 12 total)
-    // and match solver candidate order exactly.
-    let shadow_expr = parse_expression(r"(x' = 1 \/ x' = 2) /\ (\E i \in 1..2, j \in 1..i : TRUE)")
-        .expect("parse shadow");
-    let shadow_compiled = crate::relation::CompiledNext::compile_in_scope(
-        &shadow_expr,
-        &Scope::default(),
-        &env_shadow,
-        native,
-    )
-    .expect("compile shadow");
-    let multi = shadow_compiled
-        .first_solver_multi_vm()
-        .expect("Or with trailing multi-bound witness count must compile to solver_multi_vm");
-    let cur_shadow = make_frame(&env_shadow, &[("x", Value::int(0))]);
-    assert_multi_matches_solver(&env_shadow, &shadow_expr, multi, &cur_shadow, native, 12);
+    // and match solver candidate order exactly. TLC counts witnesses only while a
+    // variable has no next value.
+    let mut consts = ValueFrame::new();
+    consts.insert("i".to_owned(), Value::int(3));
+    let env_shadow = Environment::new(consts)
+        .with_standard(StandardModule::Integers)
+        .with_variables(["x", "y"]);
+    let cur_shadow = make_frame(&env_shadow, &[("x", Value::int(0)), ("y", Value::int(0))]);
+    for (source, expected) in [
+        (
+            r"(x' = 1 \/ x' = 2) /\ (\E i \in 1..2, j \in 1..i : TRUE) /\ y' = 0",
+            12,
+        ),
+        (
+            r"y' = 0 /\ (x' = 1 \/ x' = 2) /\ (\E i \in 1..2, j \in 1..i : TRUE)",
+            2,
+        ),
+    ] {
+        let shadow_expr = parse_expression(source).expect("parse shadow");
+        let shadow_compiled = crate::relation::CompiledNext::compile_in_scope(
+            &shadow_expr,
+            &Scope::default(),
+            &env_shadow,
+            native,
+        )
+        .expect("compile shadow");
+        let multi = shadow_compiled
+            .first_solver_multi_vm()
+            .expect("Or with a multi-bound witness count must compile to solver_multi_vm");
+        assert_multi_matches_solver(
+            &env_shadow,
+            &shadow_expr,
+            multi,
+            &cur_shadow,
+            native,
+            expected,
+        );
+    }
 }
 
 #[test]

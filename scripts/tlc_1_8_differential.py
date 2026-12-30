@@ -1020,6 +1020,33 @@ def stored_set_cases() -> list[SpecCase]:
     return cases
 
 
+def action_order_cases() -> list[SpecCase]:
+    """Conditions after the last assignment, and errors before a false one."""
+    way = r"(x = 0 \/ g[x] > 1)"
+    actions = [
+        ("tested", rf"x' = 0 /\ UNCHANGED <<y, f>> /\ {way}"),
+        ("tested_exists", r"x' = 0 /\ UNCHANGED <<y, f>> /\ \E i \in 0 .. 1 : i = 0 \/ g[i + 5] = 1"),
+        ("tested_unchanged", rf"UNCHANGED <<x, y, f>> /\ {way}"),
+        ("tested_split", rf"f' = [f EXCEPT ![x] = 0] /\ UNCHANGED <<x, y>> /\ {way}"),
+        ("followed", rf"{way} /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("followed_unchanged", rf"x' = 0 /\ {way} /\ UNCHANGED <<y, f>>"),
+        ("followed_exists", rf"(\E v \in 0 .. 1 : x' = 0 /\ {way}) /\ UNCHANGED <<y, f>>"),
+        ("counted", r"x' = 0 /\ (x = 0 \/ x < 5) /\ UNCHANGED <<y, f>>"),
+        ("not_counted", r"x' = 0 /\ UNCHANGED <<y, f>> /\ (x = 0 \/ x < 5)"),
+        ("error_first", r"x' = 0 /\ y' = f[x + 3] /\ x = 9 /\ UNCHANGED f"),
+        ("error_later", r"x = 9 /\ x' = 0 /\ y' = f[x + 3] /\ UNCHANGED f"),
+        ("guard_error_first", r"f[x + 3] = 0 /\ x = 9 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+    ]
+    return [
+        SpecCase(
+            f"action_order_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y, f\ng == [i \\in 1 .. 2 |-> i]\nInit == x = 0 /\\ y = 0 /\\ f = [i \\in 0 .. 2 |-> 0]\nNext == {action}\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, action in actions
+    ]
+
+
 def evaluated_part_cases() -> list[SpecCase]:
     """Parts that TLC evaluates although the result does not depend on them."""
     conditions = [
@@ -1048,6 +1075,25 @@ def evaluated_part_cases() -> list[SpecCase]:
             "CONSTANT m = m\nINIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
         )
         for name, condition in conditions
+    ]
+
+
+def initial_count_cases() -> list[SpecCase]:
+    """How often TLC generates an initial state."""
+    inits = [
+        ("complete", r"x = 0 /\ (TRUE \/ TRUE)"),
+        ("incomplete", r"(TRUE \/ TRUE) /\ x = 0"),
+        ("complete_exists", r"x \in 0 .. 1 /\ (\E i \in 0 .. 3 : i < 2)"),
+        ("union_intervals", r"x \in UNION {0 .. 1, 1 .. 2}"),
+        ("union_listed", r"x \in UNION {{0, 1}, {1, 2}}"),
+    ]
+    return [
+        SpecCase(
+            f"initial_count_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == {init}\nNext == x' = x\n====\n",
+            "INIT Init\nNEXT Next\n",
+        )
+        for name, init in inits
     ]
 
 
@@ -1337,6 +1383,8 @@ def main() -> int:
         + member_kind_cases()
         + stored_set_cases()
         + evaluated_part_cases()
+        + action_order_cases()
+        + initial_count_cases()
         + repeated_element_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)

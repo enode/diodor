@@ -17,6 +17,49 @@ use super::{
     strip_groups,
 };
 
+/// The variables that `UNCHANGED` gives a value.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Kept {
+    slots: Vec<bool>,
+    /// Whether an `UNCHANGED` was taken from behind the expression, where TLC
+    /// evaluates it last.
+    pub(super) later: bool,
+}
+
+impl Kept {
+    pub(crate) fn none(variables: usize) -> Self {
+        Self {
+            slots: vec![false; variables],
+            later: false,
+        }
+    }
+
+    /// Whether every variable has a value before what follows. TLC then tests
+    /// each condition, and a disjunction stops at the first part that holds.
+    pub(super) fn completes(&self, assigned: &[bool]) -> bool {
+        !self.later
+            && self
+                .slots
+                .iter()
+                .zip(assigned)
+                .all(|(kept, assigned)| *kept || *assigned)
+    }
+}
+
+impl std::ops::Deref for Kept {
+    type Target = [bool];
+
+    fn deref(&self) -> &[bool] {
+        &self.slots
+    }
+}
+
+impl std::ops::DerefMut for Kept {
+    fn deref_mut(&mut self) -> &mut [bool] {
+        &mut self.slots
+    }
+}
+
 pub(crate) enum BoundDomain {
     Dynamic,
     Static(Vec<diodor_values::Value>),
@@ -34,7 +77,7 @@ pub(crate) fn compile_direct<'ast, 'src>(
     body: &'ast Expr<'src>,
     ctx: DirectCtx<'_, '_, 'ast, 'src>,
     scope: &Scope<'ast, 'src>,
-    outer_unchanged: &[bool],
+    outer_unchanged: &Kept,
 ) -> Option<(Option<&'ast Expr<'src>>, Vec<DirectOp<'ast, 'src>>)> {
     let var_count = ctx.env.variables.len();
     if var_count == 0 {
@@ -42,11 +85,7 @@ pub(crate) fn compile_direct<'ast, 'src>(
     }
     let mut ops = Vec::new();
     let mut assigned = vec![false; var_count];
-    let mut unchanged = if outer_unchanged.len() == var_count {
-        outer_unchanged.to_vec()
-    } else {
-        vec![false; var_count]
-    };
+    let mut unchanged = outer_unchanged.clone();
     if !collect_direct_ops(body, ctx, scope, &mut ops, &mut assigned, &mut unchanged, 0) {
         return None;
     }
@@ -232,7 +271,7 @@ pub(super) fn collect_direct_ops<'ast, 'src>(
     scope: &Scope<'ast, 'src>,
     ops: &mut Vec<DirectOp<'ast, 'src>>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
     depth: usize,
 ) -> bool {
     if depth > 8 {
@@ -266,9 +305,13 @@ fn collect_direct_atom<'ast, 'src>(
     scope: &Scope<'ast, 'src>,
     ops: &mut Vec<DirectOp<'ast, 'src>>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
     depth: usize,
 ) -> bool {
+    if unchanged.completes(assigned) && is_unprimed_test(expr, ctx.env, scope, depth) {
+        ops.push(unspecialized_guard(expr));
+        return true;
+    }
     match &expr.kind {
         ExprKind::Prefix { operator, operand } if operator.kind == OperatorKind::Unchanged => {
             mark_unchanged(operand, ctx.env, scope, assigned, unchanged, 0)
@@ -322,13 +365,40 @@ fn collect_direct_atom<'ast, 'src>(
     }
 }
 
+const fn unspecialized_guard<'ast, 'src>(expr: &'ast Expr<'src>) -> DirectOp<'ast, 'src> {
+    DirectOp::Guard(CompiledGuard {
+        expr,
+        kind: super::super::compiled_fast::GuardKind::Expr,
+    })
+}
+
+/// Whether a condition on the current state can hold in several ways, each of
+/// which makes a successor while a variable has no value yet.
+fn is_unprimed_test<'ast, 'src>(
+    expr: &'ast Expr<'src>,
+    environment: &Environment<'ast, 'src>,
+    scope: &Scope<'ast, 'src>,
+    depth: usize,
+) -> bool {
+    let has_alternatives = match &expr.kind {
+        ExprKind::Binary { operator, .. } => {
+            matches!(operator.kind, OperatorKind::Or | OperatorKind::Implies)
+        }
+        ExprKind::Junction { kind, .. } => matches!(kind, OperatorKind::Or),
+        ExprKind::Quantifier { kind, .. } => matches!(kind, QuantifierKind::Exists),
+        ExprKind::Call { .. } | ExprKind::GlobalCall { .. } => true,
+        _ => false,
+    };
+    has_alternatives && expr_is_unprimed(expr, environment, scope, depth)
+}
+
 fn collect_direct_control<'ast, 'src>(
     expr: &'ast Expr<'src>,
     ctx: DirectCtx<'_, '_, 'ast, 'src>,
     scope: &Scope<'ast, 'src>,
     ops: &mut Vec<DirectOp<'ast, 'src>>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
     depth: usize,
 ) -> bool {
     match &expr.kind {
@@ -598,7 +668,7 @@ fn collect_direct_fallback<'ast, 'src>(
     scope: &Scope<'ast, 'src>,
     ops: &mut Vec<DirectOp<'ast, 'src>>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
     depth: usize,
 ) -> bool {
     if let Some(body) = nullary_global_body_for_expr(expr, ctx.env, scope) {
@@ -728,7 +798,7 @@ fn collect_direct_call<'ast, 'src>(
     scope: &Scope<'ast, 'src>,
     ops: &mut Vec<DirectOp<'ast, 'src>>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
     depth: usize,
 ) -> bool {
     let Some((parameters, body, arguments)) =
@@ -814,7 +884,7 @@ fn collect_direct_let<'ast, 'src>(
     scope: &Scope<'ast, 'src>,
     ops: &mut Vec<DirectOp<'ast, 'src>>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
     depth: usize,
 ) -> bool {
     let (definitions, body) = let_expr;
@@ -871,7 +941,7 @@ fn collect_direct_if<'ast, 'src>(
     scope: &Scope<'ast, 'src>,
     ops: &mut Vec<DirectOp<'ast, 'src>>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
     depth: usize,
 ) -> bool {
     let reads_primed = if expr_is_unprimed(condition, ctx.env, scope, depth) {
@@ -882,8 +952,8 @@ fn collect_direct_if<'ast, 'src>(
     } else {
         return false;
     };
-    let (mut ta, mut tu, mut then_ops) = (assigned.to_vec(), unchanged.to_vec(), Vec::new());
-    let (mut ea, mut eu, mut else_ops) = (assigned.to_vec(), unchanged.to_vec(), Vec::new());
+    let (mut ta, mut tu, mut then_ops) = (assigned.to_vec(), unchanged.clone(), Vec::new());
+    let (mut ea, mut eu, mut else_ops) = (assigned.to_vec(), unchanged.clone(), Vec::new());
     if !collect_direct_ops(
         then_branch,
         ctx,
@@ -920,7 +990,7 @@ fn merge_branch_coverage(
     (a_assigned, a_unchanged): (&[bool], &[bool]),
     (b_assigned, b_unchanged): (&[bool], &[bool]),
     out_assigned: &mut [bool],
-    out_unchanged: &mut [bool],
+    out_unchanged: &mut Kept,
 ) -> bool {
     for i in 0..out_assigned.len() {
         if (a_assigned[i] || a_unchanged[i]) != (b_assigned[i] || b_unchanged[i]) {
@@ -944,14 +1014,14 @@ fn collect_direct_case<'ast, 'src>(
     scope: &Scope<'ast, 'src>,
     ops: &mut Vec<DirectOp<'ast, 'src>>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
     depth: usize,
 ) -> bool {
     if arms.is_empty() {
         return false;
     }
     let mut compiled_arms = Vec::with_capacity(arms.len());
-    let mut merged: Option<(Vec<bool>, Vec<bool>)> = None;
+    let mut merged: Option<(Vec<bool>, Kept)> = None;
     for arm in arms {
         if !expr_is_unprimed(&arm.condition, ctx.env, scope, depth) {
             return false;
@@ -994,7 +1064,7 @@ fn collect_direct_case<'ast, 'src>(
         return false;
     };
     assigned.copy_from_slice(&final_assigned);
-    unchanged.copy_from_slice(&final_unchanged);
+    *unchanged = final_unchanged;
     ops.push(DirectOp::Case(Box::new(DirectCase {
         span,
         arms: compiled_arms,
@@ -1007,12 +1077,12 @@ fn collect_and_merge_branch<'ast, 'src>(
     branch_expr: &'ast Expr<'src>,
     ctx: DirectCtx<'_, '_, 'ast, 'src>,
     scope: &Scope<'ast, 'src>,
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
-    merged: &mut Option<(Vec<bool>, Vec<bool>)>,
+    (base_assigned, base_unchanged): (&[bool], &Kept),
+    merged: &mut Option<(Vec<bool>, Kept)>,
     depth: usize,
 ) -> Option<Vec<DirectOp<'ast, 'src>>> {
     let mut branch_assigned = base_assigned.to_vec();
-    let mut branch_unchanged = base_unchanged.to_vec();
+    let mut branch_unchanged = base_unchanged.clone();
     let mut branch_ops = Vec::new();
     if !collect_direct_ops(
         branch_expr,

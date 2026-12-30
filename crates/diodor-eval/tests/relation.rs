@@ -980,7 +980,8 @@ Next ==
                 .unwrap(),
             ControlFlow::Continue(())
         );
-        assert_eq!(trace, ["1", "x=1", "11", "x=1", "2", "x=2", "12", "x=2"]);
+        // The state is complete, so TLC stops at the first part that holds.
+        assert_eq!(trace, ["1", "x=1", "2", "x=2"]);
         assert!(relation.enabled(Invocation::Named("Next"), ctx).unwrap());
     }
 

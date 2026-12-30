@@ -13,7 +13,7 @@ use super::analysis::{
     is_trivial_exists_arg, peel_primed_slot,
 };
 use super::direct::{
-    BoundDomain, DirectCtx, collect_direct_ops, compile_direct, local_definition_names,
+    BoundDomain, DirectCtx, Kept, collect_direct_ops, compile_direct, local_definition_names,
     specialize_direct_ops_with_forbidden,
 };
 use super::guards::guard_is_branch_free;
@@ -198,7 +198,7 @@ pub(super) fn try_compile_split_exists_direct<'ast, 'src>(
         &'ast Expr<'src>,
     ),
     hoisted_guard: Option<&'ast Expr<'src>>,
-    outer_unchanged: &[bool],
+    outer_unchanged: &Kept,
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
 ) -> Option<ExistsDirect<'ast, 'src>> {
     let fallback = Goal::SingleExists {
@@ -220,7 +220,7 @@ pub(super) fn try_compile_exists_direct<'ast, 'src>(
     bounds: &'ast [diodor_syntax::Bound<'src>],
     body: &'ast Expr<'src>,
     (hoisted_guard, pure_static_domains): (Option<&'ast Expr<'src>>, bool),
-    outer_unchanged: &[bool],
+    outer_unchanged: &Kept,
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
 ) -> Option<ExistsDirect<'ast, 'src>> {
     if let [bound] = bounds
@@ -332,7 +332,7 @@ fn try_compile_single_exists_direct<'ast, 'src>(
         &'ast Expr<'src>,
     ),
     (hoisted_guard, pure_static_domains): (Option<&'ast Expr<'src>>, bool),
-    outer_unchanged: &[bool],
+    outer_unchanged: &Kept,
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
 ) -> Option<ExistsDirect<'ast, 'src>> {
     let (target_body, bound_name, global_body) =
@@ -442,7 +442,7 @@ fn try_compile_multi_exists_direct<'ast, 'src>(
         &'ast Expr<'src>,
     ),
     hoisted_guard: Option<&'ast Expr<'src>>,
-    outer_unchanged: &[bool],
+    outer_unchanged: &Kept,
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
 ) -> Option<ExistsDirect<'ast, 'src>> {
     if bounds.is_empty() {
@@ -541,7 +541,7 @@ fn collect_solver_prefix_ops<'ast, 'src>(
     let_scope: &Scope<'ast, 'src>,
     native: Native<'_>,
     assigned: &mut [bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
 ) -> Option<Vec<DirectOp<'ast, 'src>>> {
     let prefix_ctx = DirectCtx {
         env: environment,
@@ -568,7 +568,7 @@ fn collect_solver_prefix_ops<'ast, 'src>(
 
 pub(super) fn try_compile_solver_multi_vm<'ast, 'src>(
     goal: Goal<'ast, 'src>,
-    outer_unchanged: &[bool],
+    outer_unchanged: &Kept,
     environment: &Environment<'ast, 'src>,
     scope: &Scope<'ast, 'src>,
     native: Native<'_>,
@@ -578,14 +578,9 @@ pub(super) fn try_compile_solver_multi_vm<'ast, 'src>(
     }
     let var_count = environment.variables.len();
     let assigned = vec![false; var_count];
-    let unchanged = if outer_unchanged.len() == var_count {
-        outer_unchanged.to_vec()
-    } else {
-        vec![false; var_count]
-    };
     let plan = build_solver_multi_plan(
         goal,
-        (&assigned, &unchanged),
+        (&assigned, outer_unchanged),
         &[],
         (environment, scope, native),
         0,
@@ -595,7 +590,7 @@ pub(super) fn try_compile_solver_multi_vm<'ast, 'src>(
 
 fn build_solver_multi_plan<'ast, 'src>(
     goal: Goal<'ast, 'src>,
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
+    (base_assigned, base_unchanged): (&[bool], &Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
     depth: usize,
@@ -616,7 +611,7 @@ fn build_solver_multi_plan<'ast, 'src>(
     }
     let (lets, let_scope, conjuncts) = peel_solver_goal(goal, environment, scope)?;
     let mut assigned = base_assigned.to_vec();
-    let mut unchanged = base_unchanged.to_vec();
+    let mut unchanged = base_unchanged.clone();
     let end = super::exists_or::peel_trailing_unchanged(
         &conjuncts,
         environment,
@@ -624,6 +619,7 @@ fn build_solver_multi_plan<'ast, 'src>(
         &assigned,
         &mut unchanged,
     );
+    unchanged.later |= end < conjuncts.len();
     let (&last, prefix) = conjuncts[..end].split_last()?;
     if let Some(prefix_ops) = collect_solver_prefix_ops(
         prefix,
@@ -667,7 +663,7 @@ fn build_trailing_multi_plan<'ast, 'src>(
         Vec<DirectOp<'ast, 'src>>,
         &'ast Expr<'src>,
     ),
-    (assigned, unchanged): (&mut [bool], &mut [bool]),
+    (assigned, unchanged): (&mut [bool], &mut Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, let_scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
     depth: usize,
@@ -718,7 +714,7 @@ fn build_trailing_multi_plan<'ast, 'src>(
 fn build_mid_if_multi_plan<'ast, 'src>(
     lets: Vec<&'ast [diodor_syntax::LocalDefinition<'src>]>,
     conjuncts: &[&'ast Expr<'src>],
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
+    (base_assigned, base_unchanged): (&[bool], &Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
     depth: usize,
@@ -771,7 +767,7 @@ fn build_mid_if_multi_plan<'ast, 'src>(
 
 pub(super) fn build_conjuncts_multi_branch<'ast, 'src>(
     conjuncts: &[&'ast Expr<'src>],
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
+    (base_assigned, base_unchanged): (&[bool], &Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
 ) -> Option<crate::vm::MultiPlan<'ast, 'src>> {
@@ -782,7 +778,7 @@ pub(super) fn build_conjuncts_multi_branch<'ast, 'src>(
         allow_exists_count: true,
     };
     let mut a = base_assigned.to_vec();
-    let mut u = base_unchanged.to_vec();
+    let mut u = base_unchanged.clone();
     let mut direct_ops = Vec::new();
     if conjuncts
         .iter()
@@ -796,7 +792,7 @@ pub(super) fn build_conjuncts_multi_branch<'ast, 'src>(
         ..direct_ctx
     };
     let mut a = base_assigned.to_vec();
-    let mut u = base_unchanged.to_vec();
+    let mut u = base_unchanged.clone();
     let mut prefix_ops = Vec::new();
     let mut suffix_ops = Vec::new();
     let mut member: Option<(usize, &'ast Expr<'src>)> = None;
@@ -844,7 +840,7 @@ fn build_multi_exists_plan<'ast, 'src>(
         &'ast [diodor_syntax::Bound<'src>],
         &'ast Expr<'src>,
     ),
-    (assigned, unchanged): (&mut [bool], &mut [bool]),
+    (assigned, unchanged): (&mut [bool], &mut Kept),
     outer_domains: &[(&'src str, BoundDomain)],
     (environment, let_scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
     depth: usize,
@@ -884,13 +880,13 @@ fn build_multi_exists_plan<'ast, 'src>(
 
 fn build_multi_branch_plan<'ast, 'src>(
     expr: &'ast Expr<'src>,
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
+    (base_assigned, base_unchanged): (&[bool], &Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
     depth: usize,
 ) -> Option<crate::vm::MultiPlan<'ast, 'src>> {
     let mut a = base_assigned.to_vec();
-    let mut u = base_unchanged.to_vec();
+    let mut u = base_unchanged.clone();
     let inner_ctx = DirectCtx {
         env: environment,
         native,
@@ -904,7 +900,7 @@ fn build_multi_branch_plan<'ast, 'src>(
         return Some(crate::vm::MultiPlan::Direct(inner_ops));
     }
     let mut ma = base_assigned.to_vec();
-    let mut mu = base_unchanged.to_vec();
+    let mut mu = base_unchanged.clone();
     if let Some((ops, member)) = collect_solver_member_inner_ops(
         expr,
         (&[], bound_domains),
@@ -970,7 +966,7 @@ fn resolve_empty_scope_call_def<'ast, 'src>(
 
 fn build_call_alias_multi_plan<'ast, 'src>(
     expr: &'ast Expr<'src>,
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
+    (base_assigned, base_unchanged): (&[bool], &Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
     depth: usize,
@@ -1018,7 +1014,7 @@ fn build_call_alias_multi_plan<'ast, 'src>(
 
 fn build_bound_call_multi_plan<'ast, 'src>(
     expr: &'ast Expr<'src>,
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
+    (base_assigned, base_unchanged): (&[bool], &Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
     depth: usize,
@@ -1063,7 +1059,7 @@ fn collect_solver_member_inner_ops<'ast, 'src>(
     exists_body: &'ast Expr<'src>,
     (bound_names, bound_domains): (&[&'src str], &[(&'src str, BoundDomain)]),
     (environment, let_scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
-    (assigned, unchanged): (&mut [bool], &mut [bool]),
+    (assigned, unchanged): (&mut [bool], &mut Kept),
 ) -> Option<(Vec<DirectOp<'ast, 'src>>, (usize, &'ast Expr<'src>))> {
     let probe_scope = let_scope.extend(
         bound_names

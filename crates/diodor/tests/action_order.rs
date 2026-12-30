@@ -1,0 +1,126 @@
+//! The order in which TLC v1.8.0 evaluates the parts of an action. Expected exit
+//! codes and counts come from TLC.
+
+#![cfg(test)]
+
+use std::fs;
+use std::process::Command;
+
+use tempfile::TempDir;
+
+/// What a run printed, with the typed engine, without it, with checked VM
+/// programs, and without splitting functions into columns.
+fn runs(spec: &str) -> [(Option<i32>, String); 4] {
+    let dir = TempDir::new().expect("tempdir");
+    fs::write(dir.path().join("Spec.tla"), spec).expect("write tla");
+    let cfg = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n";
+    fs::write(dir.path().join("Spec.cfg"), cfg).expect("write cfg");
+    [
+        ("", "", ""),
+        ("off", "", ""),
+        ("off", "check", ""),
+        ("off", "", "off"),
+    ]
+    .map(|(typed, vm, flatten)| {
+        let output = Command::new(env!("CARGO_BIN_EXE_diodor"))
+            .current_dir(dir.path())
+            .env("DIODOR_TYPED", typed)
+            .env("DIODOR_VM", vm)
+            .env("DIODOR_FLATTEN", flatten)
+            .arg("Spec.tla")
+            .output()
+            .expect("run diodor");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        (output.status.code(), text)
+    })
+}
+
+fn assert_exits(spec: &str, expected: i32) {
+    for (code, text) in runs(spec) {
+        assert_eq!(code, Some(expected), "{spec}\n{text}");
+    }
+}
+
+/// An action over a function that the search splits into columns.
+fn conditional(next: &str) -> String {
+    format!(
+        "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y, f\ng == [i \\in 1..2 |-> i]\nEither(k) == k = 0 \\/ g[k] = 1\nInit == x = 0 /\\ y = 0 /\\ f = [i \\in 0..2 |-> 0]\nNext == {next}\n====\n"
+    )
+}
+
+/// Conditions that hold in one way and fail in another.
+const CONDITIONS: [&str; 7] = [
+    r"x = 0 \/ g[x] > 1",
+    r"x = 0 => (x = 0 \/ g[x] > 1)",
+    r"\E i \in 0..1 : i = 0 \/ g[i + 5] = 1",
+    r"IF x = 0 THEN (x = 0 \/ g[x] = 1) ELSE FALSE",
+    r"CASE x = 0 -> (x = 0 \/ g[x] = 1) [] OTHER -> FALSE",
+    "Either(x)",
+    r"LET k == x IN k = 0 \/ g[k] = 1",
+];
+
+#[test]
+fn a_condition_after_the_last_assignment_is_only_tested() {
+    for next in [
+        r"x' = 0 /\ UNCHANGED <<y, f>> /\ (@)",
+        r"UNCHANGED <<y, f>> /\ x' = 0 /\ (@)",
+        r"UNCHANGED <<x, y, f>> /\ (@)",
+        r"f' = [f EXCEPT ![x] = 0] /\ UNCHANGED <<x, y>> /\ (@)",
+        r"\E v \in {0} : x' = v /\ UNCHANGED <<y, f>> /\ (@)",
+    ] {
+        for condition in CONDITIONS {
+            assert_exits(&conditional(&next.replace('@', condition)), 0);
+        }
+    }
+}
+
+#[test]
+fn a_condition_before_an_assignment_is_followed_in_every_way() {
+    for next in [
+        r"(@) /\ x' = 0 /\ UNCHANGED <<y, f>>",
+        r"x' = 0 /\ (@) /\ UNCHANGED <<y, f>>",
+        r"(\E v \in {0} : x' = v /\ (@)) /\ UNCHANGED <<y, f>>",
+        r"UNCHANGED <<x, y>> /\ (@) /\ f' = [f EXCEPT ![x] = 0]",
+    ] {
+        for condition in CONDITIONS {
+            assert_exits(&conditional(&next.replace('@', condition)), 75);
+        }
+    }
+}
+
+#[test]
+fn successors_are_counted_for_each_way_before_the_last_assignment() {
+    for (next, generated) in [
+        (r"x' = 0 /\ UNCHANGED <<y, f>> /\ (x = 0 \/ x < 5)", 2),
+        (r"x' = 0 /\ (x = 0 \/ x < 5) /\ UNCHANGED <<y, f>>", 3),
+        (r"(x = 0 \/ x < 5) /\ x' = 0 /\ UNCHANGED <<y, f>>", 3),
+        (r"x' = 0 /\ UNCHANGED <<y, f>> /\ \E i \in 0..3 : i < 3", 2),
+        (
+            r"x' = 0 /\ (\E i \in 0..3 : i < 3) /\ UNCHANGED <<y, f>>",
+            4,
+        ),
+    ] {
+        let expected = format!("{generated} states generated, 1 distinct");
+        for (_, text) in runs(&conditional(next)) {
+            assert!(text.contains(&expected), "{next}: {expected}\n{text}");
+        }
+    }
+}
+
+/// `f[x]` fails at x = 3, whatever a later condition says.
+#[test]
+fn a_false_condition_does_not_hide_an_error_before_it() {
+    for (next, expected) in [
+        (r"x' = 3 /\ r' = f[x] /\ x = 9 /\ UNCHANGED f", 75),
+        (r"x = 9 /\ x' = 3 /\ r' = f[x] /\ UNCHANGED f", 0),
+        (r"f[x] = 0 /\ x = 9 /\ x' = 3 /\ UNCHANGED <<r, f>>", 75),
+        (r"x = 9 /\ f[x] = 0 /\ x' = 3 /\ UNCHANGED <<r, f>>", 0),
+        (r"x' = 3 /\ r' = 1 /\ x = 9 /\ UNCHANGED f", 0),
+        (r"UNCHANGED f /\ x' = 3 /\ f[x] = 0 /\ x = 9 /\ r' = 1", 75),
+    ] {
+        let spec = format!(
+            "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, r, f\nInit == x \\in 0..3 /\\ r = 0 /\\ f = [i \\in 0..2 |-> 0]\nNext == {next}\n====\n"
+        );
+        assert_exits(&spec, expected);
+    }
+}

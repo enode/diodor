@@ -274,6 +274,33 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         mut site: Site<'ast, 'src>,
         walk: &mut Walk<'ast, 'src>,
     ) -> Result<bool, Halt<B>> {
+        // Once a state is complete, TLC tests what is left instead of making
+        // the state again for each way in which it holds.
+        let tested = match self.mode {
+            Mode::Init => true,
+            Mode::Next => !self.assigns_later && has_alternatives(expr),
+            _ => false,
+        };
+        if tested
+            && self
+                .context
+                .environment
+                .variables
+                .first_missing(&walk.state)
+                .is_none()
+        {
+            self.finish_action(&mut site);
+            return self.eval_predicate_inline(expr, &site, walk);
+        }
+        self.split_expression(expr, site, walk)
+    }
+
+    fn split_expression(
+        &mut self,
+        expr: &'ast Expr<'src>,
+        mut site: Site<'ast, 'src>,
+        walk: &mut Walk<'ast, 'src>,
+    ) -> Result<bool, Halt<B>> {
         use ExprKind::{Binary, Call, Group, Identifier, Junction, Let, Quantifier};
         use OperatorKind::{Implies, Or};
 
@@ -780,5 +807,18 @@ fn infix_operand<'ast, 'src>(
         site.clone()
     } else {
         site.nested()
+    }
+}
+
+/// Whether the solver follows several ways in which an expression can hold.
+const fn has_alternatives(expr: &Expr<'_>) -> bool {
+    match &expr.kind {
+        ExprKind::Binary { operator, .. } => {
+            matches!(operator.kind, OperatorKind::Or | OperatorKind::Implies)
+        }
+        ExprKind::Junction { kind, .. } => matches!(kind, OperatorKind::Or),
+        ExprKind::Quantifier { kind, .. } => matches!(kind, QuantifierKind::Exists),
+        ExprKind::Case { .. } => true,
+        _ => false,
     }
 }

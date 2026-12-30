@@ -9,7 +9,8 @@ use super::ast::{
     primed_state_var_slot, strip_groups, walk_expr,
 };
 use super::{
-    GuardItem, GuardSpec, MAX_READ_SLOTS, MAX_WRITE_SLOTS, PlanExpr, WriteItem, WriteSpec,
+    GuardItem, GuardSpec, MAX_AST_DEPTH, MAX_READ_SLOTS, MAX_WRITE_SLOTS, PlanExpr, WriteItem,
+    WriteSpec,
 };
 
 pub(super) fn mask_to_slots(mut mask: u64) -> Option<Vec<u8>> {
@@ -160,16 +161,86 @@ impl<'r, 'a> PureLetScope<'r, 'a> {
     }
 }
 
+/// Whether evaluating an expression certainly gives a value.
+fn cannot_fail(expr: &Expr<'_>, ctx: &ReadWalkCtx<'_, '_, '_>) -> bool {
+    match &strip_groups(expr).kind {
+        ExprKind::Boolean(_)
+        | ExprKind::Int(_)
+        | ExprKind::String(_)
+        | ExprKind::ConstSlot { .. }
+        | ExprKind::StateRead { .. } => true,
+        ExprKind::Identifier(name) => ctx.var_index.contains_key(name),
+        ExprKind::GlobalRead { name, .. } => ctx.env.constant(name).is_some(),
+        ExprKind::Set(items) | ExprKind::Tuple(items) => {
+            items.iter().all(|item| cannot_fail(item, ctx))
+        }
+        ExprKind::Record(fields) => fields.iter().all(|field| cannot_fail(&field.value, ctx)),
+        _ => false,
+    }
+}
+
 struct DecomposeAcc<'r, 'a> {
     num_vars: usize,
     guards: Vec<GuardItem<'r, 'a>>,
     writes: Vec<WriteItem<'r, 'a>>,
     written_mask: u64,
     unchanged_mask: u64,
-    had_let: bool,
+    /// Whether evaluating an assignment so far could fail.
+    writes_can_fail: bool,
+}
+
+/// Whether a condition can hold in several ways.
+fn has_alternatives(expr: &Expr<'_>, ctx: &ReadWalkCtx<'_, '_, '_>, depth: usize) -> bool {
+    if depth > MAX_AST_DEPTH {
+        return true;
+    }
+    let any = |expr: &Expr<'_>| has_alternatives(expr, ctx, depth + 1);
+    match &strip_groups(expr).kind {
+        ExprKind::Junction {
+            kind: OperatorKind::Or,
+            ..
+        } => true,
+        ExprKind::Junction { items, .. } => items.iter().any(|item| any(&item.operand)),
+        ExprKind::Binary {
+            left,
+            operator,
+            right,
+        } => match operator.kind {
+            OperatorKind::Or => true,
+            OperatorKind::And => any(left) || any(right),
+            OperatorKind::Implies => any(right),
+            _ => false,
+        },
+        ExprKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => any(then_branch) || any(else_branch),
+        ExprKind::Case { arms, other } => {
+            arms.iter().any(|arm| any(&arm.value)) || other.as_deref().is_some_and(any)
+        }
+        ExprKind::Let { body, .. } => any(body),
+        ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => {
+            ctx.global_ops.get(name).is_some_and(|(_, body)| any(body))
+        }
+        ExprKind::Call { name, .. } | ExprKind::GlobalCall { name, .. } => ctx
+            .global_ops
+            .get(name.text)
+            .is_some_and(|(_, body)| any(body)),
+        _ => false,
+    }
 }
 
 impl<'r, 'a> DecomposeAcc<'r, 'a> {
+    const fn is_complete(&self) -> bool {
+        let all = if self.num_vars == 64 {
+            u64::MAX
+        } else {
+            (1_u64 << self.num_vars) - 1
+        };
+        self.written_mask | self.unchanged_mask == all
+    }
+
     fn add_assignment(
         &mut self,
         slot: usize,
@@ -186,6 +257,7 @@ impl<'r, 'a> DecomposeAcc<'r, 'a> {
             return false;
         }
         self.written_mask |= bit;
+        self.writes_can_fail |= !cannot_fail(right, pure_ctx);
         let ctx = match let_scope {
             Some(ls) => ReadWalkCtx {
                 let_names: &ls.names,
@@ -226,19 +298,14 @@ impl<'r, 'a> DecomposeAcc<'r, 'a> {
         let_scope: Option<&PureLetScope<'r, 'a>>,
         interned_guards: &mut Vec<(GuardSpec, PlanExpr<'r, 'a>)>,
     ) -> bool {
-        if matches!(
-            c.kind,
-            ExprKind::Junction {
-                kind: OperatorKind::Or,
-                ..
-            } | ExprKind::Binary {
-                operator: diodor_syntax::Operator {
-                    kind: OperatorKind::Or,
-                    ..
-                },
-                ..
-            }
-        ) {
+        // Guards are evaluated first, and a guard that does not hold would hide
+        // the error of an assignment before it.
+        if self.writes_can_fail {
+            return false;
+        }
+        // TLC makes a successor for each way in which a condition holds, unless
+        // every variable already has its value.
+        if !self.is_complete() && has_alternatives(c, pure_ctx, 0) {
             return false;
         }
         let ctx = match let_scope {
@@ -278,7 +345,6 @@ impl<'r, 'a> DecomposeAcc<'r, 'a> {
                 && let ExprKind::Let { definitions, body } = &c.kind
                 && let Some(scope) = PureLetScope::build(definitions, pure_ctx)
             {
-                self.had_let = true;
                 let mut inner = Vec::new();
                 collect_and_conjuncts(body, pure_ctx.global_ops, &mut inner, 0);
                 if !self.process_conjuncts(
@@ -328,33 +394,19 @@ pub(super) fn try_decompose_leaf<'r, 'a>(
     interned_guards: &mut Vec<(GuardSpec, PlanExpr<'r, 'a>)>,
     write_count: &mut usize,
 ) -> Option<(Vec<GuardItem<'r, 'a>>, Vec<WriteItem<'r, 'a>>)> {
-    let all_vars_mask = if num_vars == 64 {
-        u64::MAX
-    } else {
-        (1_u64 << num_vars) - 1
-    };
     let mut acc = DecomposeAcc {
         num_vars,
         guards: Vec::new(),
         writes: Vec::new(),
         written_mask: 0,
         unchanged_mask: 0,
-        had_let: false,
+        writes_can_fail: false,
     };
     if !acc.process_conjuncts(conjuncts, pure_ctx, None, interned_guards, write_count) {
         return None;
     }
-    if (acc.written_mask & acc.unchanged_mask) != 0
-        || (acc.written_mask | acc.unchanged_mask) != all_vars_mask
-    {
+    if (acc.written_mask & acc.unchanged_mask) != 0 || !acc.is_complete() {
         return None;
-    }
-    if !acc.had_let {
-        acc.guards.sort_by_key(|g| match g.spec {
-            GuardSpec::Const => 0_u8,
-            GuardSpec::Single(_) => 1,
-            GuardSpec::Multi(_) => 2,
-        });
     }
     Some((acc.guards, acc.writes))
 }
