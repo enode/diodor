@@ -552,7 +552,7 @@ impl fmt::Display for provider::Diagnostic {
 /// The identifiers of TLC's `Bags.tla` in order of first use. TLC interns them
 /// when a specification imports the module, which decides how strings with the
 /// same spelling compare.
-pub(crate) const BAGS_IDENTIFIER_ORDER: &str = r"---- MODULE Bags ----
+const BAGS_IDENTIFIER_ORDER: &str = r"---- MODULE Bags ----
 LOCAL INSTANCE Naturals
 IsABag(B) == {n \in Nat : n > 0}
 BagToSet(B) == B
@@ -575,6 +575,11 @@ BagCardinality(B) == B
 CopiesIn(e, B) == B
 ====
 ";
+
+/// Module text that decides the order in which TLC interns identifiers.
+pub(crate) fn identifier_source<'a>(name: &str, local: Option<&'a str>) -> Option<&'a str> {
+    local.or_else(|| (name == "Bags").then_some(BAGS_IDENTIFIER_ORDER))
+}
 
 pub(crate) fn prepare_startup(
     model: &mut diodor_model::Model<'_, '_, '_, '_>,

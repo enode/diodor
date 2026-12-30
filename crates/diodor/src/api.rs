@@ -66,9 +66,7 @@ pub fn check(
 
     crate::clear_worker_caches();
     let mut order = FreshOrder::compute(&config, sources.root(), |name| {
-        sources
-            .get(name)
-            .or_else(|| (name == "Bags").then_some(crate::BAGS_IDENTIFIER_ORDER))
+        crate::identifier_source(name, sources.get(name))
     })
     .map_err(|error| CheckError::Unsupported(error.to_string()))?;
 

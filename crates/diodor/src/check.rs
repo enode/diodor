@@ -113,10 +113,7 @@ fn check_model(
         return diagnostic(stdout, 1, format!("{}: {error}", directory.display()));
     }
     let mut order = match FreshOrder::compute(config, sources.root().name(), |name| {
-        sources
-            .get(name)
-            .map(ModuleSource::text)
-            .or_else(|| (name == "Bags").then_some(crate::BAGS_IDENTIFIER_ORDER))
+        crate::identifier_source(name, sources.get(name).map(ModuleSource::text))
     }) {
         Ok(order) => order,
         Err(error) => return diagnostic(stdout, 3, format!("unsupported: {error}")),
