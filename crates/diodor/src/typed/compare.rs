@@ -171,6 +171,7 @@ impl Builder<'_> {
         }
         let (universe, bits) = self.set(set)?;
         let Some((values, index)) = self.cases(item, MAX_CASES) else {
+            self.mixes |= universe.len() == 0;
             return self.member_by_element(item, set);
         };
         self.meet(values.iter().chain(&universe.values))?;
@@ -178,6 +179,7 @@ impl Builder<'_> {
             return Err(Decline("membership of a value of another type"));
         }
         self.mixes |= !alike(&values, &universe.values);
+        universe.admits(&values)?;
         if let [value] = &values[..] {
             return Ok(match universe.position(value) {
                 Some(at) => self.graph.bit(bits, at),
@@ -199,7 +201,7 @@ impl Builder<'_> {
     pub(super) fn note_tests(&mut self, a: &Val, b: &Val) -> Result<()> {
         let ((a, _), (b, _)) = (self.set(a)?, self.set(b)?);
         self.mixes |= !alike(&a.values, &b.values);
-        Ok(())
+        b.admits(&a.values)
     }
 
     /// Note a set that is always empty, and whose elements' type is not known.

@@ -209,7 +209,7 @@ impl Builder<'_> {
                 Kind::Set => {
                     let elements = self.elements(constant)?;
                     full_mask(elements.len())?;
-                    Ok(Type::Set(self.universe(elements)?))
+                    Ok(Type::Set(self.universe_of(elements, constant.origin())?))
                 }
                 Kind::Function | Kind::Tuple | Kind::Record => {
                     let fields = Self::fields(value).ok_or(Decline("function value"))?;

@@ -1029,6 +1029,8 @@ def stored_part_cases() -> list[SpecCase]:
         ("model_power_set", "SUBSET {1}", r"m \in x"),
         ("difference", "[a : {0, 1}]", r"<<0>> \in (x \ x)"),
         ("empty_difference", r"[a : {0}] \ [a : {0}]", r"<<0>> \in x"),
+        ("listed_and_empty", r"{1} \cup [a : {}]", r"2 \in x"),
+        ("product_and_empty", r"((1 .. 8) \X (1 .. 6)) \cup [a : {}]", r"<<1, 9>> \in x"),
         ("equal_listed_first", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {{[a |-> 0]}, x}"),
         ("equal_listed_last", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {x, {[a |-> 0]}}"),
     ]
@@ -1040,6 +1042,11 @@ def stored_part_cases() -> list[SpecCase]:
         )
         for name, value, test in tests
     ] + [
+        SpecCase(
+            "stored_part_view",
+            "---- MODULE Spec ----\nVARIABLE x\nInit == x = [a : {}]\nNext == x' = x\nV == IF 1 \\in x THEN 1 ELSE 0\n====\n",
+            "INIT Init\nNEXT Next\nVIEW V\nCHECK_DEADLOCK FALSE\n",
+        ),
         SpecCase(
             "stored_part_nested_filter",
             "---- MODULE Spec ----\nVARIABLES x, y\nInit == x = [a : {1}] /\\ y = <<>>\nNext == x' = x /\\ y' = <<{r \\in x : FALSE}>>\nInv == y = <<>> \\/ 1 \\notin y[1]\n====\n",

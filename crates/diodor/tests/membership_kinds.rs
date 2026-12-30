@@ -24,9 +24,13 @@ fn exits_after_a_step(value: &str, condition: &str) -> [Option<i32>; 4] {
 }
 
 fn run(spec: &str) -> [Option<i32>; 4] {
+    run_with(spec, "")
+}
+
+fn run_with(spec: &str, more: &str) -> [Option<i32>; 4] {
     let dir = TempDir::new().expect("tempdir");
     fs::write(dir.path().join("Spec.tla"), spec).expect("write tla");
-    let cfg = "CONSTANT m = m\nINIT Init\nNEXT Next\nINVARIANT Inv\n";
+    let cfg = format!("CONSTANT m = m\nINIT Init\nNEXT Next\nINVARIANT Inv\n{more}");
     fs::write(dir.path().join("Spec.cfg"), cfg).expect("write cfg");
     [("", ""), ("off", ""), ("off", "check"), ("off", "off")].map(|(typed, vm)| {
         let output = Command::new(env!("CARGO_BIN_EXE_diodor"))
@@ -328,5 +332,41 @@ fn a_set_made_from_one_in_a_later_state_converts_an_item() {
             [Some(expected); 4],
             "{value}: {condition}"
         );
+    }
+}
+
+/// The elements do not tell how TLC holds the set.
+#[test]
+fn a_union_with_an_unlisted_set_converts_an_item() {
+    for (value, item) in [
+        (r"{1} \cup [a : {}]", "2"),
+        (r"((SUBSET {}) \ {{}}) \cup {1}", "2"),
+        (r"((SUBSET {}) \ {{}}) \cup {1}", "m"),
+        (r"((1..8) \X (1..6)) \cup [a : {}]", "<<1, 9>>"),
+        (r"{<<1, 2>>} \cup [a : {}]", "<<1, 9>>"),
+        (r"{1} \cup [1..2 -> {}]", "2"),
+        (r"{{1}} \cup ({} \X {1})", "{2}"),
+        (r"{[a |-> 1]} \cup ({} \X {1})", "[a |-> 2]"),
+        ("UNION {{1}, [a : {}]}", "2"),
+    ] {
+        let test = format!(r"{item} \in x");
+        assert_exits(value, &test, 75);
+        assert_eq!(
+            exits_after_a_step(value, &test),
+            [Some(75); 4],
+            "{value}: {test}"
+        );
+    }
+    assert_exits(r"{1} \cup [a : {}]", r"1 \in x", 0);
+    assert_exits(r"{1} \cup [a : {}]", r"{2} \subseteq x", 75);
+}
+
+#[test]
+fn a_view_does_not_change_a_set() {
+    for (value, expected) in [("[a : {}]", 75), ("[a : {1}]", 75), ("{}", 0)] {
+        let spec = format!(
+            "---- MODULE Spec ----\nCONSTANT m\nVARIABLE x\nInit == x = {value}\nNext == x' = x\nInv == TRUE\nV == IF 1 \\in x THEN 1 ELSE 0\n====\n"
+        );
+        assert_eq!(run_with(&spec, "VIEW V\n"), [Some(expected); 4], "{value}");
     }
 }

@@ -328,18 +328,20 @@ fn normalize_view_set(
     let order = view_set_order(native, set)?;
     if !order.is_identity(set.elements.raw.len()) {
         let members = order.positions().map(|i| set.elements.raw[i].clone());
-        return Ok(Some(Value::set_with_order(members.collect(), true)));
+        let sorted = Value::set_with_order(members.collect(), true);
+        return Ok(Some(sorted.with_origin(original.origin)));
     }
     if set.normalized {
-        return Ok(updated);
+        return Ok(updated.map(|set| set.with_origin(original.origin)));
     }
-    Ok(Some(Value(Repr::Set(Arc::new(SetData::with_flags(
+    let set = Value(Repr::Set(Arc::new(SetData::with_flags(
         set.elements.clone(),
         true,
         set.sym_flags,
         set.key_range,
         set.hash,
-    ))))))
+    ))));
+    Ok(Some(set.with_origin(original.origin)))
 }
 
 // Visit in source order even when every item can retain its existing storage.

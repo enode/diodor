@@ -1402,10 +1402,11 @@ fn eval_contains_const(
     native: Native<'_>,
 ) -> Option<bool> {
     let set = slots.get(*slot)?.as_ref()?;
-    if set.is_empty_set() && !set.origin().converts() {
+    let converts = set.origin().converts();
+    if set.is_empty_set() && !converts {
         return Some(*negate);
     }
-    if let Some(n) = value.as_int() {
+    if let Some(n) = value.as_int().filter(|_| !converts) {
         if let Some((lo, hi)) = set.contiguous_int_bounds() {
             return Some((n >= lo && n <= hi) ^ *negate);
         }
