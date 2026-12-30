@@ -34,6 +34,7 @@ mod packed;
 pub mod provider;
 #[cfg(feature = "cli")]
 mod state_output;
+mod symbolic;
 mod temporal;
 mod worker_caches;
 

@@ -778,6 +778,70 @@ Inv == x = y
     return cases
 
 
+def user_symbol_cases() -> list[SpecCase]:
+    """Specs that define a symbol, with and without a native meaning."""
+    template = r"""---- MODULE Spec ----
+EXTENDS @EXTENDS@
+VARIABLES x, y, seen
+vars == <<x, y, seen>>
+@DEFINITION@
+Vals == {0, 1, 2, 3}
+Succ(n) == CHOOSE m \in Vals : <<n, m>> \in {<<0, 1>>, <<1, 2>>, <<2, 3>>, <<3, 0>>}
+Init == x = 0 /\ y = 0 /\ seen = {0}
+StepX == x' = Succ(x) /\ seen' = seen \cup {x'} /\ UNCHANGED y
+StepY == y' = Succ(y) /\ UNCHANGED <<x, seen>>
+Next == StepX \/ StepY
+Spec == Init /\ [][Next]_vars
+Inv == @USE@
+Grows == [][(seen \subseteq seen') /\ (x' # x => @USE@)]_vars
+====
+"""
+    forall = r"\A i \in seen : i @ y"
+    cases = [
+        ("holds", "FiniteSets", r"a \preceq b == a = b \/ a # b", forall.replace("@", r"\preceq")),
+        ("violated", "FiniteSets", r"a \preceq b == a = b \/ a = 0 \/ b # 2", forall.replace("@", r"\preceq")),
+        ("reads_state", "FiniteSets", r"a \sqcup b == a = b \/ a \in seen \/ y # 2", r"3 \sqcup x"),
+        ("in_let", "FiniteSets", "", r"LET a \prec b == a = b \/ b # x IN \A i \in seen : i \prec i"),
+        ("as_argument", "FiniteSets", "a ++ b == a = b \\/ y # 3\nAll(_ ## _) == \\A i \\in seen : i ## x", "All(++)"),
+        ("plus_in_let", "FiniteSets", "", r"LET a + b == IF a = 3 THEN x ELSE a IN \A i \in seen : (i + y) \in Vals"),
+        ("plus_as_formal", "FiniteSets", "Pick(a, b) == {a, b, x}\nAll(_ + _) == \\A i \\in seen : x \\in (i + y)", "All(Pick)"),
+        ("plus", "FiniteSets", r"a + b == IF a = 3 THEN b ELSE a", r"\A i \in seen : (i + y) \in Vals"),
+        ("plus_violated", "FiniteSets", r"a + b == IF a = 3 THEN 9 ELSE a", r"\A i \in seen : (i + y) \in Vals"),
+        ("less_reads_state", "FiniteSets", r"a < b == a = b \/ x # 3 \/ y # 1", r"\A i \in seen : i < 3"),
+        ("range", "FiniteSets", "a .. b == {a, b, x}", r"x \in (0 .. y)"),
+        ("leq_aliases", "FiniteSets", r"a <= b == a = b \/ x # 3", r"\A i \in seen : i =< y \/ i \leq 3"),
+        ("concat_aliases", "FiniteSets", r"a \circ b == {a, b}", r"x \in (x \o y)"),
+        ("postfix", "FiniteSets", "a^+ == {a}", r"\A i \in seen : i^+ \subseteq seen"),
+        ("superset", "FiniteSets", r"a \supseteq b == b \subseteq a", r"seen \supseteq {x}"),
+        ("beside_integers", "Integers, FiniteSets", "a (+) b == (a + b) % 4", r"\A i \in seen : (i (+) y) \in 0 .. 3"),
+    ]
+    return [
+        SpecCase(
+            f"user_symbol_{name}",
+            template.replace("@EXTENDS@", extends)
+            .replace("@DEFINITION@", definition)
+            .replace("@USE@", use),
+            "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY Grows\n",
+        )
+        for name, extends, definition, use in cases
+    ] + [
+        SpecCase(
+            f"user_symbol_reject_{name}",
+            f"---- MODULE Spec ----\nEXTENDS {extends}\nVARIABLE x\na {symbol} b == a\n"
+            "Init == x = 0\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        )
+        for name, extends, symbol in [
+            ("imported_plus", "Integers", "+"),
+            ("imported_leq", "Naturals", "=<"),
+            ("imported_concat", "Sequences", r"\circ"),
+            ("predefined_union", "FiniteSets", r"\cup"),
+            ("predefined_equal", "FiniteSets", "="),
+        ]
+    ]
+
+
 def generated_states(output: str) -> int | None:
     counts = re.findall(r"(\d+) states generated, \d+ distinct states found", output)
     return int(counts[-1]) if counts else None
@@ -918,6 +982,7 @@ def main() -> int:
     cases = (
         curated_cases()
         + name_capture_cases()
+        + user_symbol_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)
     )

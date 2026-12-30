@@ -7,6 +7,8 @@ use diodor_model::{
 use diodor_syntax::{Expr, ExprKind, Operator, OperatorKind};
 use diodor_values::{Kind, Native};
 
+use crate::symbolic::redefines_native_symbol;
+
 use super::NEXT_ACTION_PROP_PLAN_ID;
 use super::antecedent::AntecedentPrefilter;
 use super::antecedent_classify::compile_antecedent_prefilter;
@@ -75,19 +77,7 @@ pub(in crate::provider) fn build_action_property_plan<'m, 'p>(
     native: Native<'_>,
 ) -> Vec<PlannedActionProperty<'m, 'p>> {
     let num_vars = model.variables().count();
-    let has_symbolic_override = model
-        .executable()
-        .program()
-        .declarations()
-        .iter()
-        .any(|decl| {
-            decl.kind == DeclarationKind::Operator
-                && decl.name.is_some_and(|name| {
-                    name.chars()
-                        .next()
-                        .is_some_and(|ch| !ch.is_ascii_alphabetic() && ch != '_')
-                })
-        });
+    let has_symbolic_override = redefines_native_symbol(model);
     let plan_id = NEXT_ACTION_PROP_PLAN_ID.fetch_add(1, Ordering::Relaxed);
     let mut plan = Vec::new();
     for property in &model.properties {

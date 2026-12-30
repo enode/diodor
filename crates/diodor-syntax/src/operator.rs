@@ -204,6 +204,35 @@ pub(crate) fn other_infix(text: &str) -> Option<Binding> {
     Some(Binding::new(low, high, left_associative))
 }
 
+/// Whether a module may define this infix symbol. The others, such as `=` and
+/// `\in`, are predefined in every module.
+pub(crate) fn is_definable_infix(kind: OperatorKind, text: &str) -> bool {
+    use OperatorKind::{
+        Concat, Divide, Dollar, Greater, GreaterEqual, IntegerDivide, Less, LessEqual, Minus,
+        Other, Override, Plus, Power, Range, Remainder, SingletonMapping, Subset, Superset,
+        SupersetEqual, Times,
+    };
+    match kind {
+        Other => other_infix(text).is_some(),
+        Minus => text == "-",
+        Concat | Divide | Dollar | Greater | GreaterEqual | IntegerDivide | Less | LessEqual
+        | Override | Plus | Power | Range | Remainder | SingletonMapping | Subset | Superset
+        | SupersetEqual | Times => true,
+        _ => false,
+    }
+}
+
+/// The one spelling that declares a symbol with several, such as `<=`, `=<`
+/// and `\leq`.
+pub(crate) fn canonical_definition(text: &str) -> &str {
+    match text {
+        "<=" | "=<" => r"\leq",
+        ">=" => r"\geq",
+        r"\circ" => r"\o",
+        _ => canonical_other(text),
+    }
+}
+
 /// Canonical ASCII spelling for parenthesized/LaTeX `Other` operator aliases.
 pub(crate) fn canonical_other(text: &str) -> &str {
     match text {

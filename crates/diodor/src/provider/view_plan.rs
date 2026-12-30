@@ -8,6 +8,8 @@ use diodor_syntax::{
     Binder, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind, Span,
 };
 
+use crate::symbolic::redefines_native_symbol;
+
 use super::caches::hash_compact_slots;
 use super::reduced::{
     MAX_VIEW_CACHED_SLOTS, NEXT_VIEW_ELEM_CACHE_ID, ViewElem, ViewPlan, hash_view_elem_inputs,
@@ -359,20 +361,7 @@ pub(super) struct ViewMaskAnalyzer<'m, 'c, 'p, 'ast, 'src> {
 
 impl<'m, 'c, 'p, 'ast, 'src> ViewMaskAnalyzer<'m, 'c, 'p, 'ast, 'src> {
     pub(super) fn new(model: &'m Model<'c, 'p, 'ast, 'src>) -> Self {
-        let has_symbolic_override =
-            model
-                .executable()
-                .program()
-                .declarations()
-                .iter()
-                .any(|decl| {
-                    decl.kind == DeclarationKind::Operator
-                        && decl.name.is_some_and(|name| {
-                            name.chars()
-                                .next()
-                                .is_some_and(|ch| !ch.is_ascii_alphabetic() && ch != '_')
-                        })
-                });
+        let has_symbolic_override = redefines_native_symbol(model);
         Self {
             model,
             has_symbolic_override,

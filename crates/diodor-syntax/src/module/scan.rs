@@ -3,6 +3,7 @@ use super::{
     Visibility,
 };
 use crate::lexer::{lex_all_modules, lex_module};
+use crate::operator::{canonical_definition, is_definable_infix};
 use crate::{
     Cursor, Diagnostic, DiagnosticKind, Keyword as K, Name, Position, Span, Token, TokenKind as T,
     parse_expression_from,
@@ -167,7 +168,7 @@ impl<'src> Scanner<'_, 'src> {
         kind: crate::OperatorKind,
     ) -> Result<Declaration<'src, ()>, Diagnostic> {
         let op_tok = self.peek();
-        let infix = is_definable_infix(op_tok, kind);
+        let infix = is_definable_infix(kind, op_tok.text);
         let postfix = kind.is_postfix() && kind != crate::OperatorKind::Prime;
         if !infix && !postfix {
             return Err(expected(op_tok, "'=='"));
@@ -192,7 +193,7 @@ impl<'src> Scanner<'_, 'src> {
         let body_span = self.body()?;
         Ok(Declaration::Definition(Definition {
             name: Name {
-                text: crate::operator::canonical_other(op_tok.text),
+                text: canonical_definition(op_tok.text),
                 span: op_tok.span,
             },
             parameters,
@@ -266,6 +267,9 @@ impl<'src> Scanner<'_, 'src> {
     }
 
     fn signature(&mut self, allow_operator: bool) -> Result<Signature<'src>, Diagnostic> {
+        if allow_operator && self.peek().kind == T::Underscore {
+            return self.symbolic_signature();
+        }
         let name = self.name()?;
         let mut arity = 0;
         if allow_operator && self.take(T::LeftParen).is_some() {
@@ -281,6 +285,33 @@ impl<'src> Scanner<'_, 'src> {
             name,
             arity,
             span: name.span.through(self.previous().span),
+        })
+    }
+
+    /// An operator formal written as a symbol, such as `_ \prec _` or `_^+`.
+    fn symbolic_signature(&mut self) -> Result<Signature<'src>, Diagnostic> {
+        let start = self.bump();
+        let symbol = self.peek();
+        let T::Operator(kind) = symbol.kind else {
+            return Err(expected(symbol, "an infix or postfix operator"));
+        };
+        let arity = if is_definable_infix(kind, symbol.text) {
+            self.bump();
+            self.expect(T::Underscore, "'_' in operator signature")?;
+            2
+        } else if kind.is_postfix() && kind != crate::OperatorKind::Prime {
+            self.bump();
+            1
+        } else {
+            return Err(expected(symbol, "a definable infix or postfix operator"));
+        };
+        Ok(Signature {
+            name: Name {
+                text: canonical_definition(symbol.text),
+                span: symbol.span,
+            },
+            arity,
+            span: start.span.through(self.previous().span),
         })
     }
 
@@ -409,7 +440,7 @@ impl<'src> Scanner<'_, 'src> {
         let Some(&op_tok) = self.tokens.get(self.index + 1) else {
             return false;
         };
-        if is_definable_infix(op_tok, kind) {
+        if is_definable_infix(kind, op_tok.text) {
             self.ahead(2) == T::Identifier && self.ahead(3) == T::Definition
         } else if kind.is_postfix() && kind != crate::OperatorKind::Prime {
             self.ahead(2) == T::Definition
@@ -472,10 +503,6 @@ impl<'src> Scanner<'_, 'src> {
         self.take(kind)
             .ok_or_else(|| expected(self.peek(), spelling))
     }
-}
-
-fn is_definable_infix(token: Token<'_>, kind: crate::OperatorKind) -> bool {
-    kind == crate::OperatorKind::Other && crate::operator::other_infix(token.text).is_some()
 }
 
 const fn closes(open: T, close: T) -> bool {
