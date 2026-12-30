@@ -268,6 +268,20 @@ fn an_error_is_never_hidden() {
     }
 }
 
+/// TLC builds a filtered interval before it tests anything against it.
+#[test]
+fn a_filtered_interval_is_tested_for_every_element() {
+    for inv in [
+        r"~(5 \in {i \in 0..1 : Part(x + i) = 0})",
+        r"~(5 \in {i \in (0..1) \cap Nat : Part(x + i) = 0})",
+        r"({x} \cap {}) \subseteq {i \in 0..1 : Part(x + i) = 0}",
+    ] {
+        let (code, out) = invariant(inv).run("only", "1");
+        assert_eq!(code, Some(3), "{inv}\n{out}");
+        assert!(out.contains(STOPPED), "{inv}\n{out}");
+    }
+}
+
 #[test]
 fn an_error_in_an_action_is_never_hidden() {
     let part = |next: &str| {

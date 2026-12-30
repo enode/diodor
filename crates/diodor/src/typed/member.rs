@@ -70,10 +70,14 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 Special::Combined(operator.kind, left, right)
             }
             ExprKind::SetFilter { bound, predicate } => {
-                if self.special(&bound.domain, at)?.is_none() {
-                    return Ok(None);
+                // TLC tests the elements of other sets, such as an interval,
+                // all at once, so any of them can fail.
+                match self.special(&bound.domain, at)? {
+                    None | Some((Special::Interval(..) | Special::Combined(..), _)) => {
+                        return Ok(None);
+                    }
+                    Some(_) => Special::Filter(bound, predicate),
                 }
-                Special::Filter(bound, predicate)
             }
             ExprKind::GlobalRead { name, .. } => return self.special_call(name, &[], at),
             ExprKind::GlobalCall {
