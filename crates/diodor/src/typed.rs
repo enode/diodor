@@ -31,6 +31,7 @@ use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::thread::{available_parallelism, scope};
 
+use diodor_eval::vm::{VmMode, vm_mode};
 use diodor_model::{BehaviorSelection, Model};
 use diodor_search::{
     Counters, Generation, Graph, Observer, Options, Outcome, Preprocess, ProviderError, Report,
@@ -60,7 +61,8 @@ const STACK: usize = 64 << 20;
 enum Mode {
     /// Run the ordinary engine (`DIODOR_TYPED` unset).
     Fallback,
-    /// Do not try this engine (`DIODOR_TYPED=off`).
+    /// Do not try this engine (`DIODOR_TYPED=off`, or a `DIODOR_VM` setting
+    /// that is about how the ordinary engine evaluates).
     Off,
     /// Report the reason as an error, for tests (`DIODOR_TYPED=only`).
     Only,
@@ -71,6 +73,7 @@ impl Mode {
         match std::env::var("DIODOR_TYPED").as_deref() {
             Ok("off") => Self::Off,
             Ok("only") => Self::Only,
+            _ if vm_mode() != VmMode::On => Self::Off,
             _ => Self::Fallback,
         }
     }

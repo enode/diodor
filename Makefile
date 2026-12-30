@@ -22,6 +22,7 @@ check:
 
 parity:
 	DIODOR_VM=check cargo test --locked -p diodor --test fast_path_parity
+	DIODOR_TYPED=off cargo test --locked -p diodor --test fast_path_parity
 
 release-build:
 	cargo build --release --locked -p diodor
