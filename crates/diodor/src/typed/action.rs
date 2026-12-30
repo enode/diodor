@@ -192,13 +192,11 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 name, arguments, ..
             }
             | ExprKind::Call { name, arguments } => (name.text, arguments.as_slice()),
-            ExprKind::Identifier(name)
-                if matches!(
-                    find(&place.scope, name).map(|frame| frame.binding.clone()),
-                    Some(Binding::Lazy(_))
-                ) =>
-            {
-                (*name, none)
+            ExprKind::Identifier(name) => {
+                match find(&place.scope, name).map(|frame| frame.binding.clone()) {
+                    Some(Binding::Lazy(lazy)) if !self.evaluated_first(&lazy) => (*name, none),
+                    _ => return self.guard(expr, place, then),
+                }
             }
             _ => return self.guard(expr, place, then),
         };
@@ -451,6 +449,18 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
     }
 
     fn unchanged<L>(
+        &mut self,
+        expr: &'m Expr<'p>,
+        place: &Place<'m, 'p>,
+        then: Then<'_, 'm, 'p, 'n, L>,
+    ) -> Result<Step<L>> {
+        self.enter()?;
+        let step = self.unchanged_here(expr, place, then)?;
+        self.leave();
+        Ok(step)
+    }
+
+    fn unchanged_here<L>(
         &mut self,
         expr: &'m Expr<'p>,
         place: &Place<'m, 'p>,

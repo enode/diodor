@@ -32,6 +32,8 @@ pub(super) struct Lazy<'m, 'p> {
     /// The value and the facts it was computed under.
     pub(super) memo: Rc<RefCell<Option<(Val, u32)>>>,
     flags: Rc<Cell<Option<Flags>>>,
+    /// Whether this is an argument of a call.
+    argument: bool,
 }
 
 pub(super) type Names<'p> = Rc<[&'p str]>;
@@ -114,12 +116,13 @@ pub(super) fn find<'m, 'p>(scope: &Scope<'m, 'p>, name: &str) -> Option<Rc<Frame
     None
 }
 
-pub(super) fn lazy<'m, 'p>(expr: &'m Expr<'p>, scope: &Scope<'m, 'p>) -> Binding<'m, 'p> {
+fn lazy<'m, 'p>(expr: &'m Expr<'p>, scope: &Scope<'m, 'p>, argument: bool) -> Binding<'m, 'p> {
     Binding::Lazy(Lazy {
         expr,
         scope: scope.clone(),
         memo: Rc::default(),
         flags: Rc::default(),
+        argument,
     })
 }
 
@@ -239,6 +242,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         let info = Rc::new(info);
         self.infos.insert(key, Rc::clone(&info));
         info
+    }
+
+    /// Whether TLC evaluates `lazy` before the call, so that a condition in it
+    /// is one value and not a branch for each way it holds.
+    pub(super) fn evaluated_first(&mut self, lazy: &Lazy<'m, 'p>) -> bool {
+        lazy.argument && !self.lazy_flags(lazy).has(Flags::STATE)
     }
 
     pub(super) fn lazy_flags(&mut self, lazy: &Lazy<'m, 'p>) -> Flags {
@@ -393,7 +402,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             let binding = if self.is_operator(argument, caller) {
                 Binding::Alias(argument, caller.clone())
             } else {
-                lazy(argument, caller)
+                lazy(argument, caller, true)
             };
             scope = bind(&scope, parameter, binding);
         }
@@ -496,7 +505,7 @@ pub(super) fn define<'m, 'p>(
                     .collect();
                 let names = names.ok_or(Decline("symbolic parameter"))?;
                 let binding = if names.is_empty() {
-                    lazy(body, &scope)
+                    lazy(body, &scope, false)
                 } else {
                     Binding::Operator(names, body)
                 };

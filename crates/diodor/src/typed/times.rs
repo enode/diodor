@@ -89,7 +89,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             },
             ExprKind::Identifier(name) => {
                 match find(&at.scope, name).map(|frame| frame.binding.clone()) {
-                    Some(Binding::Lazy(lazy)) => self.times(lazy.expr, &at.within(lazy.scope)),
+                    Some(Binding::Lazy(lazy)) if !self.evaluated_first(&lazy) => {
+                        self.times(lazy.expr, &at.within(lazy.scope))
+                    }
                     _ => self.once(expr, at),
                 }
             }

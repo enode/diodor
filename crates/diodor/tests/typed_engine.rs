@@ -157,6 +157,31 @@ fn conditions_generate_a_successor_for_each_way_they_hold() {
     }
 }
 
+/// TLC evaluates an argument that reads no variable before the call.
+#[test]
+fn a_constant_argument_is_one_value() {
+    for (next, generated) in [
+        ("A(TRUE \\/ TRUE)", 4),
+        (r"A(\E i \in 1..3 : TRUE)", 4),
+        (r"\E i \in 1..2 : A(i > 0 \/ i > 1)", 7),
+        (r"(\A i \in 1..2 : B(i > 0 \/ i > 1)) /\ A(TRUE)", 4),
+        (r"A(x < 5 \/ x < 6)", 7),
+        (r"LET q == TRUE \/ TRUE IN q /\ A(TRUE)", 7),
+    ] {
+        let body = format!(
+            "VARIABLE x\nA(p) == p /\\ x < 3 /\\ x' = x + 1\nB(p) == p\nInit == x = 0\nNext == {next}"
+        );
+        Spec::new(&module(&body), CFG).assert_counts(next, generated, 4);
+    }
+}
+
+#[test]
+fn a_definition_without_an_end_is_declined() {
+    let body = "VARIABLES x, y\nRECURSIVE R\nR == R\nInit == x = 0 /\\ y = 0\nNext == (x < 2 /\\ x' = x + 1 /\\ y' = 0) \\/ (x * x = 3 /\\ UNCHANGED R)";
+    let spec = Spec::new(&module(body), CFG);
+    spec.assert_declined("recursion", "deep recursion", 0);
+}
+
 #[test]
 fn a_universal_condition_multiplies_the_ways_of_its_parts() {
     for (next, generated, distinct) in [
