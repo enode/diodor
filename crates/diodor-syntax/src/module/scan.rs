@@ -297,7 +297,9 @@ impl<'src> Scanner<'_, 'src> {
         };
         let arity = if is_definable_infix(kind, symbol.text) {
             self.bump();
-            self.expect(T::Underscore, "'_' in operator signature")?;
+            if self.take(T::Underscore).is_none() {
+                return Err(expected(self.peek(), "'_' in operator signature"));
+            }
             2
         } else if kind.is_postfix() && kind != crate::OperatorKind::Prime {
             self.bump();
