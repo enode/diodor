@@ -3,12 +3,11 @@
 
 use diodor_syntax::module::{Declaration, Module, parse_module};
 
-/// Where TLC rejects an argument that is not a bag, `Bag` has no value.
+/// Where TLC rejects an argument that is not a bag, `NoBag` has no value.
 static SOURCE: &str = r"---- MODULE Bags ----
 LOCAL INSTANCE Naturals
 
 IsABag(B) == B \in [DOMAIN B -> Nat \ {0}]
-LOCAL Bag(B) == IF IsABag(B) THEN B ELSE CHOOSE bag \in {} : TRUE
 
 BagToSet(B) == DOMAIN B
 SetToBag(S) == [e \in S |-> 1]
@@ -21,20 +20,22 @@ LOCAL Sum(f, S) ==
   IF S = {} THEN 0
   ELSE LET x == CHOOSE x \in S : TRUE IN f[x] + Sum(f, S \ {x})
 
-BagCardinality(B) == Sum(Bag(B), DOMAIN B)
+LOCAL NoBag == CHOOSE bag \in {} : TRUE
+BagCardinality(B) == IF IsABag(B) THEN Sum(B, DOMAIN B) ELSE NoBag
 
-LOCAL Cup(B1, B2) ==
-  [e \in DOMAIN B1 \cup DOMAIN B2 |-> CopiesIn(e, B1) + CopiesIn(e, B2)]
-B1 (+) B2 == Cup(Bag(B1), Bag(B2))
+B1 (+) B2 ==
+  IF IsABag(B1) /\ IsABag(B2)
+  THEN [e \in DOMAIN B1 \cup DOMAIN B2 |-> CopiesIn(e, B1) + CopiesIn(e, B2)]
+  ELSE NoBag
 B1 (-) B2 ==
   [e \in {d \in DOMAIN B1 : B1[d] - CopiesIn(d, B2) > 0} |-> B1[e] - CopiesIn(e, B2)]
 B1 \sqsubseteq B2 == \A e \in DOMAIN B1 : B1[e] \leq CopiesIn(e, B2)
 
-RECURSIVE Union(_)
-LOCAL Union(S) ==
-  IF S = {} THEN EmptyBag
-  ELSE LET B == CHOOSE B \in S : TRUE IN Cup(B, Union(S \ {B}))
-BagUnion(S) == Union(S)
+RECURSIVE Copies(_, _)
+LOCAL Copies(e, S) ==
+  IF S = {} THEN 0
+  ELSE LET B == CHOOSE B \in S : TRUE IN CopiesIn(e, B) + Copies(e, S \ {B})
+BagUnion(S) == [e \in UNION {DOMAIN B : B \in S} |-> Copies(e, S)]
 
 BagOfAll(F(_), B) ==
   [e \in {F(d) : d \in DOMAIN B} |-> Sum(B, {d \in DOMAIN B : F(d) = e})]

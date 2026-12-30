@@ -197,3 +197,18 @@ fn typed_errors_do_not_leak_exit_codes() {
         "expected typed config error"
     );
 }
+
+#[test]
+fn check_supplies_the_bags_module() {
+    let spec = "---- MODULE Spec ----\nEXTENDS Bags\nVARIABLE b\nInit == b = EmptyBag\n\
+        Next == b' = SetToBag({1, 2})\nInv == BagCardinality(b (+) b) \\in {0, 4}\n====\n";
+    let sources = Sources::from_modules("Spec", [("Spec", spec)]);
+    let report = check(
+        &sources,
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        &CheckOptions::new(),
+    )
+    .unwrap();
+    assert_eq!(report.status, CheckStatus::Satisfied);
+    assert_eq!(report.distinct_states, 2);
+}

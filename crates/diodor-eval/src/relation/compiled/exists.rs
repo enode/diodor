@@ -1356,10 +1356,15 @@ pub(super) fn materialize_static_domain<'ast, 'src>(
     let domain = run
         .eval(domain_expr, crate::View::default().in_scope(scope))
         .ok()?;
-    let mut cursor = run
-        .binding_cursor(domain, span, 0)
-        .ok()?
-        .with_record_binding_order();
+    let mut cursor = crate::compounds::SetCursor::new(
+        &run,
+        &domain,
+        diodor_values::Enumeration::Bindings,
+        span,
+        0,
+    )
+    .ok()?
+    .with_record_binding_order();
     let mut values = Vec::new();
     while let Some(value) = cursor.next(&mut run).ok()? {
         if values.len() >= MAX_STATIC_EXISTS_ELEMENTS {

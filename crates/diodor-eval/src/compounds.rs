@@ -60,17 +60,6 @@ impl Deferred<'_, '_> {
             _ => Kind::Set,
         }
     }
-
-    /// Whether enumerating this set lazily can yield one element twice.
-    pub(crate) fn may_repeat(&self) -> bool {
-        match self {
-            Self::Map { .. } => true,
-            Self::Filter { domain, .. } => {
-                matches!(domain, Datum::Deferred(set) if set.may_repeat())
-            }
-            _ => false,
-        }
-    }
 }
 
 impl<'ast, 'src> From<Deferred<'ast, 'src>> for Datum<'ast, 'src> {

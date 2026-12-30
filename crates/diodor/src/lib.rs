@@ -549,6 +549,33 @@ impl fmt::Display for provider::Diagnostic {
     }
 }
 
+/// The identifiers of TLC's `Bags.tla` in order of first use. TLC interns them
+/// when a specification imports the module, which decides how strings with the
+/// same spelling compare.
+pub(crate) const BAGS_IDENTIFIER_ORDER: &str = r"---- MODULE Bags ----
+LOCAL INSTANCE Naturals
+IsABag(B) == {n \in Nat : n > 0}
+BagToSet(B) == B
+SetToBag(S) == {e : e \in S}
+BagIn(e, B) == B
+EmptyBag == 0
+B1 (+) B2 == B1
+B1 (-) B2 == LET B == B1 IN {d \in B : B2}
+LOCAL Sum(f) == LET DSum[S \in f] == LET elt == f IN elt IN DSum
+BagUnion(S) == S
+B1 \sqsubseteq B2 == B1
+SubBag(B) ==
+  LET RemoveFromDom(x, f) == [y \in f |-> x]
+      Combine(x, BagSet) == {i : i \in BagSet}
+      Biggest == LET Range == B IN CHOOSE r \in Range : \A s \in Range : r
+      RSB[BB \in B] == BB
+  IN RSB
+BagOfAll(F(_), B) == B
+BagCardinality(B) == B
+CopiesIn(e, B) == B
+====
+";
+
 pub(crate) fn prepare_startup(
     model: &mut diodor_model::Model<'_, '_, '_, '_>,
     order: &mut diodor_order::FreshOrder,

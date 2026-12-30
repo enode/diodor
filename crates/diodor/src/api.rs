@@ -60,16 +60,17 @@ pub fn check(
     }
     let config =
         diodor_config::parse(cfg_text).map_err(|error| CheckError::Config(error.to_string()))?;
-    let modules = parse_source_modules(sources)?;
+    let mut modules = parse_source_modules(sources)?;
+    diodor_model::add_embedded_modules(&mut modules);
     let program = Program::check(sources.root(), &modules).map_err(|e| map_bind_error(&e))?;
     let executable = program.lower().map_err(|e| map_bind_error(&e))?;
     let mut model = executable.bind(&config).map_err(|e| map_bind_error(&e))?;
 
     crate::clear_worker_caches();
     let mut order = FreshOrder::compute(&config, sources.root(), |name| {
-        sources.get(name).or_else(|| {
-            (name == "Bags").then_some("---- MODULE Bags ----\nLOCAL INSTANCE Naturals\n====\n")
-        })
+        sources
+            .get(name)
+            .or_else(|| (name == "Bags").then_some(crate::BAGS_IDENTIFIER_ORDER))
     })
     .map_err(|error| CheckError::Unsupported(error.to_string()))?;
 

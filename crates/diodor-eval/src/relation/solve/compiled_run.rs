@@ -1,4 +1,5 @@
 use diodor_syntax::{Bound, Expr, Span};
+use diodor_values::Enumeration;
 
 use super::super::{Candidate, Effect, Event, Phase};
 use super::delta_exists::build_exists_product;
@@ -601,9 +602,10 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             depth: entry.depth + 1,
         };
         let cursor_res = run.eval(expr, view).and_then(|domain| {
-            Ok(run
-                .binding_cursor(domain, span, entry.depth + 1)?
-                .with_record_binding_order())
+            Ok(
+                SetCursor::new(&run, &domain, Enumeration::Bindings, span, entry.depth + 1)?
+                    .with_record_binding_order(),
+            )
         });
         self.remaining = run.remaining;
         if self.evaluator.effects.len() > effect_start {

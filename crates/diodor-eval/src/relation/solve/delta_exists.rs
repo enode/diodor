@@ -1,4 +1,5 @@
 use diodor_syntax::{Binder, Bound, Expr, Span};
+use diodor_values::Enumeration;
 
 use std::ops::ControlFlow;
 
@@ -7,8 +8,8 @@ use super::delta::{DeltaKernel, DeltaRunState, record_direct_event_state};
 use super::direct_exec::{apply_outer_unchanged, run_direct_ops};
 use super::vm_bridge::{VmActionCheck, VmExistsStep, try_exists_vm_delta, try_run_multi_vm_delta};
 use super::{Goal, Halt, Mode, SearchResult, Site, Solver};
-use crate::compounds::{ProductCursor, SetCursor};
-use crate::environment::{Binding, Scope};
+use crate::compounds::{Deferred, ProductCursor, SetCursor};
+use crate::environment::{Binding, Datum, Scope};
 use crate::error::Result as EvalResult;
 use crate::{BindingCacheSlot, CachePolicy, Context, Run, ValueFrame, View};
 
@@ -303,10 +304,20 @@ pub(super) fn build_exists_product<'ast, 'src>(
     let mut columns = Vec::new();
     for bound in bounds {
         run.spend(1, bound.span)?;
-        let value = run.eval(&bound.domain, view)?;
-        let cursor = run
-            .binding_cursor(value, bound.domain.span, view.depth)?
-            .with_record_binding_order();
+        let mut value = run.eval(&bound.domain, view)?;
+        if let Datum::Deferred(set) = &value
+            && matches!(set.as_ref(), Deferred::Map { .. })
+        {
+            value = run.force_set(set, bound.domain.span, view.depth)?.into();
+        }
+        let cursor = SetCursor::new(
+            run,
+            &value,
+            Enumeration::Bindings,
+            bound.domain.span,
+            view.depth,
+        )?
+        .with_record_binding_order();
         if let Binder::Names(names) = &bound.binder {
             columns.extend(std::iter::repeat_n(cursor, names.len()));
         }
@@ -476,9 +487,10 @@ pub(super) fn open_exists_cursor_delta<'ast, 'src, B>(
         depth: entry.depth + 1,
     };
     let cursor_res = run.eval(expr, view).and_then(|domain| {
-        Ok(run
-            .binding_cursor(domain, span, entry.depth + 1)?
-            .with_record_binding_order())
+        Ok(
+            SetCursor::new(&run, &domain, Enumeration::Bindings, span, entry.depth + 1)?
+                .with_record_binding_order(),
+        )
     });
     *remaining = run.remaining;
     if evaluator.effects.len() > effect_start {

@@ -21,9 +21,6 @@ pub(crate) struct SetCursor<'ast, 'src> {
     depth: usize,
     rank_record_bindings: bool,
     min_card: u32,
-    /// Drop repeated elements, as TLC does before it loops over a set of tuples,
-    /// records or functions.
-    distinct: bool,
 }
 
 #[derive(Clone)]
@@ -127,26 +124,6 @@ struct FilterCursor<'ast, 'src> {
     primed: bool,
 }
 
-impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
-    /// Enumerate `set` to bind its elements in a relation. Every image of a
-    /// mapped set is evaluated first, and each distinct element is visited
-    /// once, in normalized order.
-    pub(crate) fn binding_cursor(
-        &mut self,
-        set: Datum<'ast, 'src>,
-        span: Span,
-        depth: usize,
-    ) -> Result<SetCursor<'ast, 'src>> {
-        let set = match &set {
-            Datum::Deferred(deferred) if deferred.may_repeat() => {
-                self.force_set(deferred, span, depth)?.into()
-            }
-            _ => set,
-        };
-        SetCursor::new(self, &set, Enumeration::Bindings, span, depth)
-    }
-}
-
 impl<'ast, 'src> SetCursor<'ast, 'src> {
     pub(crate) fn new(
         run: &Run<'_, '_, '_, 'ast, 'src>,
@@ -197,7 +174,6 @@ impl<'ast, 'src> SetCursor<'ast, 'src> {
             depth,
             rank_record_bindings: false,
             min_card: 0,
-            distinct: false,
         })
     }
 
@@ -238,10 +214,6 @@ impl<'ast, 'src> SetCursor<'ast, 'src> {
         }
         if let CursorState::Unopened(set) = &self.state {
             self.state = match set {
-                Datum::Deferred(set) if self.distinct && set.may_repeat() => {
-                    let values = run.force_set(set, span, self.depth)?;
-                    Self::new(run, &values.into(), self.order, span, self.depth)?.state
-                }
                 Datum::Deferred(set) if set.kind() == Kind::Set => self.open(run, set)?,
                 _ => Self::new(run, set, self.order, span, self.depth)?.state,
             };
@@ -352,10 +324,7 @@ impl<'ast, 'src> SetCursor<'ast, 'src> {
             )?),
             Deferred::RecordSet(fields) => self.open_record(run, fields, depth)?,
             Deferred::FunctionSet { domain, range } => {
-                let mut domain = Self {
-                    distinct: true,
-                    ..cursor(run, domain)?
-                };
+                let mut domain = cursor(run, domain)?;
                 let mut keys = Vec::new();
                 while let Some(key) = domain.next(run)? {
                     keys.push(key);
@@ -880,7 +849,6 @@ impl<'ast, 'src> ProductCursor<'ast, 'src> {
                 span,
                 rank_record_bindings: false,
                 min_card: 0,
-                distinct: !first_fastest,
             });
         }
         Ok(Self::new(sources, first_fastest))
