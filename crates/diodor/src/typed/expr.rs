@@ -380,8 +380,42 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 let keys = Value::set(fields.keys.iter().cloned());
                 self.build.guarded(failure, Val::Const(keys))
             }
+            OperatorKind::BigUnion => self.union_of(operand, at),
+            OperatorKind::Unchanged => {
+                let mut next = at.clone();
+                next.primed = true;
+                let (now, next) = (
+                    self.expression(operand, at)?,
+                    self.expression(operand, &next)?,
+                );
+                self.build.equal(&now, &next).map(Val::Truth)
+            }
             _ => Err(Decline("unsupported prefix operator")),
         }
+    }
+
+    fn union_of(&mut self, operand: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Val> {
+        let (parts, failure) = match &ungroup(operand).kind {
+            ExprKind::Set(items) => {
+                let present = self.build.graph.truth(true);
+                let values = self.expressions(items, at)?;
+                let parts = values.into_iter().map(|value| (present, value)).collect();
+                (parts, None)
+            }
+            ExprKind::SetMap { element, bounds } => self.images(element, bounds, at)?,
+            _ => {
+                let sets = self.expression(operand, at)?;
+                if sets.is_fail() {
+                    return Ok(Val::Fail);
+                }
+                let failure = self.build.failure(&sets);
+                let each = self.build.each(&sets)?.into_iter();
+                let parts = each.map(|(present, set)| (present, Val::Const(set)));
+                (parts.collect(), failure)
+            }
+        };
+        let union = self.build.union(&parts)?;
+        self.build.guarded(failure, union)
     }
 
     fn junction(
@@ -638,6 +672,18 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         bounds: &'m [Bound<'p>],
         at: &Place<'m, 'p>,
     ) -> Result<Val> {
+        let (parts, failure) = self.images(element, bounds, at)?;
+        let set = self.build.collect(&parts)?;
+        self.build.guarded(failure, set)
+    }
+
+    /// The images of a mapped set, each with the condition for its presence.
+    fn images(
+        &mut self,
+        element: &'m Expr<'p>,
+        bounds: &'m [Bound<'p>],
+        at: &Place<'m, 'p>,
+    ) -> Result<(Vec<(Node, Val)>, Option<Node>)> {
         let Rows { rows, failure } = self.rows(bounds, at)?;
         let mut parts = Vec::with_capacity(rows.len());
         for row in rows {
@@ -646,8 +692,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             })?;
             parts.push((row.present, value));
         }
-        let set = self.build.collect(&parts)?;
-        self.build.guarded(failure, set)
+        Ok((parts, failure))
     }
 
     fn function(

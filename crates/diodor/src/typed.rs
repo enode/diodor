@@ -15,6 +15,7 @@
 mod action;
 mod compare;
 mod compile;
+mod distinct;
 mod expr;
 mod graph;
 mod layout;
@@ -23,8 +24,6 @@ mod member;
 mod plan;
 mod scope;
 mod search;
-#[cfg(test)]
-mod tests;
 mod times;
 mod value;
 

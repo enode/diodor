@@ -53,6 +53,19 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             } if matches!(operator.kind, OperatorKind::And | OperatorKind::Or) => {
                 self.times_all(operator.kind == OperatorKind::And, &[left, right], at)
             }
+            ExprKind::Binary {
+                left,
+                operator,
+                right,
+            } if operator.kind == OperatorKind::Implies => {
+                let condition = self.condition(left, at)?;
+                let held = self.assuming(condition, true, |this| this.times(right, at))?;
+                let one = self.constant_times(1);
+                Ok(Times {
+                    node: self.build.graph.select(condition, held.node, one.node),
+                    most: held.most.max(1),
+                })
+            }
             ExprKind::If {
                 condition,
                 then_branch,

@@ -312,6 +312,27 @@ impl Builder<'_> {
         self.guarded(failure, Val::Set(universe, bits))
     }
 
+    /// The union of the sets whose conditions hold.
+    pub(super) fn union(&mut self, parts: &[(Node, Val)]) -> Result<Val> {
+        let none = Val::Const(Value::empty_set());
+        let mut union = none.clone();
+        let mut failure = None;
+        for (present, set) in parts {
+            if self.graph.is_false(*present) {
+                continue;
+            }
+            let part = self.select(*present, set, &none)?;
+            if part.is_fail() {
+                return Ok(Val::Fail);
+            }
+            let fails = self.failure(&part);
+            failure = self.either_failure(failure, fails);
+            let (universe, a, b) = self.aligned(&union, &part)?;
+            union = Val::Set(universe, self.graph.join(a, b));
+        }
+        self.guarded(failure, union)
+    }
+
     fn singles(&mut self, universe: &Universe, values: &[Value], index: Node) -> Node {
         let entries = values
             .iter()

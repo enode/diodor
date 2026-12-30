@@ -8,6 +8,7 @@ use std::rc::Rc;
 use diodor_syntax::{CaseArm, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
 
 use super::compile::{Compiler, Place, Successor};
+use super::distinct::Form;
 use super::expr::{Row, Rows};
 use super::graph::Node;
 use super::scope::{Binding, Callee, Flags, declaration, define, find, ungroup};
@@ -78,6 +79,10 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         place: &Place<'m, 'p>,
         then: Then<'_, 'm, 'p, 'n, L>,
     ) -> Result<Step<L>> {
+        // Once every variable has a value, TLC only tests what remains.
+        if place.successor.iter().all(Option::is_some) {
+            return self.guard(expr, place, then);
+        }
         match &expr.kind {
             ExprKind::Group(inner) => self.action(inner, place, then),
             ExprKind::Let { definitions, body } => {
@@ -99,6 +104,15 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             } => match operator.kind {
                 OperatorKind::And => self.in_turn(&[left, right], place, then),
                 OperatorKind::Or => self.any_of(&[left, right], place, then),
+                OperatorKind::Implies => {
+                    let condition = self.condition(left, place)?;
+                    self.either(
+                        condition,
+                        |this, then| this.action(right, place, then),
+                        |this, then| then(this, &place.successor),
+                        then,
+                    )
+                }
                 OperatorKind::Equal | OperatorKind::In => {
                     match unassigned(left, &place.successor) {
                         Some(slot) if operator.kind == OperatorKind::Equal => {
@@ -362,6 +376,12 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 operator,
                 right,
             } if operator.kind == OperatorKind::And => any(self, &[left, right], place)?,
+            ExprKind::Binary {
+                operator, right, ..
+            } if operator.kind == OperatorKind::Implies => {
+                self.deep_flags(expr, &place.scope).has(Flags::PRIMED)
+                    || self.branches(right, place)?
+            }
             ExprKind::Binary { operator, .. } if operator.kind != OperatorKind::Or => {
                 self.deep_flags(expr, &place.scope).has(Flags::PRIMED)
             }
@@ -452,6 +472,9 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         place: &Place<'m, 'p>,
         then: Then<'_, 'm, 'p, 'n, L>,
     ) -> Result<Step<L>> {
+        if self.form(set, place)? == Form::Repeats {
+            return Err(Decline("assignment from a set that can repeat elements"));
+        }
         let set = self.expression(set, place)?;
         if set.is_fail() {
             let fail = self.build.graph.fail();

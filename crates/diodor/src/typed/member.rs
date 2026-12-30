@@ -1,7 +1,7 @@
 //! Membership in sets that are not built, and standard operators.
 //!
 //! `[S -> T]`, `SUBSET S`, `[a : S]` and `Nat` are never enumerated. TLC still
-//! evaluates the sets they are made of, so those must not be able to fail.
+//! evaluates the sets they are made of, so the test fails where those do.
 
 use diodor_syntax::{Bound, Expr, ExprKind, OperatorKind};
 use diodor_values::{Kind, Value};
@@ -131,36 +131,34 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         Ok(Some((special, at.clone())))
     }
 
-    /// Decline unless evaluating the parts of a set always succeeds.
-    fn settled(&mut self, set: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<()> {
+    /// Fails where evaluating a part of the set fails, as TLC evaluates every
+    /// part even if the first one decides the membership.
+    fn settled(&mut self, set: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Option<Node>> {
         let Some((special, place)) = self.special(set, at)? else {
             let value = self.expression(set, at)?;
-            return match self.build.failure(&value) {
-                Some(_) => Err(Decline("membership in a set that can fail")),
-                None => Ok(()),
-            };
+            return Ok(self.build.failure(&value));
         };
-        match special {
-            Special::Functions(a, b) | Special::Combined(_, a, b) => {
-                self.settled(a, &place)?;
-                self.settled(b, &place)
-            }
+        let parts = match special {
+            Special::Functions(a, b) | Special::Combined(_, a, b) => vec![a, b],
             Special::Interval(low, high) => {
-                for bound in [low, high] {
-                    let value = self.expression(bound, &place)?;
-                    if self.build.failure(&value).is_some() {
-                        return Err(Decline("interval whose bounds can fail"));
-                    }
-                }
-                Ok(())
+                let (low, high) = (
+                    self.expression(low, &place)?,
+                    self.expression(high, &place)?,
+                );
+                let (low, high) = (self.build.failure(&low), self.build.failure(&high));
+                return Ok(self.build.either_failure(low, high));
             }
-            Special::Records(fields) => fields
-                .iter()
-                .try_for_each(|field| self.settled(&field.value, &place)),
-            Special::Subsets(set) => self.settled(set, &place),
-            Special::Filter(bound, _) => self.settled(&bound.domain, &place),
-            Special::Integers | Special::Naturals | Special::Strings => Ok(()),
+            Special::Records(fields) => fields.iter().map(|field| &field.value).collect(),
+            Special::Subsets(set) => vec![set],
+            Special::Filter(bound, _) => vec![&bound.domain],
+            Special::Integers | Special::Naturals | Special::Strings => Vec::new(),
+        };
+        let mut failure = None;
+        for part in parts {
+            let next = self.settled(part, &place)?;
+            failure = self.build.either_failure(failure, next);
         }
+        Ok(failure)
     }
 
     /// Whether `item` is in the set `set` evaluates to.
@@ -173,11 +171,10 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         if item.is_fail() {
             return Ok(self.build.graph.fail());
         }
-        if self.special(set, at)?.is_some() {
-            self.settled(set, at)?;
-        }
+        let settled = self.settled(set, at)?;
         let node = self.member_settled(item, set, at)?;
         let failure = self.build.failure(item);
+        let failure = self.build.either_failure(settled, failure);
         Ok(self.build.guarded_node(failure, node))
     }
 
@@ -303,11 +300,10 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         if set.is_fail() {
             return Ok(self.build.graph.fail());
         }
-        if self.special(of, at)?.is_some() {
-            self.settled(of, at)?;
-        }
+        let settled = self.settled(of, at)?;
         let node = self.subset_settled(set, of, at)?;
         let failure = self.build.failure(set);
+        let failure = self.build.either_failure(settled, failure);
         Ok(self.build.guarded_node(failure, node))
     }
 
