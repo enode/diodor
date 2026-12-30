@@ -18,6 +18,7 @@ mod compile;
 mod distinct;
 mod expr;
 mod graph;
+mod keys;
 mod layout;
 mod machine;
 mod member;

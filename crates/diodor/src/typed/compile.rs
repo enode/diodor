@@ -277,6 +277,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 Evaluated::Symbolic => return Ok(None),
             }
         }
+        self.build.meet(results.iter().flatten())?;
         self.build.lookup(&results, index).map(Some)
     }
 

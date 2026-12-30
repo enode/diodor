@@ -189,6 +189,10 @@ fn an_interval_is_not_compared_with_model_values() {
         r"<<x>> # [i \in {m} |-> x]",
         r"[i \in 2..2 |-> x] # [i \in {m} |-> x]",
         r"[i \in 2..2 |-> x] \notin {[i \in {m} |-> 0]}",
+        r"(IF x = 0 THEN [i \in {1} |-> 0] ELSE <<0>>) # [i \in {m} |-> 0]",
+        r"<<x, [i \in 1..1 |-> 0]>> # <<x, [i \in {m} |-> 0]>>",
+        r"[k \in {[i \in {m} |-> 0], [i \in {1} |-> 0]} |-> x][<<0>>] = x",
+        r"\E f \in {[i \in 1..1 |-> 0], [i \in {m} |-> 0]} : f # <<>> \/ x > 9",
     ] {
         let body = format!(
             "CONSTANT m\nVARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == {inv}"

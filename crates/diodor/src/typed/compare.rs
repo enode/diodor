@@ -30,6 +30,7 @@ impl Builder<'_> {
 
     fn equal_parts(&mut self, a: &Val, b: &Val) -> Result<Node> {
         if let (Val::Const(a), Val::Const(b)) = (a, b) {
+            self.meet([a, b])?;
             return Ok(match self.native.eq(a, b) {
                 Ok(equal) => self.graph.truth(equal),
                 Err(_) => self.graph.fail(),
@@ -84,7 +85,9 @@ impl Builder<'_> {
             super::value::constant_map(keys, vec![Value::int(0); keys.len()])
                 .ok_or(Decline("function domain"))
         };
-        match self.native.eq(&blank(&a.keys)?, &blank(&b.keys)?) {
+        let (a, b) = (blank(&a.keys)?, blank(&b.keys)?);
+        self.meet([&a, &b])?;
+        match self.native.eq(&a, &b) {
             Ok(false) => Ok(self.graph.truth(false)),
             _ => Err(Decline("comparison of different domains")),
         }
@@ -95,6 +98,7 @@ impl Builder<'_> {
         let (Some(left), Some(right)) = (self.cases(a, MAX_CASES), self.cases(b, MAX_CASES)) else {
             return Err(Decline("comparison of values with too many cases"));
         };
+        self.meet(left.0.iter().chain(&right.0))?;
         for (many, one) in [(&left, &right), (&right, &left)] {
             if let [only] = &one.0[..]
                 && let Some(node) = self.equal_constant(&many.0, many.1, only)
@@ -154,6 +158,8 @@ impl Builder<'_> {
             let Some((values, index)) = self.cases(item, MAX_CASES) else {
                 return self.member_by_element(item, &Val::Const(set.clone()));
             };
+            let single = Value::set(values.iter().cloned());
+            self.meet([set, &single])?;
             let entries = values
                 .iter()
                 .map(|value| self.native.contains(set, value).ok().map(Word::from))
@@ -164,6 +170,7 @@ impl Builder<'_> {
         let Some((values, index)) = self.cases(item, MAX_CASES) else {
             return self.member_by_element(item, set);
         };
+        self.meet(values.iter().chain(&universe.values))?;
         if !self.comparable(&values, &universe.values) {
             return Err(Decline("membership of a value of another type"));
         }

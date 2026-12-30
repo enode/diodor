@@ -266,6 +266,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         let failure = self.build.failure(key);
         let value = if let Some(fields) = Builder::fields(target) {
             if let Val::Const(key) = key {
+                self.build.meet(fields.keys.iter().chain([key]))?;
                 fields.get(key).cloned().unwrap_or(Val::Fail)
             } else {
                 self.select_field(&fields, key)?

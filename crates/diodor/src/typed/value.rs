@@ -11,6 +11,7 @@ use std::sync::Arc;
 use diodor_values::{Enumeration, Kind, Native, Value, ValueKey};
 
 use super::graph::{Graph, Node, Op, Word};
+use super::keys::clash;
 use super::{Decline, Result};
 
 /// Largest universe of a set, one bit for each element.
@@ -165,7 +166,16 @@ impl Builder<'_> {
         Ok(elements)
     }
 
+    /// Decline values that TLC might not be able to compare.
+    pub(super) fn meet<'v>(&self, values: impl IntoIterator<Item = &'v Value>) -> Result<()> {
+        if clash(self.native, values) {
+            return Err(Decline("functions of integers and of model values"));
+        }
+        Ok(())
+    }
+
     pub(super) fn universe(&self, values: Vec<Value>) -> Result<Rc<Universe>> {
+        self.meet(&values)?;
         let values = self.elements(&Value::set(values))?;
         let index = values
             .iter()
