@@ -720,7 +720,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         else {
             return Ok(None);
         };
-        let mut nums = Vec::with_capacity(elements.len());
+        let mut nums = Vec::new();
         for elem in elements {
             let Ok(val) = self.evaluator.native.apply(func, &elem) else {
                 return Ok(None);
@@ -758,14 +758,17 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         if set.kind() != diodor_values::Kind::Set {
             return Ok(None);
         }
-        let elements: Vec<Value> = self
+        let elements = self
             .evaluator
             .native
             .enumerate(&set, diodor_values::Enumeration::Normalized)
-            .at(span)?
-            .collect();
-        if elements.is_empty() {
+            .at(span)?;
+        if elements.len() == 0 {
             return Ok(Some(Value::int(0)));
+        }
+        if pat.recursion_first {
+            // Nothing is read until the recursion has emptied the set.
+            self.spend(elements.len(), span)?;
         }
         let function = self.eval(arguments.get(pat.func_arg_idx), view)?;
         if let Datum::Finite(function) = &function
@@ -773,18 +776,36 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         {
             return Ok(Some(sum));
         }
-        let mut terms = Vec::with_capacity(elements.len());
-        for element in &elements {
-            self.spend(2, span)?;
-            let term = self.index(function.clone(), element, view, span)?;
-            terms.push(self.force(term, span, view.depth)?);
-        }
         let plus = Builtin::Binary(OperatorKind::Plus);
         let mut sum = Datum::Finite(Value::int(0));
-        for term in terms.into_iter().rev() {
-            sum = self.builtin(plus, &[term.into(), sum], span, view.depth)?;
+        if pat.recursion_first {
+            let elements: Vec<Value> = elements.collect();
+            for element in elements.iter().rev() {
+                let term = self.summed_term(&function, element, view, span)?;
+                sum = self.builtin(plus, &[sum, term], span, view.depth)?;
+            }
+        } else {
+            let mut terms = Vec::new();
+            for element in elements {
+                terms.push(self.summed_term(&function, &element, view, span)?);
+            }
+            for term in terms.into_iter().rev() {
+                sum = self.builtin(plus, &[term, sum], span, view.depth)?;
+            }
         }
         self.force(sum, span, view.depth).map(Some)
+    }
+
+    fn summed_term(
+        &mut self,
+        function: &Datum<'ast, 'src>,
+        element: &Value,
+        view: View<'_, 'ast, 'src>,
+        span: Span,
+    ) -> Result<Datum<'ast, 'src>> {
+        self.spend(2, span)?;
+        let term = self.index(function.clone(), element, view, span)?;
+        self.force(term, span, view.depth).map(Datum::Finite)
     }
 
     pub(crate) fn apply(
@@ -874,6 +895,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
 pub(crate) struct SetSumPattern {
     pub(crate) func_arg_idx: usize,
     pub(crate) set_arg_idx: usize,
+    /// Whether the recursive call is the left operand of the addition.
+    pub(crate) recursion_first: bool,
     /// The addition in the recursive branch.
     pub(crate) sum_span: Span,
 }
@@ -1117,25 +1140,26 @@ fn match_set_sum_else<'ast, 'src>(
     }
     let (add_l, add_r) = match_plus_expr(let_body, env)?;
     let elem = x_name.text;
-    let ok = (is_func_index(add_l, func_param, elem)
-        && is_recursive_sum_call(
-            add_r,
+    let calls_itself = |expr| {
+        is_recursive_sum_call(
+            expr,
             self_body,
             (func_param, set_param, elem),
             (func_arg_idx, set_arg_idx),
             env,
-        ))
-        || (is_func_index(add_r, func_param, elem)
-            && is_recursive_sum_call(
-                add_l,
-                self_body,
-                (func_param, set_param, elem),
-                (func_arg_idx, set_arg_idx),
-                env,
-            ));
-    ok.then_some(SetSumPattern {
+        )
+    };
+    let recursion_first = if is_func_index(add_l, func_param, elem) && calls_itself(add_r) {
+        false
+    } else if is_func_index(add_r, func_param, elem) && calls_itself(add_l) {
+        true
+    } else {
+        return None;
+    };
+    Some(SetSumPattern {
         func_arg_idx,
         set_arg_idx,
+        recursion_first,
         sum_span: let_body.span,
     })
 }

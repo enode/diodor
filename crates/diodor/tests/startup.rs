@@ -487,3 +487,32 @@ Inv == /\ LET D == Print(x + 7, {{1}}) IN Sum(<<1>>, D) = 1
         .collect();
     assert_eq!(printed, ["7  {1}", "21", "23"], "{out}");
 }
+
+#[test]
+fn a_recursive_sum_with_the_recursion_on_the_left_reads_the_last_key_first() {
+    let body = r#"RECURSIVE Sum(_, _)
+Sum(f, S) == IF S = {} THEN 0 ELSE LET e == CHOOSE e \in S : TRUE IN Sum(f, S \ {e}) + f[e]
+Name(i) == IF i = 1 THEN "a" ELSE "b"
+Init == x = "0"
+Next == UNCHANGED x
+Inv == /\ Sum([i \in 1..2 |-> IF PrintT(Name(i) \o x) THEN i ELSE 0], {1, 2}) = 3
+       /\ (CHOOSE t \in {"a" \o x, "b" \o x} : TRUE) = "b0""#;
+    let (exit, out) = check("Integers, Sequences, TLC", body, "INVARIANT Inv\n");
+    assert_eq!(exit, 0, "{out}");
+    assert!(
+        out.find("\"b0\"").unwrap() < out.find("\"a0\"").unwrap(),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_recursive_sum_over_a_huge_interval_reaches_the_work_limit() {
+    let body = r"RECURSIVE Sum(_, _)
+Sum(f, S) == IF S = {} THEN 0 ELSE LET e == CHOOSE e \in S : TRUE IN f[e] + Sum(f, S \ {e})
+Init == x = 1000000000
+Next == UNCHANGED x
+Inv == Sum([i \in 1..x |-> IF i > 0 THEN 0 ELSE 1], 1..x) = 0";
+    let (exit, out) = check("Integers", body, "INVARIANT Inv\n");
+    assert_eq!(exit, 4, "{out}");
+    assert!(out.contains("evaluation work limit reached"), "{out}");
+}
