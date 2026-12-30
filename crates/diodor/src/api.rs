@@ -27,7 +27,8 @@ pub use crate::{
 /// Returns a [`CheckError`] if any module fails to parse, fails semantic checking,
 /// or fails level inference.
 pub fn inspect(sources: &Sources) -> Result<ModuleInfo, CheckError> {
-    let modules = parse_source_modules(sources)?;
+    let mut modules = parse_source_modules(sources)?;
+    diodor_model::add_embedded_modules(&mut modules);
     let program = Program::check(sources.root(), &modules).map_err(|e| map_bind_error(&e))?;
     let executable = program.lower().map_err(|e| map_bind_error(&e))?;
     let levels = executable

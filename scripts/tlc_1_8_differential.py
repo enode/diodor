@@ -896,6 +896,115 @@ Grows == [][(seen \subseteq seen') /\ (x' # x => @USE@)]_vars
     ]
 
 
+def bag_cases() -> list[SpecCase]:
+    """Every operator of the standard Bags module, on bags that change."""
+    header = """EXTENDS Integers, Bags
+VARIABLES b, c
+Init == b = EmptyBag /\\ c = SetToBag({1, 2})
+Next == \\/ /\\ BagCardinality(b) < 3
+           /\\ \\E i \\in 1 .. 3 : b' = b (+) SetToBag({i})
+           /\\ UNCHANGED c
+        \\/ /\\ c' = c (-) b
+           /\\ UNCHANGED b
+"""
+    sampled = [
+        ("typed", r"IsABag(b) /\ IsABag(c) /\ ~IsABag([i \in {1} |-> 0])"),
+        ("in", r"\A i \in 1 .. 3 : BagIn(i, b) <=> CopiesIn(i, b) > 0"),
+        ("to_set", r"BagToSet(b) \subseteq 1 .. 3 /\ BagToSet(EmptyBag) = {}"),
+        ("union", r"BagCardinality(BagUnion({b, c})) \leq 5 /\ BagUnion({}) = EmptyBag /\ BagUnion({b, b}) = b"),
+        ("subset", r"(c (-) b) \sqsubseteq c /\ (b \sqsubseteq b (+) c)"),
+        ("subset_violated", r"c \sqsubseteq b (+) SetToBag({1})"),
+        ("sub_bag", r"\A s \in SubBag(b) : s \sqsubseteq b"),
+        ("sub_bag_size", r"BagCardinality(b) = 3 /\ BagToSet(b) = {1} => SubBag(b) = {EmptyBag, SetToBag({1}), [i \in {1} |-> 2], b}"),
+        ("of_all", r"LET Half(i) == i \div 2 IN BagCardinality(BagOfAll(Half, b)) = BagCardinality(b) /\ CopiesIn(1, BagOfAll(Half, b)) = CopiesIn(2, b) + CopiesIn(3, b)"),
+        ("aliases", r"b \oplus c = b (+) c /\ (c \ominus b) = (c (-) b)"),
+        ("violated", "BagCardinality(b) < 3"),
+        ("function_value", r"b (+) c = [i \in BagToSet(b) \cup BagToSet(c) |-> CopiesIn(i, b) + CopiesIn(i, c)]"),
+        ("cardinality_error", r"BagCardinality([i \in {1} |-> 0]) = 0"),
+        ("plus_error", r"b (+) [i \in {1} |-> 0] = b"),
+        ("zero_subset", r"[i \in {9} |-> 0] \sqsubseteq b"),
+    ]
+    cases = [
+        SpecCase(
+            f"bags_{name}",
+            f"---- MODULE Spec ----\n{header}Inv == {invariant}\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, invariant in sampled
+    ]
+    messages = r"""---- MODULE Spec ----
+EXTENDS Naturals, FiniteSets, TLC
+CONSTANT Nodes
+VARIABLES net, seen
+B == INSTANCE Bags
+LOCAL INSTANCE Bags
+Msg == [from : Nodes, n : 0 .. 1]
+Init == net = EmptyBag /\ seen = {}
+Send(p) == BagCardinality(net) < 2 /\ \E n \in 0 .. 1 : net' = net (+) SetToBag({[from |-> p, n |-> n]}) /\ UNCHANGED seen
+Receive(m) == BagIn(m, net) /\ net' = net (-) SetToBag({m}) /\ seen' = seen \cup {m.from}
+Next == (\E p \in Nodes : Send(p)) \/ (\E m \in BagToSet(net) : Receive(m))
+Inv == B!BagCardinality(net) \leq 2 /\ BagToSet(net) \subseteq Msg
+Sym == Permutations(Nodes)
+====
+"""
+    cases.append(
+        SpecCase(
+            "bags_messages_with_symmetry",
+            messages,
+            "CONSTANT Nodes = {n1, n2}\nINIT Init\nNEXT Next\nINVARIANT Inv\nSYMMETRY Sym\n",
+        )
+    )
+    return cases
+
+
+def repeated_element_cases() -> list[SpecCase]:
+    """Sets such as {F(x) : x \\in S} where two elements of S have one image.
+
+    TLC visits each distinct element once, whether it binds the element or
+    builds a function, tuple or record from it.
+    """
+    halves = r"{Half(d) : d \in s}"
+    sets = {
+        "map": halves,
+        "filter": rf"{{e \in {halves} : e >= 0}}",
+        "pairs": rf"{{<<Half(x), Half(y)>> : x \in s, y \in s}}",
+        "product": rf"{halves} \X {halves}",
+        "records": f"[a : {halves}, b : {halves}]",
+        "functions": f"[{halves} -> {halves}]",
+        "subsets": f"SUBSET {halves}",
+    }
+    header = r"""EXTENDS Integers, FiniteSets
+VARIABLES s, f
+Half(i) == i \div 2
+"""
+    behaviors = {
+        "init": ("s = {0, 1, 2, 3} /\\ f \\in @", "UNCHANGED <<s, f>>", "TRUE"),
+        "next": (
+            "s = {0, 1, 2, 3} /\\ f = {}",
+            "\\/ s # {} /\\ s' = {} /\\ f' \\in @\n        \\/ s # {} /\\ s' = {} /\\ \\E e \\in @ : f' = {e}",
+            "TRUE",
+        ),
+        "function": (
+            "s = {} /\\ f = <<>>",
+            "\\E k \\in 0 .. 3 \\ s : s' = s \\cup {k} /\\ f' = [e \\in @ |-> <<e>>]",
+            "/\\ \\A e \\in DOMAIN f : f[e] = <<e>>\n       /\\ [e \\in @ |-> 1] \\in [@ -> {1}]"
+            "\n       /\\ Cardinality({[e \\in @ |-> 1], [e \\in @ |-> 1]}) = 1",
+        ),
+    }
+    return [
+        SpecCase(
+            f"repeated_{set_name}_{name}",
+            (
+                f"---- MODULE Spec ----\n{header}Init == {init}\nNext == {next_state}\n"
+                f"Inv == {invariant}\n====\n"
+            ).replace("@", f"({elements})"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+        for set_name, elements in sets.items()
+        for name, (init, next_state, invariant) in behaviors.items()
+    ]
+
+
 def generated_states(output: str) -> int | None:
     counts = re.findall(r"(\d+) states generated, \d+ distinct states found", output)
     return int(counts[-1]) if counts else None
@@ -1037,6 +1146,8 @@ def main() -> int:
         curated_cases()
         + name_capture_cases()
         + user_symbol_cases()
+        + bag_cases()
+        + repeated_element_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)
     )

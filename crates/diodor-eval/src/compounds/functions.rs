@@ -1,7 +1,7 @@
 use std::ops::ControlFlow::{Break, Continue};
 
 use diodor_syntax::{Bound, Expr, ExprKind, OperatorKind, Span};
-use diodor_values::{Enumeration, Kind, Value, ValueError};
+use diodor_values::{Enumeration, FastHashMap, Kind, Value, ValueError};
 
 use crate::builtins::tuple_items;
 use crate::environment::{Datum, Scope};
@@ -276,10 +276,23 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         depth: usize,
     ) -> Result<Value> {
         let mut entries = Vec::new();
+        // An unmaterialized domain such as `{F(x) : x \in S}` can repeat a key.
+        let mut seen = function
+            .dimensions
+            .iter()
+            .any(|dimension| matches!(dimension.domain, Datum::Deferred(_)))
+            .then(FastHashMap::default);
         let _flow = self.each_dimension(&function.dimensions, depth, &mut |run, items| {
+            let key = product_key(items, span)?;
+            if seen
+                .as_mut()
+                .is_some_and(|seen| seen.insert(key.key(), ()).is_some())
+            {
+                return Ok(Continue(()));
+            }
             let value = run.function_body(function, items, depth)?;
             let value = run.force(value, function.body.span, depth)?;
-            entries.push((product_key(items, span)?, value));
+            entries.push((key, value));
             Ok(Continue(()))
         })?;
         // TLC materializes lambda functions with explicit keys for every domain.
@@ -425,22 +438,21 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             .enumerate(actual, Enumeration::Normalized)
             .at(span)?
             .len();
-        let mut len = 0;
+        let mut seen = FastHashMap::default();
         let result = self.each(
             expected,
             Enumeration::Bindings,
             span,
             depth,
             &mut |run, key| {
-                len += 1;
-                if len > actual_len || !run.evaluator.native.contains(actual, &key).at(span)? {
-                    Ok(Break(Value::bool(false)))
-                } else {
-                    Ok(Continue(()))
+                if !run.evaluator.native.contains(actual, &key).at(span)? {
+                    return Ok(Break(Value::bool(false)));
                 }
+                seen.insert(key.key(), ());
+                Ok(Continue(()))
             },
         )?;
-        Ok(matches!(result, Continue(())) && len == actual_len)
+        Ok(matches!(result, Continue(())) && seen.len() == actual_len)
     }
 }
 

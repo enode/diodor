@@ -1,15 +1,14 @@
 use std::ops::ControlFlow;
 
 use diodor_syntax::{Binder, Bound, Expr, ExprKind, OperatorKind, Span};
-use diodor_values::Enumeration;
 
 use super::super::enumeration::Pattern;
 use super::super::{Candidate, Effect, Event};
 use super::{
     Alternatives, Goal, Halt, Mode, Peeled, ProductAlternatives, SearchResult, Site, Solver, Walk,
 };
-use crate::compounds::{Deferred, ProductCursor, SetCursor};
-use crate::environment::{Binding, Datum, Scope, Target};
+use crate::compounds::{ProductCursor, SetCursor};
+use crate::environment::{Binding, Scope, Target};
 use crate::error::{At as _, Result as EvalResult};
 use crate::operators::Lookup;
 use crate::{BindingCacheSlot, Context, ErrorKind, EvalError, MAX_DEPTH, Run, ValueFrame, View};
@@ -162,7 +161,7 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         }
         let members = self.scalar(walk, site, |run, view| {
             let value = run.eval(right, view)?;
-            SetCursor::new(run, &value, Enumeration::Bindings, right.span, view.depth)
+            run.binding_cursor(value, right.span, view.depth)
         })?;
         self.defer(
             walk,
@@ -363,16 +362,8 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         primed: bool,
     ) -> Result<bool, Halt<B>> {
         let rank_record_bindings = matches!(self.mode, Mode::Init | Mode::Next);
-        let materialize_maps = self.mode == Mode::Next;
         self.spend(span)?;
-        let cursor = self.eval_bound_cursor(
-            domain,
-            &site,
-            walk,
-            primed,
-            materialize_maps,
-            rank_record_bindings,
-        )?;
+        let cursor = self.eval_bound_cursor(domain, &site, walk, primed, rank_record_bindings)?;
         let members = self.with_single_bound_min_card(cursor, name, body, &site.scope);
         self.defer(
             walk,
@@ -407,15 +398,8 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             );
         }
         let rank_record_bindings = matches!(self.mode, Mode::Init | Mode::Next);
-        let materialize_maps = self.mode == Mode::Next;
-        let (patterns, columns) = self.collect_bound_columns(
-            bounds,
-            &site,
-            walk,
-            primed,
-            materialize_maps,
-            rank_record_bindings,
-        )?;
+        let (patterns, columns) =
+            self.collect_bound_columns(bounds, &site, walk, primed, rank_record_bindings)?;
         if columns.is_empty() {
             walk.push(body, site);
             return Ok(true);
@@ -451,21 +435,14 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         site: &Site<'ast, 'src>,
         walk: &Walk<'ast, 'src>,
         primed: bool,
-        materialize_maps: bool,
         rank_record_bindings: bool,
     ) -> Result<(Vec<Pattern<'ast, 'src>>, Vec<SetCursor<'ast, 'src>>), Halt<B>> {
         let mut patterns = Vec::new();
         let mut columns = Vec::new();
         for bound in bounds {
             self.spend(bound.span)?;
-            let members = self.eval_bound_cursor(
-                &bound.domain,
-                site,
-                walk,
-                primed,
-                materialize_maps,
-                rank_record_bindings,
-            )?;
+            let members =
+                self.eval_bound_cursor(&bound.domain, site, walk, primed, rank_record_bindings)?;
             match &bound.binder {
                 Binder::Names(names) => {
                     patterns.extend(names.iter().copied().map(Pattern::Name));
@@ -539,21 +516,12 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         site: &Site<'ast, 'src>,
         walk: &Walk<'ast, 'src>,
         primed: bool,
-        materialize_maps: bool,
         rank_record_bindings: bool,
     ) -> Result<SetCursor<'ast, 'src>, Halt<B>> {
         let span = domain.span;
         self.scalar(walk, site, |run, view| {
-            let mut value = run.eval(domain, View { primed, ..view })?;
-            if materialize_maps
-                && let Datum::Deferred(set) = &value
-                && matches!(set.as_ref(), Deferred::Map { .. })
-            {
-                // Evaluate every image before binding. The explicit set
-                // cursor then visits each distinct value in normalized order.
-                value = run.force_set(set, span, view.depth)?.into();
-            }
-            let cursor = SetCursor::new(run, &value, Enumeration::Bindings, span, view.depth)?;
+            let value = run.eval(domain, View { primed, ..view })?;
+            let cursor = run.binding_cursor(value, span, view.depth)?;
             Ok(if rank_record_bindings {
                 cursor.with_record_binding_order()
             } else {

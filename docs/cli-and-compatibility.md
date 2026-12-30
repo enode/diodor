@@ -57,13 +57,13 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 ## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 155 cases in CI — 91 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 192 cases in CI — 128 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 
 - **Modules & instances:** `EXTENDS`, parameterized & named `INSTANCE` / `M!Op` substitution, `LOCAL` definitions, and multiple/nested sub-modules in a single `.tla` file (`---- MODULE ... ====`) with prose framing.
 - **Config & properties:** `SPECIFICATION`, `INIT`/`NEXT`, `INVARIANTS`, `PROPERTIES` (action properties & temporal liveness with `WF`/`SF` fairness), `CONSTRAINT`, `ACTION_CONSTRAINT`, `SYMMETRY`, `VIEW`, `ALIAS`, and `POSTCONDITION`.
-- **Standard modules & operators:** `Naturals`, `Integers`, `Sequences`, `FiniteSets`, `Bags`, `TLC` (including `TLCGet`, `Assert`, `Print`, `PrintT`, `SortSeq`, `Permutations`, `@@`, `:>`), `Randomization`, and `SequencesExt` / `FiniteSetsExt` helpers.
+- **Standard modules & operators:** `Naturals`, `Integers`, `Sequences`, `FiniteSets`, `Bags`, and `TLC` (`Assert`, `Print`, `PrintT`, `Permutations`, `TLCEval`, `@@`, `:>`, and `TLCGet` in a `POSTCONDITION`). Other `TLC` operators such as `SortSeq`, `ToString`, `TLCSet` and `RandomElement`, and the `Randomization`, `Reals` and `RealTime` modules, are rejected as unsupported. Community modules such as `SequencesExt` work from your own copy, found beside the specification or with `-I`.
 - **TLC v1.8.0 grammar & SANY parity:** `@` identifier rejection in all 6 SANY positions (`CONSTANT`, operator, formal parameter, function name, bound variable, record field) and `SUBSET` / `UNION` / `DOMAIN` operator precedence.
 
 See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.

@@ -31,6 +31,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod bags;
 mod configured;
 mod formula;
 mod level;
@@ -43,6 +44,7 @@ pub mod temporal;
 
 use std::{fmt, path::PathBuf};
 
+pub use bags::add_embedded_modules;
 pub use configured::*;
 pub use diodor_syntax::module::SourceSet;
 pub use program::{
@@ -59,7 +61,7 @@ use diodor_syntax::{Span, module::Module};
 ///
 /// Returns the first parser diagnostic in dependency order with its file path.
 pub fn parse_sources(sources: &SourceSet) -> Result<Vec<Module<'_>>, SourceError> {
-    sources
+    let mut modules = sources
         .modules()
         .iter()
         .map(|source| {
@@ -68,7 +70,9 @@ pub fn parse_sources(sources: &SourceSet) -> Result<Vec<Module<'_>>, SourceError
                 diagnostic: Box::new(diagnostic),
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    add_embedded_modules(&mut modules);
+    Ok(modules)
 }
 
 /// A strict parser failure in one file of the source closure.
