@@ -878,6 +878,21 @@ Grows == [][(seen \subseteq seen') /\ (x' # x => @USE@)]_vars
             ("predefined_union", "FiniteSets", r"\cup"),
             ("predefined_equal", "FiniteSets", "="),
         ]
+    ] + [
+        SpecCase(
+            f"user_symbol_reject_{name}",
+            f"---- MODULE Spec ----\nVARIABLE x\nInit == x = 0\nNext == UNCHANGED x\nInv == {body}\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+            expect_reject=True,
+        )
+        for name, body in [
+            ("undefined_subset", r"{1} \subset {1, 2}"),
+            ("undefined_superset", r"{1, 2} \supset {1}"),
+            ("undefined_supseteq", r"{1, 2} \supseteq {1}"),
+            ("let_equal", "LET a = b == TRUE IN x = 0"),
+            ("let_in", r"LET a \in b == TRUE IN TRUE"),
+            ("let_not", "LET ~ a == TRUE IN TRUE"),
+        ]
     ]
 
 

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use diodor_model::{ActionRelation, DeclarationId, Model, Predicate};
+use diodor_model::{ActionRelation, DeclarationId, DeclarationKind, Model, Predicate};
 use diodor_syntax::{
     Binder, Expr, ExprKind, LocalDefinitionKind, OperatorKind, QuantifierBindings,
 };
@@ -55,11 +55,19 @@ pub(super) fn build_projection_plan<'m, 'p>(
     ext.finish(plan_id, prop_idx, subscript_read_mask)
 }
 
-fn is_impure_tlc_op(name: &str) -> bool {
-    matches!(
-        name,
-        "Print" | "PrintT" | "Assert" | "RandomElement" | "TLCGet" | "TLCSet" | "JavaTime"
-    )
+/// Whether `slot` is a standard operator with an effect or a result that
+/// depends on more than its arguments.
+fn is_impure_tlc_op(model: &Model<'_, '_, '_, '_>, slot: usize) -> bool {
+    let Some(declaration) = model.executable().program().declarations().get(slot) else {
+        return true;
+    };
+    declaration.kind == DeclarationKind::Standard
+        && matches!(
+            declaration.name,
+            Some(
+                "Print" | "PrintT" | "Assert" | "RandomElement" | "TLCGet" | "TLCSet" | "JavaTime"
+            )
+        )
 }
 
 fn decl_op_key(plan_id: u64, id: DeclarationId) -> u64 {
@@ -350,24 +358,20 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
                         }) && self.walk(&u.value, primed, depth + 1)
                     })
             }
-            ExprKind::GlobalRead { slot, name } => {
-                !is_impure_tlc_op(name) && self.walk_global_read(*slot, primed, depth)
+            ExprKind::GlobalRead { slot, .. } => {
+                !is_impure_tlc_op(self.model, *slot) && self.walk_global_read(*slot, primed, depth)
             }
             ExprKind::GlobalCall {
-                slot,
-                name,
-                arguments,
+                slot, arguments, ..
             } => {
-                !is_impure_tlc_op(name.text)
+                !is_impure_tlc_op(self.model, *slot)
                     && self.walk_global_call(*slot, arguments, primed, depth)
             }
             ExprKind::Call { name, arguments } => {
-                !is_impure_tlc_op(name.text)
-                    && self
-                        .model
-                        .environment()
-                        .builtin_binary_op(name.text)
-                        .is_some()
+                self.model
+                    .environment()
+                    .builtin_binary_op(name.text)
+                    .is_some()
                     && arguments.iter().all(|a| self.walk(a, primed, depth + 1))
             }
             _ => false,
@@ -532,15 +536,14 @@ impl<'m, 'p> ProjectionExtractor<'m, 'p, '_> {
             return self.record_state_slot(var_slot, primed);
         }
         if let ExprKind::GlobalRead {
-            slot: inner_slot,
-            name,
+            slot: inner_slot, ..
         } = stripped.kind
         {
             if !self.visiting.insert(eff_id) {
                 return false;
             }
-            let ok =
-                !is_impure_tlc_op(name) && self.walk_global_read(inner_slot, primed, depth + 1);
+            let ok = !is_impure_tlc_op(self.model, inner_slot)
+                && self.walk_global_read(inner_slot, primed, depth + 1);
             self.visiting.remove(&eff_id);
             return ok;
         }

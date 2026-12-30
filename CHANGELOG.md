@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 - A module can define a symbol that has a standard meaning when it doesn't import that meaning, such as `a + b == ...` without `EXTENDS Naturals`. `diodor` rejected the definition.
 - A symbol that the specification defines, such as `\preceq`, can be applied to an element of a function or a field of a record in a variable, such as `f[1] \preceq 0`, and used inside a module with a parameterized `INSTANCE`. Both stopped with a false error.
+- `\subset`, `\supset` and `\supseteq` are errors unless the specification defines them, and `LET` can't redefine predefined symbols such as `=` and `\in`. TLC rejects both.
 
 ## [0.2.1] - 2026-12-29
 

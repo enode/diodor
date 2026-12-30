@@ -469,6 +469,9 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             OperatorKind::Other
                 | OperatorKind::Dollar
                 | OperatorKind::Divide
+                | OperatorKind::Subset
+                | OperatorKind::Superset
+                | OperatorKind::SupersetEqual
                 | OperatorKind::PostfixPlus
                 | OperatorKind::PostfixHash
                 | OperatorKind::PostfixStar
@@ -702,38 +705,12 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         true
     }
 
-    fn resolve_nested(&mut self, expr: &mut Expr<'p>, at: usize) {
+    fn resolve_operator(&mut self, expr: &mut Expr<'p>, at: usize) {
         if self.symbol_call(expr) {
             self.resolve_call(expr, at);
             return;
         }
         match &mut expr.kind {
-            E::CartesianProduct { factors, operators } => {
-                for operator in operators {
-                    self.symbol(*operator, 2, |resolver, _| {
-                        resolver.error(
-                            operator.span,
-                            Kind::Unsupported("custom Cartesian product"),
-                            "flattened Cartesian product cannot invoke a lexical operator",
-                        );
-                        E::Boolean(false)
-                    });
-                }
-                self.list(factors, at);
-            }
-            E::Record(fields) | E::RecordSet(fields) => {
-                let mut names = BTreeSet::new();
-                for field in fields {
-                    if !names.insert(field.name.text) {
-                        self.error(
-                            field.name.span,
-                            Kind::DuplicateName,
-                            format!("duplicate record field {:?}", field.name.text),
-                        );
-                    }
-                    self.resolve(&mut field.value, at);
-                }
-            }
             E::Prefix { operator, operand } | E::Postfix { operator, operand } => {
                 let replacement = self.symbol(*operator, 1, |resolver, key| {
                     resolver.resolve(operand, at);
@@ -761,6 +738,41 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
                     self.resolve(left, at);
                     self.resolve(right, at);
                 }
+            }
+            _ => {}
+        }
+    }
+
+    fn resolve_nested(&mut self, expr: &mut Expr<'p>, at: usize) {
+        match &mut expr.kind {
+            E::CartesianProduct { factors, operators } => {
+                for operator in operators {
+                    self.symbol(*operator, 2, |resolver, _| {
+                        resolver.error(
+                            operator.span,
+                            Kind::Unsupported("custom Cartesian product"),
+                            "flattened Cartesian product cannot invoke a lexical operator",
+                        );
+                        E::Boolean(false)
+                    });
+                }
+                self.list(factors, at);
+            }
+            E::Record(fields) | E::RecordSet(fields) => {
+                let mut names = BTreeSet::new();
+                for field in fields {
+                    if !names.insert(field.name.text) {
+                        self.error(
+                            field.name.span,
+                            Kind::DuplicateName,
+                            format!("duplicate record field {:?}", field.name.text),
+                        );
+                    }
+                    self.resolve(&mut field.value, at);
+                }
+            }
+            E::Prefix { .. } | E::Postfix { .. } | E::Binary { .. } => {
+                self.resolve_operator(expr, at);
             }
             E::SetFilter { bound, predicate } => {
                 self.bounded(std::slice::from_mut(bound.as_mut()), predicate, at);
