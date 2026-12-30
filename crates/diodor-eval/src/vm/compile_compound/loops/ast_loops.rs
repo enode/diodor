@@ -24,8 +24,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         }
         let (target, s, _, _) = self.unwrap_ast_expr(expr, scope, false);
         match &strip_group(target).kind {
-            ExprKind::SetFilter { .. } => true,
-            ExprKind::SetMap { bounds, .. } => bounds.len() == 1,
+            ExprKind::SetFilter { .. } | ExprKind::SetMap { .. } => true,
             ExprKind::Let { body, .. } => self.expr_is_streamable(body, &s, depth + 1),
             ExprKind::Call { name, arguments } => {
                 self.call_is_streamable(name.text, None, arguments.len(), &s, depth)
@@ -65,9 +64,10 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         )
     }
 
-    /// Open a stream over `domain` in exact `Enumeration::Bindings` order and
-    /// multiplicity, fusing `SetMap`, `SetFilter`, `Let`, and stream-producing
-    /// operator calls without materializing/sorting intermediate sets.
+    /// Open a stream over `domain` in exact `Enumeration::Bindings` order,
+    /// fusing `SetFilter`, `Let`, and stream-producing operator calls without
+    /// materializing/sorting intermediate sets. A `SetMap` is built first, since
+    /// two of its images can be equal.
     pub(super) fn open_fused_stream(
         &mut self,
         domain: &'ast Expr<'src>,
@@ -94,9 +94,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
                 ExprKind::SetFilter { bound, predicate } => {
                     return self.open_fused_set_filter(bound, predicate, scope, primed, depth + 1);
                 }
-                ExprKind::SetMap { element, bounds } if bounds.len() == 1 => {
-                    return self.open_fused_set_map(&bounds[0], element, scope, primed, depth + 1);
-                }
+                ExprKind::SetMap { .. } => return self.emit_loop_open(target, scope, primed),
                 ExprKind::Let { definitions, body } if self.expr_is_streamable(body, scope, 0) => {
                     return self.open_fused_let(definitions, body, scope, primed, depth + 1);
                 }
@@ -162,33 +160,6 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         })?;
         self.reclaim_temps(mark);
         Some((handle, head_pc, done_jmp))
-    }
-
-    fn open_fused_set_map(
-        &mut self,
-        bound: &'ast Bound<'src>,
-        element: &'ast Expr<'src>,
-        scope: &Scope<'ast, 'src>,
-        primed: bool,
-        depth: usize,
-    ) -> Option<(LoopHandle, u16, u16)> {
-        let (handle, head_pc, done_jmp) =
-            self.open_fused_stream(&bound.domain, scope, primed, depth)?;
-        let dst = self.alloc_reg()?;
-        let mark = self.next_reg;
-        let ref_mark = self.next_ref;
-        self.loop_depth += 1;
-        let local_len = self.locals.len();
-        let elem_res = self
-            .bind_loop_binder(&bound.binder, &handle)
-            .and_then(|()| self.compile_expr(element, scope, primed));
-        self.locals.truncate(local_len);
-        self.loop_depth -= 1;
-        self.next_ref = ref_mark;
-        let (er, _) = elem_res?;
-        self.emit(Instr::Move { dst, src: er })?;
-        self.reclaim_temps(mark);
-        Some((LoopHandle::Boxed { reg: dst }, head_pc, done_jmp))
     }
 
     fn open_fused_let(

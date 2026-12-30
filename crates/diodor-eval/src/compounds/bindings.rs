@@ -122,23 +122,25 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         view: View<'_, 'ast, 'src>,
     ) -> Result<Datum<'ast, 'src>> {
         let dimensions = self.dimensions(bounds, view, element.span)?;
-        // FastTool's mapped set evaluates every element before the enclosing
-        // operator can inspect it. In particular an existential over the map
-        // can short-circuit only after these allocations have happened.
-        let eager =
-            self.evaluator.startup == Some(Startup::Tokens) && concrete_startup_domain(&dimensions);
+        // At startup an order-sensitive map over an unbuilt domain is declined
+        // by the operator that inspects it.
+        let lazy = self.evaluator.startup.is_some()
+            && !(self.evaluator.startup == Some(Startup::Tokens)
+                && concrete_startup_domain(&dimensions));
         let map = Deferred::Map {
             dimensions,
             element,
             scope: view.materialize_scope(),
             primed: view.primed,
         };
-        if eager {
-            return self
-                .force_set(&std::sync::Arc::new(map), element.span, view.depth)
-                .map(Datum::Finite);
+        if lazy {
+            return Ok(map.into());
         }
-        Ok(map.into())
+        // TLC evaluates every image before the enclosing operator can inspect
+        // the set. Two images can be equal, and only the finished set visits
+        // each distinct value once.
+        self.force_set(&std::sync::Arc::new(map), element.span, view.depth)
+            .map(Datum::Finite)
     }
 
     pub(crate) fn comprehend(

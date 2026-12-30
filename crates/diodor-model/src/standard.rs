@@ -32,21 +32,6 @@ pub(crate) fn exports(module: &str) -> Option<&'static [(&'static str, usize)]> 
             ("SelectSeq", 2),
         ],
         "FiniteSets" => &[("IsFiniteSet", 1), ("Cardinality", 1)],
-        "Bags" => &[
-            ("IsABag", 1),
-            ("BagToSet", 1),
-            ("SetToBag", 1),
-            ("BagIn", 2),
-            ("EmptyBag", 0),
-            ("(+)", 2),
-            ("(-)", 2),
-            ("BagUnion", 1),
-            ("\\sqsubseteq", 2),
-            ("SubBag", 1),
-            ("BagOfAll", 2),
-            ("BagCardinality", 1),
-            ("CopiesIn", 2),
-        ],
         "TLC" => &[
             ("Print", 2),
             ("PrintT", 1),
@@ -103,7 +88,7 @@ pub(crate) const fn imported(kind: OperatorKind, arity: usize) -> Option<&'stati
 
 pub(crate) fn formal_arity(name: Option<&str>, index: usize) -> usize {
     match (name, index) {
-        (Some("SelectSeq"), 1) | (Some("BagOfAll"), 0) => 1,
+        (Some("SelectSeq"), 1) => 1,
         (Some("SortSeq"), 1) => 2,
         _ => 0,
     }

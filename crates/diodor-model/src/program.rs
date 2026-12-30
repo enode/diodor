@@ -678,7 +678,11 @@ impl<'ast, 'src> Builder<'ast, 'src> {
     }
 
     fn import_exports(&mut self, name: &str, import: Name<'src>) -> Option<Names<'src>> {
-        Some(if STANDARD_MODULES.contains(&import.text) {
+        let embedded = self
+            .modules
+            .get(import.text)
+            .is_some_and(|module| crate::bags::is_embedded(module));
+        Some(if STANDARD_MODULES.contains(&import.text) && !embedded {
             if self.modules.contains_key(import.text) {
                 self.errors.at_source(
                     name,

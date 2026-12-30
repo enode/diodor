@@ -66,9 +66,7 @@ pub fn check(
 
     crate::clear_worker_caches();
     let mut order = FreshOrder::compute(&config, sources.root(), |name| {
-        sources.get(name).or_else(|| {
-            (name == "Bags").then_some("---- MODULE Bags ----\nLOCAL INSTANCE Naturals\n====\n")
-        })
+        crate::identifier_source(name, sources.get(name))
     })
     .map_err(|error| CheckError::Unsupported(error.to_string()))?;
 
@@ -109,7 +107,7 @@ pub fn check(
 }
 
 fn parse_source_modules(sources: &Sources) -> Result<Vec<Module<'_>>, CheckError> {
-    sources
+    let mut modules = sources
         .modules()
         .iter()
         .map(|(name, text)| {
@@ -124,7 +122,9 @@ fn parse_source_modules(sources: &Sources) -> Result<Vec<Module<'_>>, CheckError
                 _ => CheckError::Syntax(format!("{name}: {diagnostic}")),
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    diodor_model::add_embedded_modules(&mut modules);
+    Ok(modules)
 }
 
 fn map_bind_error(error: &BindError) -> CheckError {

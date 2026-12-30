@@ -1193,7 +1193,7 @@ DupNext == LET d == {board} IN \E e \in d : board' \in {y % 2 : y \in 1..4}
     assert_pred_parity("({1, 2} \\cap UNION {3}) = {}", &env, &cur, None, false);
 
     assert_multi_action_parity("Next", &env, &cur, "board", None);
-    assert_multi_action_parity("DupNext", &env, &cur, "board", Some(4));
+    assert_multi_action_parity("DupNext", &env, &cur, "board", Some(2));
 }
 
 const SAILFISH_DAG_TEST_SPEC: &str = r"

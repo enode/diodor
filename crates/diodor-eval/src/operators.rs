@@ -13,7 +13,7 @@ use crate::environment::{
 };
 use diodor_values::Value;
 
-use crate::error::Result;
+use crate::error::{At as _, Result};
 use crate::{ErrorKind, EvalError, OperatorClosure, Run, View, arity};
 
 pub(crate) fn canonical_symbol(name: &str) -> &str {
@@ -720,7 +720,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         else {
             return Ok(None);
         };
-        let mut nums = Vec::with_capacity(elements.len());
+        let mut nums = Vec::new();
         for elem in elements {
             let Ok(val) = self.evaluator.native.apply(func, &elem) else {
                 return Ok(None);
@@ -751,37 +751,61 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         let Some(pat) = match_set_sum_body(parameters, body, self.context.environment) else {
             return Ok(None);
         };
-        let f_arg = arguments.get(pat.func_arg_idx);
-        let s_arg = arguments.get(pat.set_arg_idx);
-        if self.arg_may_emit_effects(f_arg, view, 0) || self.arg_may_emit_effects(s_arg, view, 0) {
+        // Follow the recursive definition's evaluation order: the set, then
+        // `f[x]` for each element, then the additions from the innermost out.
+        let span = pat.sum_span;
+        let set = self.finite(arguments.get(pat.set_arg_idx), view)?;
+        if set.kind() != diodor_values::Kind::Set {
             return Ok(None);
         }
-        let saved = self.remaining;
-        let eff = self.evaluator.effects.len();
-        let Ok(f_datum) = self.eval(f_arg, view) else {
-            if self.evaluator.effects.len() == eff {
-                self.remaining = saved;
-            }
-            return Ok(None);
-        };
-        let Ok(s_val) = self.finite(s_arg, view) else {
-            if self.evaluator.effects.len() == eff {
-                self.remaining = saved;
-            }
-            return Ok(None);
-        };
-        if self.evaluator.effects.len() != eff {
-            return Ok(None);
+        let elements = self
+            .evaluator
+            .native
+            .enumerate(&set, diodor_values::Enumeration::Normalized)
+            .at(span)?;
+        if elements.len() == 0 {
+            return Ok(Some(Value::int(0)));
         }
-        if let Datum::Finite(f_val) = &f_datum {
-            if let Some(res) = self.try_eval_finite_set_sum(f_val, &s_val, body.span)? {
-                return Ok(Some(res));
-            }
-            self.remaining = saved;
-            return Ok(None);
+        if pat.recursion_first {
+            // Nothing is read until the recursion has emptied the set.
+            self.spend(elements.len(), span)?;
         }
-        self.remaining = saved;
-        Ok(None)
+        let function = self.eval(arguments.get(pat.func_arg_idx), view)?;
+        if let Datum::Finite(function) = &function
+            && let Some(sum) = self.try_eval_finite_set_sum(function, &set, span)?
+        {
+            return Ok(Some(sum));
+        }
+        let plus = Builtin::Binary(OperatorKind::Plus);
+        let mut sum = Datum::Finite(Value::int(0));
+        if pat.recursion_first {
+            let elements: Vec<Value> = elements.collect();
+            for element in elements.iter().rev() {
+                let term = self.summed_term(&function, element, view, span)?;
+                sum = self.builtin(plus, &[sum, term], span, view.depth)?;
+            }
+        } else {
+            let mut terms = Vec::new();
+            for element in elements {
+                terms.push(self.summed_term(&function, &element, view, span)?);
+            }
+            for term in terms.into_iter().rev() {
+                sum = self.builtin(plus, &[term, sum], span, view.depth)?;
+            }
+        }
+        self.force(sum, span, view.depth).map(Some)
+    }
+
+    fn summed_term(
+        &mut self,
+        function: &Datum<'ast, 'src>,
+        element: &Value,
+        view: View<'_, 'ast, 'src>,
+        span: Span,
+    ) -> Result<Datum<'ast, 'src>> {
+        self.spend(2, span)?;
+        let term = self.index(function.clone(), element, view, span)?;
+        self.force(term, span, view.depth).map(Datum::Finite)
     }
 
     pub(crate) fn apply(
@@ -871,6 +895,10 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
 pub(crate) struct SetSumPattern {
     pub(crate) func_arg_idx: usize,
     pub(crate) set_arg_idx: usize,
+    /// Whether the recursive call is the left operand of the addition.
+    pub(crate) recursion_first: bool,
+    /// The addition in the recursive branch.
+    pub(crate) sum_span: Span,
 }
 
 fn strip_expr_groups<'a, 'src>(mut expr: &'a Expr<'src>) -> &'a Expr<'src> {
@@ -1112,25 +1140,27 @@ fn match_set_sum_else<'ast, 'src>(
     }
     let (add_l, add_r) = match_plus_expr(let_body, env)?;
     let elem = x_name.text;
-    let ok = (is_func_index(add_l, func_param, elem)
-        && is_recursive_sum_call(
-            add_r,
+    let calls_itself = |expr| {
+        is_recursive_sum_call(
+            expr,
             self_body,
             (func_param, set_param, elem),
             (func_arg_idx, set_arg_idx),
             env,
-        ))
-        || (is_func_index(add_r, func_param, elem)
-            && is_recursive_sum_call(
-                add_l,
-                self_body,
-                (func_param, set_param, elem),
-                (func_arg_idx, set_arg_idx),
-                env,
-            ));
-    ok.then_some(SetSumPattern {
+        )
+    };
+    let recursion_first = if is_func_index(add_l, func_param, elem) && calls_itself(add_r) {
+        false
+    } else if is_func_index(add_r, func_param, elem) && calls_itself(add_l) {
+        true
+    } else {
+        return None;
+    };
+    Some(SetSumPattern {
         func_arg_idx,
         set_arg_idx,
+        recursion_first,
+        sum_span: let_body.span,
     })
 }
 
