@@ -340,7 +340,7 @@ impl<'order> Evaluator<'order> {
         expression: &'ast Expr<'src>,
         context: Context<'_, 'ast, 'src>,
     ) -> Result<Value> {
-        self.run(context).finite(expression, View::default())
+        self.run(context).definition_value(expression)
     }
 
     /// Evaluate a finite expression with additional lexical value bindings.
@@ -1225,7 +1225,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             OperatorKind::Minus => return self.arithmetic_prefix(operator, operand, view),
             OperatorKind::Domain => {
                 let target = self.eval(operand, view)?;
-                return self.domain(&target, span);
+                return self.evaluated_domain(&target, span, view.depth);
             }
             OperatorKind::Unchanged => Value::bool(self.unchanged(operand, view)?),
             OperatorKind::Enabled => Value::bool(self.enabled_action(operand, view)?),
@@ -1407,11 +1407,11 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         }
         for field in fields {
             let Ok(value) = self.evaluator.native.field(item, field.name.text) else {
-                return Ok(Some(false));
+                return Ok(None);
             };
             let matches = match &field.value.kind {
                 ExprKind::Set(items) => {
-                    self.eval_small_set_member(items, field.value.span, value, op_span, view)?
+                    self.eval_small_set_member(items, field.value.span, value, op_span, view)
                 }
                 ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => {
                     if view.lookup_inline(name).is_some() {
@@ -1423,19 +1423,19 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                         return Ok(None);
                     };
                     self.spend(1, field.value.span)?;
-                    self.evaluator.native.contains(set, value).at(op_span)?
+                    self.evaluator.native.contains(set, value).at(op_span)
                 }
                 ExprKind::ConstSlot { slot, cost } => {
                     let Some(set) = self.context.environment.const_slot(*slot) else {
                         return Ok(None);
                     };
                     self.spend(usize::from(*cost), field.value.span)?;
-                    self.evaluator.native.contains(set, value).at(op_span)?
+                    self.evaluator.native.contains(set, value).at(op_span)
                 }
                 _ => return Ok(None),
             };
-            if !matches {
-                return Ok(Some(false));
+            if !matches!(matches, Ok(true)) {
+                return Ok(None);
             }
         }
         Ok(Some(true))

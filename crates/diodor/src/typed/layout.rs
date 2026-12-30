@@ -188,6 +188,9 @@ fn reordered<'t>(like: &[Value], keys: &[Value], parts: &'t [Type]) -> Option<Ve
 
 impl Builder<'_> {
     pub(super) fn type_of(&mut self, value: &Val) -> Result<Type> {
+        if let Val::Const(value) = value {
+            self.converts = self.converts || value.holds_converting();
+        }
         match value {
             Val::Truth(_) => Ok(Type::Truth),
             Val::Int(..) => {

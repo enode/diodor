@@ -10,7 +10,7 @@ mod tests {
         module::{Declaration, parse_module},
         parse_expression,
     };
-    use diodor_values::{ArithmeticError, Kind, Native, Value, ValueError};
+    use diodor_values::{ArithmeticError, Comparison, Kind, Native, Value, ValueError};
 
     const SOURCE: &str = r#"---- MODULE Compound ----
 EXTENDS Integers, TLC, FiniteSets, Sequences
@@ -476,9 +476,14 @@ LazyFilter == 2 \in {i \in 1..2000000000 : IF i = 2 THEN TRUE ELSE 1 \div 0 = 0}
         for (source, expected, effects) in [
             (r"0 \in (Int \union {NULL})", "TRUE", &[][..]),
             (r"NULL \in (Int \union {NULL})", "TRUE", &[][..]),
-            (r"0 \in UNION {Int, {NULL}}", "TRUE", &[][..]),
-            (r"NULL \in UNION {Int, {NULL}}", "TRUE", &[][..]),
-            (r#"0 \in (Int \union {"str"})"#, "TRUE", &[][..]),
+            (r"0 \in UNION {Int}", "TRUE", &[][..]),
+            (r#""str" \in (Int \union {"str"})"#, "TRUE", &[][..]),
+            // The listed set has the item, so the filter is not evaluated.
+            (
+                r#"{} \in ({{}} \union {s \in SUBSET {1} : PrintT("seen") /\ 1 \div 0 = 0})"#,
+                "TRUE",
+                &[][..],
+            ),
             (
                 r#"UNION {Print("once", {1}), {2}}"#,
                 "{1, 2}",
@@ -491,6 +496,11 @@ LazyFilter == 2 \in {i \in 1..2000000000 : IF i = 2 THEN TRUE ELSE 1 \div 0 = 0}
             assert_eq!(eval.take_effects(), effects, "{source}");
         }
 
+        let unordered = ErrorKind::Value(ValueError::Incompatible {
+            operation: Comparison::Ordering,
+            left: Kind::Set,
+            right: Kind::Set,
+        });
         for (source, expected_kind) in [
             (
                 r"0 \in (Int \union 1)",
@@ -508,8 +518,20 @@ LazyFilter == 2 \in {i \in 1..2000000000 : IF i = 2 THEN TRUE ELSE 1 \div 0 = 0}
                 r#"Cardinality(UNION {Int, {"NULL"}})"#,
                 ErrorKind::NonEnumerable(SymbolicSet::Int),
             ),
+            // TLC tests the set first that it lists.
             (
-                r"{} \in ({{}} \union {s \in SUBSET {1} : 1 \div 0 = 0})",
+                r#"0 \in (Int \union {"str"})"#,
+                ErrorKind::Value(ValueError::Incompatible {
+                    operation: Comparison::Equality,
+                    left: Kind::String,
+                    right: Kind::Int,
+                }),
+            ),
+            // TLC compares the sets with each other before it reads them.
+            (r"0 \in UNION {Int, {NULL}}", unordered.clone()),
+            (r"NULL \in UNION {Int, {NULL}}", unordered),
+            (
+                r"{1} \in ({{}} \union {s \in SUBSET {1} : 1 \div 0 = 0})",
                 ErrorKind::Arithmetic(ArithmeticError::DivisionByZero),
             ),
             (

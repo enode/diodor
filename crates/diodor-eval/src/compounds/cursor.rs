@@ -378,17 +378,45 @@ impl<'ast, 'src> SetCursor<'ast, 'src> {
                 return explicit(run, values);
             }
             Deferred::SequenceSet(domain) => Self::open_sequence_set(run, domain, span)?,
-            Deferred::Union(items) => {
-                let values = run.union_evaluated_items(items, span, depth)?;
-                return explicit(run, values);
-            }
-            Deferred::Function(_) | Deferred::Aggregate(_) | Deferred::Patched(_) => {
-                return Err(EvalError::new(
-                    span,
-                    ValueError::ExpectedSet { actual: set.kind() },
-                ));
+            _ => {
+                let made = Self::list_combined(run, set, span, depth)?;
+                return Ok(cursor(run, &made)?.state);
             }
         })
+    }
+
+    /// List a set made from others that TLC does not list.
+    fn list_combined(
+        run: &mut Run<'_, '_, '_, 'ast, 'src>,
+        set: &Deferred<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<Datum<'ast, 'src>> {
+        match set {
+            Deferred::BigUnion(sets) => {
+                // Sets that TLC cannot sort hold elements that it cannot sort
+                // either, so whatever reads the elements in order still fails.
+                let sorted = run.sorted_sets(sets, span, depth);
+                let sets = sorted.unwrap_or_else(|_| sets.clone());
+                Ok(run.union_evaluated_items(&sets, span, depth)?.into())
+            }
+            Deferred::Intersection(left, right) => {
+                let (source, other) = if run.is_finite(left, span, depth)? {
+                    (left, right)
+                } else {
+                    (right, left)
+                };
+                run.select_elements(OperatorKind::Intersect, source, other, span, depth)
+            }
+            Deferred::Difference(left, right) => {
+                run.select_elements(OperatorKind::SetDifference, left, right, span, depth)
+            }
+            Deferred::Union(sets) => Ok(run.union_evaluated_items(sets, span, depth)?.into()),
+            _ => Err(EvalError::new(
+                span,
+                ValueError::ExpectedSet { actual: set.kind() },
+            )),
+        }
     }
 
     fn open_sequence_set(

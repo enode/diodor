@@ -568,6 +568,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         }
         let (fails_a, fails_b) = (self.build.failure(a), self.build.failure(b));
         let failure = self.build.either_failure(fails_a, fails_b);
+        if operator == OperatorKind::Union {
+            self.build.note_empty(a)?;
+            self.build.note_empty(b)?;
+        } else {
+            self.build.note_tests(a, b)?;
+        }
         let (universe, a, b) = self.build.aligned(a, b)?;
         let node = match operator {
             OperatorKind::Union => self.build.graph.join(a, b),

@@ -965,6 +965,92 @@ Sym == Permutations(Nodes)
     return cases
 
 
+def member_kind_cases() -> list[SpecCase]:
+    """Items that TLC cannot convert to what a set holds."""
+    tests = [
+        ("integer_function", "7", r"[1 .. 2 -> 0 .. 1]"),
+        ("integer_record", "7", "[a : 0 .. 1]"),
+        ("tuple_record", "<<0>>", "[a : 0 .. 1]"),
+        ("record_tuple", "[a |-> 0]", r"(0 .. 1) \X (0 .. 1)"),
+        ("shifted_tuple", r"[i \in 2 .. 3 |-> 0]", r"(0 .. 1) \X (0 .. 1)"),
+        ("empty_record", "<<>>", "[a : 0 .. 1]"),
+        ("listed_record", "<<0>>", "Listed"),
+        ("listed_union", "<<0>>", r"Listed \cup {[b |-> 1]}"),
+        ("later_field", '[a |-> "q", c |-> 0]', "[b : 0 .. 1, a : 0 .. 1]"),
+        ("subset", "<<0>>", r"UNION {[a : 0 .. 1], [b : 0 .. 1]}"),
+        ("intersection", "<<1>>", r"([{1} -> {1}] \cap [a : {1}])"),
+        ("intersection_first", "<<2>>", r"([{1} -> {1}] \cap [a : {1}])"),
+        ("filter", "<<0, 0>>", "Filtered"),
+        ("integer_subset", "7", "SUBSET {1}"),
+    ]
+    return [
+        SpecCase(
+            f"member_kind_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers, Sequences\nVARIABLE x\nListed == [a : 0 .. 1]\nFiltered == {{r \\in [a : 0 .. 1] : r.a = 0}}\nInit == x = {item}\nNext == (x \\in {members} \\/ TRUE) /\\ x' = x\n====\n",
+            "INIT Init\nNEXT Next\n",
+        )
+        for name, item, members in tests
+    ]
+
+
+def stored_set_cases() -> list[SpecCase]:
+    """Whether TLC still converts an item once a variable holds the set."""
+    tests = [
+        ("records", "[a : 0 .. 1]", "<<0, 0>>"),
+        ("record_union", r"[a : 0 .. 1] \cup [b : 0 .. 1]", "<<0, 0>>"),
+        ("record_difference", r"[a : 0 .. 1] \ {[a |-> 0]}", "<<0, 0>>"),
+        ("filter", r"{r \in [a : 0 .. 1] : r.a = 0}", "<<0, 0>>"),
+        ("listed", "{[a |-> 0]}", "<<0, 0>>"),
+        ("empty_records", "[a : {}]", "7"),
+        ("empty", "{}", "7"),
+    ]
+    cases = []
+    for name, members, item in tests:
+        for form, init, following in [
+            ("initial", f"[s |-> {members}]", "x"),
+            ("next", "[s |-> {}]", f"[s |-> {members}]"),
+        ]:
+            cases.append(
+                SpecCase(
+                    f"stored_set_{name}_{form}",
+                    f"---- MODULE Spec ----\nEXTENDS Integers, Sequences\nVARIABLES x, n\nInit == x = {init} /\\ n = 0\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {following}\n        \\/ n = 1 /\\ {item} \\notin x.s /\\ UNCHANGED <<x, n>>\n====\n",
+                    "INIT Init\nNEXT Next\n",
+                )
+            )
+    return cases
+
+
+def evaluated_part_cases() -> list[SpecCase]:
+    """Parts that TLC evaluates although the result does not depend on them."""
+    conditions = [
+        ("union_kinds", r'{} \subseteq UNION {{x}, {"a"}}'),
+        ("union_infinite", r"x \in UNION {Nat, {5}}"),
+        ("union_model", r"m \in UNION {{m}, 0 .. 3}"),
+        ("cup_listed_first", r'x \in Nat \cup {"a"}'),
+        ("cup_model", r"x \in Nat \cup {m}"),
+        ("domain", r"DOMAIN [i \in 1 .. 3 |-> 1 \div x] = 1 .. 3"),
+        ("union_int", r"x \in UNION {Int, Nat}"),
+        ("union_infinite_unread", r"{} \subseteq UNION {Nat, {5}}"),
+        ("union_interval", r'x \in UNION {1 .. 5000, {"a"}}'),
+        ("union_nested", r'{1} \in UNION {{{1}}, {{"a"}}}'),
+        ("cap_unlisted", r"{} \subseteq ((SUBSET {x}) \cap STRING)"),
+        ("domain_powerset", r"{} \subseteq DOMAIN [t \in SUBSET {1} |-> 1 \div x]"),
+        ("domain_union", r"{} \subseteq DOMAIN [i \in UNION {1 .. 1, 2 .. 2} |-> 1 \div x]"),
+        ("domain_mixed", r"{} \subseteq DOMAIN [i \in 1 .. 2, t \in SUBSET {1} |-> 1 \div x]"),
+        ("domain_filter", r"{} \subseteq DOMAIN [i \in {j \in 1 .. 2 : j > 0} |-> 1 \div x]"),
+        ("domain_large", r"<<1, 1>> \in DOMAIN [p \in (1 .. 50000) \X (1 .. 50000) |-> 0]"),
+        ("domain_recursive", r"LET f[i \in 1 .. 3] == IF i = 1 THEN 1 ELSE f[1] + 1 \div x IN DOMAIN f = 1 .. 3"),
+    ]
+    return [
+        SpecCase(
+            f"evaluated_part_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLE x\nInit == x = 0\nNext == (({condition}) \\/ x = 0) /\\ x' = 1\n====\n",
+            "CONSTANT m = m\nINIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, condition in conditions
+    ]
+
+
 def string_order_cases() -> list[SpecCase]:
     """TLC interns the names of its trace module before the specification's."""
     sets = [
@@ -1248,6 +1334,9 @@ def main() -> int:
         + branching_cases()
         + reached_error_cases()
         + string_order_cases()
+        + member_kind_cases()
+        + stored_set_cases()
+        + evaluated_part_cases()
         + repeated_element_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)

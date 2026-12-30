@@ -146,9 +146,9 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             Binary(op) => return self.binary(op, &args[0], &args[1], span, depth),
             Unary(op) => match op {
                 OperatorKind::Not => Value::bool(!args[0].boolean(span)?),
-                OperatorKind::Domain => return self.domain(&args[0], span),
+                OperatorKind::Domain => return self.evaluated_domain(&args[0], span, depth),
                 OperatorKind::PowerSet => return Ok(Deferred::PowerSet(args[0].clone()).into()),
-                OperatorKind::BigUnion => self.big_union(&args[0], span, depth)?,
+                OperatorKind::BigUnion => return self.big_union(&args[0], span, depth),
                 _ => return Err(EvalError::new(span, ErrorKind::UnsupportedOperator(op))),
             },
             Negate => Value::int(negate(args[0].integer(span)?).at(span)?),
@@ -163,7 +163,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             Permutations => self.permutations(&args[0], span, depth)?,
             Unsupported(name, _) => return Err(EvalError::new(span, ErrorKind::Unsupported(name))),
             SelectSeq => return Err(EvalError::new(span, ErrorKind::ExpectedOperator)),
-            IsFiniteSet => Value::bool(self.is_finite(&args[0], span, depth)?),
+            IsFiniteSet => Value::bool(self.is_finite_set(&args[0], span, depth)?),
             Print | PrintT => {
                 let first = native
                     .format(&self.force(args[0].clone(), span, depth)?)

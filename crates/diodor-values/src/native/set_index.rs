@@ -439,14 +439,14 @@ impl Native<'_> {
         true
     }
 
-    /// Native membership on the stored representation. Unnormalized explicit
+    /// Whether the stored representation has an element. Unnormalized explicit
     /// sets use directional equality and short-circuit in storage order.
     ///
     /// # Errors
     ///
     /// Returns an error for non-sets, unsupported interval members, or a
     /// failed comparison or normalization reached during lookup.
-    pub fn contains(self, set: &Value, element: &Value) -> Result<bool, ValueError> {
+    pub fn lists(self, set: &Value, element: &Value) -> Result<bool, ValueError> {
         match &set.0 {
             Repr::Interval(range) => interval_member(*range, element),
             Repr::Set(data) => {

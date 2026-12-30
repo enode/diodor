@@ -1,7 +1,7 @@
 //! Big-union, unique-owner `CHOOSE`, and set-disjointness evaluation helpers
 //! for the Tier 2 register VM executor.
 
-use diodor_values::{Enumeration, Kind, Native, SetBindingOrder, Value};
+use diodor_values::{Enumeration, Kind, Native, SetBindingOrder, Shape, Value};
 
 use super::super::super::value::{ScalarReg, VmUpdateCache};
 use super::super::borrow_or_mat;
@@ -265,14 +265,14 @@ pub(super) fn eval_big_union(
                 |a, b| super::super::scalar::fast_val_eq_inline(a, b, native),
             )
         {
-            return Some(Value::set(entry.atoms.iter().map(|(_, v)| v.clone())));
+            return merged(entry.atoms.iter().map(|(_, v)| v.clone()).collect());
         }
         if let Some(cap) = explicit_family_comparable_cap(raw) {
             let mut out = Vec::with_capacity(cap);
             for inner in raw {
                 out.extend_from_slice(inner.explicit_set_raw()?);
             }
-            return Some(Value::set(out));
+            return merged(out);
         }
     }
     let mut out = Vec::new();
@@ -284,7 +284,12 @@ pub(super) fn eval_big_union(
             out.push(elem);
         }
     }
-    Some(Value::set(out))
+    merged(out)
+}
+
+/// The union, unless TLC could meet an error when it compares its elements.
+fn merged(elements: Vec<Value>) -> Option<Value> {
+    Shape::accepts_all(&elements).then(|| Value::set(elements))
 }
 
 pub(super) fn eval_choose_unique_owner(

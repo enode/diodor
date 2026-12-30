@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - `CHOOSE` over strings takes the same element as TLC v1.8.0, which puts names that it uses itself, such as `"d"`, `"level"` and `"state"`, before other strings. `-noGenerateSpecTE` changes that order as it does in TLC.
+- Testing an item against `[S -> T]`, `[a : S]`, `S \X T`, `Seq(S)` or `SUBSET S` stops with an error, as in TLC, if the item cannot be converted to a function, record, tuple, sequence or set. It was `FALSE`, so a specification that TLC rejects could pass. A model value is still in no set of functions, records, tuples or sequences. A variable that holds such a set behaves the same, unless the set is a filter such as `{r \in [a : S] : P}`, which TLC lists when it stores the state.
+- `UNION`, `\cup`, `\cap` and `\` list their result where TLC does, and otherwise test each set in turn. `UNION {{x}, {"a"}}` stops because its elements cannot be compared, `UNION {Nat, {5}}` stops when it is read, and `{} \subseteq ((SUBSET S) \cap STRING)` no longer stops. `UNION {Int, Nat}` works, and `x \in Nat \cup {"a"}` tests the listed set first.
+- `DOMAIN f` stops if the function fails for an element of its domain. As in TLC, a function that applies itself or whose domain is not listed, such as `SUBSET S`, is not evaluated.
 - The new engine generates as many states as TLC where the ordinary engine counts fewer or more: conditions such as `\A p \in S : \E m \in msgs : ...` in an action, and conditions after the last assignment. The number of distinct states was already the same.
 
 ## [0.2.2] - 2026-12-30

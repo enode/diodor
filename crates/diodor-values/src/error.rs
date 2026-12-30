@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{Kind, ModelType};
+use crate::{Kind, Members, ModelType};
 
 /// The native comparison operation requested by the caller.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,6 +64,13 @@ pub enum ValueError {
     },
     /// Native membership cannot test this value against the integer interval.
     IntervalMemberKind {
+        /// Kind of the proposed member.
+        actual: Kind,
+    },
+    /// An item cannot be compared with what a set holds.
+    MemberKind {
+        /// What the set holds.
+        set: Members,
         /// Kind of the proposed member.
         actual: Kind,
     },
@@ -190,6 +197,9 @@ impl fmt::Display for ValueError {
                 f,
                 "cannot test membership of {actual:?} in this integer interval"
             ),
+            Self::MemberKind { set, actual } => {
+                write!(f, "cannot test membership of {actual:?} in a set of {set}")
+            }
             Self::NotAFunction { actual } => write!(f, "expected a function, got {actual:?}"),
             Self::NotARecord { actual } => {
                 write!(f, "cannot select a record field from {actual:?}")

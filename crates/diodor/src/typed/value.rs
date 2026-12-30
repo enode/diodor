@@ -126,6 +126,11 @@ pub(super) struct Builder<'n> {
     pub(super) graph: Graph,
     pub(super) native: Native<'n>,
     pub(super) facts: Vec<Fact>,
+    /// Whether a computed set can come from one such as `[S -> T]` or `[a : S]`.
+    /// TLC does not list these, and stops if it cannot convert an item.
+    pub(super) converts: bool,
+    /// Whether an item is tested against elements of another type.
+    pub(super) mixes: bool,
 }
 
 impl Builder<'_> {
@@ -269,6 +274,11 @@ impl Builder<'_> {
 
     /// Two sets over one universe.
     pub(super) fn aligned(&mut self, a: &Val, b: &Val) -> Result<(Rc<Universe>, Node, Node)> {
+        for side in [a, b] {
+            if let Val::Const(set) = side {
+                self.converts |= set.origin().converts();
+            }
+        }
         let ((ua, a), (ub, b)) = (self.set(a)?, self.set(b)?);
         let universe = self.merge(&ua, &ub)?;
         full_mask(universe.len())?;

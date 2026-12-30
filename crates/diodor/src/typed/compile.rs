@@ -84,6 +84,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 graph: Graph::default(),
                 native,
                 facts: Vec::new(),
+                converts: false,
+                mixes: false,
             },
             variables: Vec::new(),
             declared,
@@ -102,6 +104,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
     pub(super) fn restart(&mut self) {
         self.build.graph = Graph::default();
         self.build.facts.clear();
+        // A set that is empty so far can get elements in a later round.
+        self.build.mixes = false;
         self.globals.clear();
         self.variables.clear();
         self.facts = 0;

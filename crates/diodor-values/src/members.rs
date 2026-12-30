@@ -1,0 +1,402 @@
+//! How TLC holds a set.
+//!
+//! TLC lists the elements of `{..}`, of a map, and of a filter over a listed
+//! set. It keeps `SUBSET S`, `[S -> T]`, `[a : S]`, `S \X T`, `Seq(S)`, a filter
+//! over one of them and most sets made from them as they are written. To test
+//! an item against `[S -> T]`, `[a : S]`, `S \X T` or `Seq(S)`, it converts the
+//! item to a function, record or tuple and stops if it cannot, unless the item
+//! is a model value, which is in no such set. An item that is tested against
+//! `SUBSET S` must be a set. A set that is listed here remembers what it was in
+//! TLC.
+
+use std::fmt;
+use std::sync::Arc;
+
+use crate::shape::same_fields;
+use crate::{
+    Enumeration, Indexed, IntRange, Kind, ModelType, Native, Repr, SYM_HAS_MODEL, SetData, Shape,
+    Value, ValueError, set_sym_flags,
+};
+
+/// What a set such as `[S -> T]` holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Members {
+    /// `[S -> T]`
+    Functions,
+    /// `[a : S]`
+    Records,
+    /// `S \X T`
+    Tuples,
+    /// `Seq(S)`
+    Sequences,
+    /// `SUBSET S`
+    Subsets,
+}
+
+impl fmt::Display for Members {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Functions => "functions",
+            Self::Records => "records",
+            Self::Tuples => "tuples",
+            Self::Sequences => "sequences",
+            Self::Subsets => "sets",
+        })
+    }
+}
+
+impl Members {
+    /// Whether such a set can hold `item`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValueError::MemberKind`] if TLC cannot convert the item.
+    #[inline]
+    pub fn admit(self, item: &Value) -> Result<bool, ValueError> {
+        match (self, item.kind()) {
+            (Self::Functions, Kind::Function | Kind::Record | Kind::Tuple)
+            | (Self::Records, Kind::Record)
+            | (Self::Tuples | Self::Sequences, Kind::Tuple)
+            | (Self::Subsets, Kind::Set) => Ok(true),
+            _ => self.convert(item),
+        }
+    }
+
+    /// The same for an item of another kind, which its keys decide.
+    fn convert(self, item: &Value) -> Result<bool, ValueError> {
+        if self != Self::Subsets && item.model_type() == Some(ModelType::Untyped) {
+            return Ok(false);
+        }
+        let is_map = matches!(item.kind(), Kind::Function | Kind::Record | Kind::Tuple);
+        let keys = |fits: &dyn Fn(&Value) -> bool| {
+            is_map
+                && item
+                    .entries()
+                    .is_ok_and(|mut entries| entries.all(|(key, _)| fits(&key)))
+        };
+        let len = item.entries().map_or(0, |entries| entries.len());
+        let position = |key: &Value| {
+            let key = key.as_int().and_then(|key| usize::try_from(key).ok());
+            key.is_some_and(|key| (1..=len).contains(&key))
+        };
+        let fits = match self {
+            Self::Functions | Self::Subsets => false,
+            Self::Records => keys(&|key| key.as_str().is_some()),
+            Self::Tuples | Self::Sequences => keys(&position),
+        };
+        if fits {
+            return Ok(true);
+        }
+        if self == Self::Tuples && keys(&|key| key.as_int().is_some()) {
+            return Ok(false);
+        }
+        Err(ValueError::MemberKind {
+            set: self,
+            actual: item.kind(),
+        })
+    }
+}
+
+/// How TLC holds a set, which decides what it can test and what it evaluates.
+///
+/// The default is a listed set or an interval.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Origin(u8);
+
+impl Origin {
+    /// A set that TLC lists.
+    pub const LISTED: Self = Self(0);
+    /// A set that TLC does not list, such as `SUBSET S`.
+    pub const LAZY: Self = Self(1);
+    const FILTERED: u8 = 1 << 6;
+    const KINDS: [(u8, Members); 5] = [
+        (1 << 1, Members::Functions),
+        (1 << 2, Members::Records),
+        (1 << 3, Members::Tuples),
+        (1 << 4, Members::Sequences),
+        (1 << 5, Members::Subsets),
+    ];
+
+    /// Whether TLC lists the elements.
+    #[must_use]
+    #[inline]
+    pub const fn is_listed(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Whether TLC can fail to convert an item that it tests.
+    #[must_use]
+    #[inline]
+    pub const fn converts(self) -> bool {
+        self.kinds() != 0
+    }
+
+    /// Whether the same items are converted.
+    #[must_use]
+    pub const fn converts_as(self, other: Self) -> bool {
+        self.kinds() == other.kinds()
+    }
+
+    const fn kinds(self) -> u8 {
+        self.0 & 0b11_1110
+    }
+
+    /// A set made of both without listing them.
+    #[must_use]
+    pub const fn with(self, other: Self) -> Self {
+        Self((self.0 | other.0 | Self::LAZY.0) & !Self::FILTERED)
+    }
+
+    /// A filter over a set. TLC filters a listed set at once.
+    #[must_use]
+    pub const fn filtered(self) -> Self {
+        if self.is_listed() {
+            self
+        } else {
+            Self(self.0 | Self::FILTERED)
+        }
+    }
+
+    /// The same set once it is part of another value or of a state. TLC then
+    /// replaces a filter with a list of its elements, but still does not treat
+    /// it as a listed set.
+    #[must_use]
+    pub const fn stored(self) -> Self {
+        if self.0 & Self::FILTERED == 0 {
+            self
+        } else {
+            Self::LAZY
+        }
+    }
+
+    /// Check an item that is not in the set.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValueError::MemberKind`] if TLC cannot convert the item.
+    #[inline]
+    pub fn admit(self, item: &Value) -> Result<(), ValueError> {
+        if self.converts() {
+            for (bit, members) in Self::KINDS {
+                if self.0 & bit != 0 {
+                    members.admit(item)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl From<Members> for Origin {
+    fn from(members: Members) -> Self {
+        let bit = match members {
+            Members::Functions => 1 << 1,
+            Members::Records => 1 << 2,
+            Members::Tuples => 1 << 3,
+            Members::Sequences => 1 << 4,
+            Members::Subsets => 1 << 5,
+        };
+        Self(bit | Self::LAZY.0)
+    }
+}
+
+impl Value {
+    /// How TLC holds the set.
+    #[must_use]
+    #[inline]
+    pub fn origin(&self) -> Origin {
+        match &self.0 {
+            Repr::Set(data) => data.origin,
+            _ => Origin::LISTED,
+        }
+    }
+
+    /// Whether a set can be searched in the order in which it is stored, and an
+    /// item that is not found is not in it. [`Native::contains`] tests others.
+    #[must_use]
+    #[inline]
+    pub fn is_searchable(&self) -> bool {
+        matches!(&self.0, Repr::Set(data) if !data.normalized && !data.origin.converts())
+    }
+
+    /// Whether the value is or holds a set for which TLC can fail to convert an
+    /// item.
+    #[must_use]
+    pub fn holds_converting(&self) -> bool {
+        let any = |values: &[Self]| values.iter().any(Self::holds_converting);
+        match &self.0 {
+            Repr::Set(set) => set.origin.converts() || any(&set.elements.raw),
+            Repr::Tuple(tuple) => any(&tuple.elements),
+            Repr::Record(map) | Repr::Function(map) => any(&map.values),
+            Repr::IntervalFunction(function) => any(&function.values),
+            _ => false,
+        }
+    }
+
+    /// Remember how TLC holds a set.
+    #[must_use]
+    pub fn with_origin(mut self, origin: Origin) -> Self {
+        if let Repr::Set(data) = &mut self.0
+            && data.origin != origin
+        {
+            if let Some(data) = Arc::get_mut(data) {
+                data.origin = origin;
+            } else {
+                *data = Arc::new(SetData {
+                    elements: data.elements.clone(),
+                    normalized: data.normalized,
+                    sym_flags: data.sym_flags,
+                    key_range: data.key_range,
+                    hash: data.hash,
+                    origin,
+                });
+            }
+        }
+        self
+    }
+
+    /// The value as part of another one or of a state.
+    #[must_use]
+    #[inline]
+    pub fn stored(self) -> Self {
+        let origin = self.origin();
+        if origin == origin.stored() {
+            self
+        } else {
+            self.with_origin(origin.stored())
+        }
+    }
+}
+
+impl Native<'_> {
+    /// Native membership, which stops where TLC does for an item that the set
+    /// cannot hold.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValueError::MemberKind`] for such an item, and the errors of
+    /// [`Native::lists`].
+    #[inline]
+    pub fn contains(self, set: &Value, element: &Value) -> Result<bool, ValueError> {
+        let found = self.lists(set, element)?;
+        if !found && set.origin().converts() {
+            self.test_absent(set, element)?;
+        }
+        Ok(found)
+    }
+
+    /// Fail where TLC does for an item that is not in a set such as `[a : S]`.
+    #[inline(never)]
+    fn test_absent(self, set: &Value, item: &Value) -> Result<(), ValueError> {
+        let origin = set.origin();
+        origin.admit(item)?;
+        let elements = set.explicit_set_raw().unwrap_or_default();
+        let Some(first) = elements.first() else {
+            return Ok(());
+        };
+        let mut shape = Shape::default();
+        let same_names = match (&first.0, &item.0) {
+            (Repr::Record(a), Repr::Record(b)) => same_fields(&a.domain, &b.domain),
+            _ => true,
+        };
+        if same_names && shape.accept(first) && shape.accept(item) {
+            return Ok(());
+        }
+        // The parts have other types, so testing one of them can fail.
+        if origin.converts_as(Members::Records.into()) || origin.converts_as(Members::Tuples.into())
+        {
+            self.test_fields(elements, first, item)
+        } else if origin.converts_as(Members::Functions.into()) {
+            self.test_values(elements, first, item)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Test the fields in TLC's order, up to one that is not in its set.
+    fn test_fields(
+        self,
+        elements: &[Value],
+        first: &Value,
+        item: &Value,
+    ) -> Result<(), ValueError> {
+        let (own, expected) = (self.domain(item)?, self.domain(first)?);
+        let own = self.enumerate(&own, Enumeration::Normalized)?;
+        let expected = self.enumerate(&expected, Enumeration::Normalized)?;
+        if own.len() != expected.len() {
+            return Ok(());
+        }
+        for (key, name) in own.zip(expected) {
+            if !self.eq(&key, &name)? {
+                return Ok(());
+            }
+            let value = self.apply(item, &key)?;
+            let mut present = false;
+            for element in elements {
+                present = present || self.eq(self.apply(element, &key)?, value)?;
+            }
+            if !present {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// Compare the domains, and then test the values.
+    fn test_values(
+        self,
+        elements: &[Value],
+        first: &Value,
+        item: &Value,
+    ) -> Result<(), ValueError> {
+        if !self.eq(&self.domain(item)?, &self.domain(first)?)? {
+            return Ok(());
+        }
+        for (_, value) in item.entries()? {
+            let mut present = false;
+            for element in elements {
+                for (_, other) in element.entries()? {
+                    present = present || self.eq(other, value)?;
+                }
+            }
+            if !present {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl SetData {
+    pub(crate) const fn with_flags(
+        elements: Indexed<Value>,
+        normalized: bool,
+        sym_flags: u8,
+        key_range: Option<IntRange>,
+        hash: u64,
+    ) -> Self {
+        Self {
+            elements,
+            normalized,
+            sym_flags,
+            key_range,
+            hash,
+            origin: Origin::LISTED,
+        }
+    }
+
+    pub(crate) fn new(
+        elements: Indexed<Value>,
+        normalized: bool,
+        key_range: Option<IntRange>,
+        hash: u64,
+    ) -> Self {
+        let sym_flags = set_sym_flags(&elements.raw);
+        Self::with_flags(elements, normalized, sym_flags, key_range, hash)
+    }
+
+    #[inline]
+    pub(crate) const fn has_model_atom(&self) -> bool {
+        (self.sym_flags & SYM_HAS_MODEL) != 0
+    }
+}

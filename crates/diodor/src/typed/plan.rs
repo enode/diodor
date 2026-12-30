@@ -91,6 +91,7 @@ fn initial_types(compiler: &mut Compiler<'_, '_, '_>, states: &[Vec<Value>]) -> 
         let mut leaves = scratch(compiler, known);
         for state in states {
             let value = state.get(slot).ok_or(Decline("incomplete initial state"))?;
+            compiler.build.converts = compiler.build.converts || value.holds_converting();
             let mut row = [0; MAX_WORDS];
             if leaves.words() <= MAX_WORDS
                 && encode(known, value, &mut leaves.leaves.iter(), &mut row).is_some()
@@ -212,6 +213,9 @@ fn finish<'m, 'p>(
         .map(|selection| &selection.predicate);
     let invariants = conditions(&mut compiler, invariants)?;
     compiler.within_limits()?;
+    if compiler.build.converts && compiler.build.mixes {
+        return Err(Decline("test against a set that TLC does not list"));
+    }
     if compiler.printed() {
         return Err(Decline("constant that prints"));
     }

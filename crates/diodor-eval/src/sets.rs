@@ -1,9 +1,9 @@
 use diodor_syntax::{Expr, Operator, OperatorKind, Span};
 use diodor_values::{
-    ArithmeticOp, Enumeration, Kind, ModelType, SetElements, Value, ValueError, arithmetic,
+    ArithmeticOp, Enumeration, Kind, Members, ModelType, SetElements, Value, ValueError, arithmetic,
 };
 
-use crate::compounds::Deferred;
+use crate::compounds::{Deferred, not_a_function};
 use crate::environment::Datum;
 use crate::error::{At as _, Result};
 use crate::{
@@ -217,9 +217,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                     included && (op == SupersetEqual || !self.equal(right, left, span, depth)?),
                 )
             }
-            Union => return self.union_datum(left, right, span, depth),
-            Intersect | SetDifference => {
-                return self.intersect_or_difference(op, left, right, span, depth);
+            Union | Intersect | SetDifference => {
+                return self.combine_sets(op, left, right, span, depth);
             }
             Concat => {
                 let left = self.force(left.clone(), span, depth)?;
@@ -256,7 +255,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         Ok(value.into())
     }
 
-    fn intersect_or_difference(
+    fn combine_sets(
         &mut self,
         op: OperatorKind,
         left: &Datum<'ast, 'src>,
@@ -264,8 +263,10 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<Datum<'ast, 'src>> {
-        let intersect = op == OperatorKind::Intersect;
-        if !intersect
+        if op == OperatorKind::Union {
+            return self.cup(left, right, span, depth);
+        }
+        if op == OperatorKind::SetDifference
             && let Datum::Symbolic {
                 domain: domain @ (SymbolicSet::Int | SymbolicSet::Nat),
                 exclusions,
@@ -280,12 +281,19 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 exclusions,
             });
         }
+        self.cap_or_minus(op, left, right, span, depth)
+    }
 
-        let (source, other) = if intersect && matches!(left, Datum::Symbolic { .. }) {
-            (right, left)
-        } else {
-            (left, right)
-        };
+    /// The elements of a set that are in another one, or that are not in it.
+    pub(crate) fn select_elements(
+        &mut self,
+        op: OperatorKind,
+        source: &Datum<'ast, 'src>,
+        other: &Datum<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<Datum<'ast, 'src>> {
+        let intersect = op == OperatorKind::Intersect;
         let order = if matches!(source, Datum::Finite(value) if value.interval_bounds().is_some()) {
             Enumeration::Bindings
         } else {
@@ -397,7 +405,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 Deferred::Patched(_) | Deferred::Aggregate(_) => {
                     return self.deferred_map_member(domain, range, &item, span, depth);
                 }
-                _ => return Ok(false),
+                _ => return Err(not_a_function(value.kind(), span)),
             }
         }
         let item = self.force(item, span, depth)?;
@@ -487,7 +495,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         Ok(true)
     }
 
-    fn ensure_set_datum(datum: &Datum<'ast, 'src>, span: Span) -> Result<()> {
+    pub(crate) fn ensure_set_datum(datum: &Datum<'ast, 'src>, span: Span) -> Result<()> {
         let kind = datum.kind();
         if kind != Kind::Set {
             return Err(EvalError::new(
@@ -520,7 +528,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     /// Whether `datum` is a non-finite set whose deferred representation holds
     /// no arbitrary user predicate/map body (so deferring union membership
     /// cannot suppress a runtime error or side effect).
-    fn is_pure_deferred_set(datum: &Datum<'ast, 'src>) -> bool {
+    pub(crate) fn is_pure_deferred_set(datum: &Datum<'ast, 'src>) -> bool {
         match datum {
             Datum::Finite(_) => false,
             Datum::Symbolic { .. } => true,
@@ -532,8 +540,11 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                     fields.iter().all(|(_, d)| Self::is_pure_set_factor(d))
                 }
                 Deferred::PowerSet(d) | Deferred::SequenceSet(d) => Self::is_pure_set_factor(d),
-                Deferred::Product(items) | Deferred::Union(items) => {
+                Deferred::Product(items) | Deferred::Union(items) | Deferred::BigUnion(items) => {
                     items.iter().all(Self::is_pure_set_factor)
+                }
+                Deferred::Intersection(left, right) | Deferred::Difference(left, right) => {
+                    Self::is_pure_set_factor(left) && Self::is_pure_set_factor(right)
                 }
                 Deferred::Filter { .. }
                 | Deferred::Map { .. }
@@ -548,28 +559,6 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         matches!(datum, Datum::Finite(_)) || Self::is_pure_deferred_set(datum)
     }
 
-    fn union_datum(
-        &mut self,
-        left: &Datum<'ast, 'src>,
-        right: &Datum<'ast, 'src>,
-        span: Span,
-        depth: usize,
-    ) -> Result<Datum<'ast, 'src>> {
-        if self.evaluator.startup.is_none()
-            && !matches!((left, right), (Datum::Finite(_), Datum::Finite(_)))
-        {
-            Self::ensure_set_datum(left, span)?;
-            Self::ensure_set_datum(right, span)?;
-            let defer = (Self::is_pure_set_factor(left) && Self::is_pure_set_factor(right))
-                || !self.is_finite(left, span, depth)?
-                || !self.is_finite(right, span, depth)?;
-            if defer {
-                return Ok(Deferred::Union(vec![left.clone(), right.clone()]).into());
-            }
-        }
-        Ok(self.union(left, right, span, depth)?.into())
-    }
-
     pub(crate) fn eval_big_union(
         &mut self,
         operand: &'ast Expr<'src>,
@@ -580,32 +569,16 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             && let diodor_syntax::ExprKind::Set(items) = &operand.kind
             && !items.is_empty()
         {
-            let mut evaluated = Vec::with_capacity(items.len());
-            let mut has_pure_deferred = false;
-            let mut all_pure_factors = true;
-            let mut has_infinite = false;
+            let mut sets = Vec::with_capacity(items.len());
             for item in items {
-                let datum = self.eval(item, view)?;
-                Self::ensure_set_datum(&datum, span)?;
-                if Self::is_pure_deferred_set(&datum) {
-                    has_pure_deferred = true;
-                } else if !matches!(datum, Datum::Finite(_)) {
-                    all_pure_factors = false;
-                    if !self.is_finite(&datum, span, view.depth)? {
-                        has_infinite = true;
-                    }
-                }
-                evaluated.push(datum);
+                let set = self.eval(item, view)?;
+                Self::ensure_set_datum(&set, span)?;
+                sets.push(set);
             }
-            if has_infinite || (has_pure_deferred && all_pure_factors) {
-                return Ok(Deferred::Union(evaluated).into());
-            }
-            return Ok(self
-                .union_evaluated_items(&evaluated, span, view.depth)?
-                .into());
+            return self.union_of(&sets, true, span, view.depth);
         }
         let set = self.eval(operand, view)?;
-        Ok(self.big_union(&set, span, view.depth)?.into())
+        self.big_union(&set, span, view.depth)
     }
 
     pub(crate) fn union(
@@ -643,7 +616,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         };
         if right_elements.len() == 0 {
             self.spend(1, span)?;
-            if self.member_at(&left, &first_right, span, depth)? {
+            if self.lists(&left, &first_right, span)? {
                 if let Datum::Finite(value) = &left
                     && value.interval_bounds().is_none()
                 {
@@ -666,11 +639,20 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         let mut output: Vec<_> = std::iter::once(first).chain(elements).collect();
         for item in std::iter::once(first_right).chain(right_elements) {
             self.spend(1, span)?;
-            if !self.member_at(&left, &item, span, depth)? {
+            if !self.lists(&left, &item, span)? {
                 output.push(item);
             }
         }
         Ok(Value::set(output))
+    }
+
+    /// Whether an element is in an enumerated set. TLC compares the elements
+    /// here and does not convert the item.
+    fn lists(&self, set: &Datum<'ast, 'src>, item: &Value, span: Span) -> Result<bool> {
+        self.evaluator
+            .native
+            .lists(set.concrete(span)?, item)
+            .at(span)
     }
 
     fn diff_singleton_explicit(
@@ -727,6 +709,10 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 exclusions,
             });
         }
+        if !left.is_listed() {
+            let right = Value::set([item.clone()]).into();
+            return self.cap_or_minus(OperatorKind::SetDifference, left, &right, span, depth);
+        }
         let order = if matches!(left, Datum::Finite(value) if value.interval_bounds().is_some()) {
             Enumeration::Bindings
         } else {
@@ -755,13 +741,17 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<Value> {
+        if !left.is_listed() {
+            let made = self.cup(left, &Value::set([item]).into(), span, depth)?;
+            return self.force(made, span, depth);
+        }
         let left = self.enumerable(left.clone(), span, depth)?;
         let mut elements = self.elements(&left, Enumeration::Stored, span)?;
         let Some(first) = elements.next() else {
             return Ok(Value::set([item]));
         };
         self.spend(elements.len() + 2, span)?;
-        if self.member_at(&left, &item, span, depth)? {
+        if self.lists(&left, &item, span)? {
             if let Datum::Finite(value) = &left
                 && value.interval_bounds().is_none()
             {
@@ -787,20 +777,17 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         outer: &Datum<'ast, 'src>,
         span: Span,
         depth: usize,
-    ) -> Result<Value> {
+    ) -> Result<Datum<'ast, 'src>> {
+        let is_listed = outer.is_listed();
         let outer = self.enumerable(outer.clone(), span, depth)?;
-        let mut output = Vec::new();
-        for inner in self.elements(&outer, Enumeration::Bindings, span)? {
+        let mut sets = Vec::new();
+        for set in self.elements(&outer, Enumeration::Bindings, span)? {
             self.spend(1, span)?;
-            let elements = self
-                .evaluator
-                .native
-                .enumerate(&inner, Enumeration::Bindings)
-                .at(span)?;
-            self.spend(elements.len(), span)?;
-            output.extend(elements);
+            let set = Datum::Finite(set);
+            Self::ensure_set_datum(&set, span)?;
+            sets.push(set);
         }
-        Ok(Value::set(output))
+        self.union_of(&sets, is_listed, span, depth)
     }
 
     pub(crate) fn power_set(
@@ -830,7 +817,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 .map(|index| elements[index].clone());
             subsets.push(Value::set(subset));
         }
-        Ok(Value::set(subsets))
+        Ok(Value::set(subsets).with_origin(Members::Subsets.into()))
     }
 
     fn override_maps(&mut self, left: &Value, right: &Value, span: Span) -> Result<Value> {

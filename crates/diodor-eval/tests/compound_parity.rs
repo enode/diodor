@@ -329,15 +329,30 @@ mod tests {
         assert_eq!(native.format(&initial["r"]).unwrap(), "[f |-> <<4, 5>>]");
 
         let context = Context::new(&env, &initial).with_next(&empty);
-        let next = parse_expression(
-            r"
+        let source = |body: &str| {
+            format!(
+                r"
         /\ r' = [f |-> [k \in 1..2 |-> r.f[k]+1]]
         /\ \E <<i,a,b>> \in
-                 {<<j,p,q>> \in ((DOMAIN [k \in D |-> 1 \div 0]) \X {7} \X {8}) : PrintT(j)} :
+                 {{<<j,p,q>> \in ((DOMAIN [k \in D |-> {body}]) \X {{7}} \X {{8}}) : PrintT(j)}} :
                 picked' = <<i, a, b, r'.f[2]>>
-    ",
-        )
-        .unwrap();
+    "
+            )
+        };
+        // TLC evaluates the function before it reads the domain.
+        let failing = source(r"1 \div 0");
+        let failing = parse_expression(&failing).unwrap();
+        let failing = Invocation::Expression {
+            name: "Next",
+            expression: &failing,
+        };
+        let failure = relation
+            .next(failing, context, |_| ControlFlow::<()>::Continue(()))
+            .unwrap_err();
+        assert!(matches!(failure.error.kind, ErrorKind::Arithmetic(_)));
+
+        let next = source("k");
+        let next = parse_expression(&next).unwrap();
         let mut effects = Vec::new();
         let result = relation
             .next(

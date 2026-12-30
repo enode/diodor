@@ -206,6 +206,10 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     }
 
     pub(in crate::vm) fn intern_const(&mut self, val: Value) -> Option<ConstId> {
+        // The interpreter knows where a filter is tested and where it is stored.
+        if val.origin().stored() != val.origin() {
+            return None;
+        }
         if let Some(pos) = self.consts.iter().position(|c| c.same_representation(&val)) {
             return ConstId::try_from(pos).ok();
         }

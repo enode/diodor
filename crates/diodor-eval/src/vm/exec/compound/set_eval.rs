@@ -13,6 +13,10 @@ pub(in super::super) fn fast_union_singleton_cached(
     item: Value,
     native: Native<'_>,
 ) -> Option<Value> {
+    // The interpreter keeps what TLC does not list.
+    if set.origin().converts() {
+        return None;
+    }
     if set.kind() != Kind::Set {
         return None;
     }
@@ -32,6 +36,10 @@ pub(in super::super) fn fast_union_singleton(
     item: Value,
     native: Native<'_>,
 ) -> Option<Value> {
+    // The interpreter keeps what TLC does not list.
+    if set.origin().converts() {
+        return None;
+    }
     if set.kind() != Kind::Set {
         return None;
     }
@@ -51,6 +59,10 @@ pub(super) fn fast_remove_singleton(
     item: &Value,
     native: Native<'_>,
 ) -> Option<Value> {
+    // The interpreter keeps what TLC does not list.
+    if set.origin().converts() {
+        return None;
+    }
     let raw = set.explicit_set_raw()?;
     let mut found_pos = None;
     let mut dup_match = false;
@@ -92,6 +104,10 @@ pub(super) fn fast_replace_elem(
     add: Value,
     native: Native<'_>,
 ) -> Option<Value> {
+    // The interpreter keeps what TLC does not list.
+    if set.origin().converts() {
+        return None;
+    }
     if set.kind() != Kind::Set {
         return None;
     }
@@ -157,6 +173,10 @@ pub(super) fn fast_union_batch(
     added: &mut Vec<Value>,
     native: Native<'_>,
 ) -> Option<Value> {
+    // The interpreter keeps what TLC does not list.
+    if base.origin().converts() {
+        return None;
+    }
     if base.kind() != Kind::Set {
         added.clear();
         return None;

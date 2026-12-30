@@ -1951,7 +1951,7 @@ pub(super) fn eval_union_singleton_miss_in(
     item: Value,
     native: Native<'_>,
 ) -> Option<Value> {
-    if set.kind() != Kind::Set || set.interval_bounds().is_some() {
+    if set.kind() != Kind::Set || set.interval_bounds().is_some() || set.origin().converts() {
         return None;
     }
     let result = if set.is_empty_set() {

@@ -568,7 +568,7 @@ StateConstraint == a <= 2 /\ b <= 2 /\ c <= 2
 
 TypeOk ==
     /\ a \in (Int \union {NULL})
-    /\ b \in UNION {Int, {NULL}}
+    /\ b \in UNION {0..9, {NULL}}
     /\ c \in 0..2
     /\ buf \in [0..1 -> [slot : 0..4, tag : {"init", "a", "b"}]]
 ====

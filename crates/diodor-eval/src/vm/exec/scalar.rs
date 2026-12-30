@@ -1246,9 +1246,9 @@ impl<'a> ExecCtx<'a, '_, '_, '_> {
     pub(super) fn step_ref_meta_ops(&mut self, instr: Instr) -> Option<()> {
         match instr {
             Instr::RefCheckMapLen { dst, src, len } => {
-                let val = self.refs[usize::from(src)]?;
-                let ok = matches!(val.kind(), Kind::Record | Kind::Function)
-                    && val.entries().ok()?.len() == usize::from(len);
+                // The interpreter knows which other items are an error.
+                let val = self.refs[usize::from(src)].filter(|val| val.kind() == Kind::Record)?;
+                let ok = val.entries().ok()?.len() == usize::from(len);
                 self.scratch.regs.set_bool(dst, ok);
             }
             Instr::RefIsTupleLen {
@@ -1665,7 +1665,7 @@ impl<'a> ExecCtx<'a, '_, '_, '_> {
         let val = self.refs[usize::from(src)]?;
         let expected = self.prog.consts.get(usize::from(dom))?;
         if !matches!(val.kind(), Kind::Function | Kind::Record | Kind::Tuple) {
-            return Some(false);
+            return None;
         }
         if let Some((1, hi)) = expected.interval_bounds()
             && hi >= 0
@@ -2325,7 +2325,7 @@ pub(super) fn fast_explicit_set_contains_cached(
 ) -> Option<bool> {
     if let Some(raw) = set.explicit_set_raw()
         && raw.len() >= 8
-        && !set.is_normalized_explicit_set()
+        && set.is_searchable()
     {
         if elem.kind() == Kind::Record
             && let Some(found) = cache.record_set_contains_cached(set, raw, elem, native)
@@ -2380,7 +2380,7 @@ pub(super) fn fast_explicit_set_contains(
 ) -> Option<bool> {
     if let Some(raw) = set.explicit_set_raw()
         && raw.len() <= 48
-        && !set.is_normalized_explicit_set()
+        && set.is_searchable()
     {
         for cand in raw {
             if fast_val_eq_inline(cand, elem, native)? {

@@ -1,0 +1,186 @@
+//! Parts of an expression that TLC v1.8.0 evaluates or compares although the
+//! result does not depend on them. Every expected exit code comes from TLC.
+
+#![cfg(test)]
+
+use std::fs;
+use std::process::Command;
+
+use tempfile::TempDir;
+
+/// Exit codes with the typed engine, without it, and with checked VM programs.
+fn exits(condition: &str) -> [Option<i32>; 3] {
+    let dir = TempDir::new().expect("tempdir");
+    let spec = format!(
+        "---- MODULE Spec ----\nEXTENDS Integers, Sequences, FiniteSets\nCONSTANTS m, a_1, a_2, b_2\nVARIABLES x, s\nOwn[i \\in 1..2] == IF i = 0 THEN Own[i] ELSE 1 \\div 0\nInit == x = 0 /\\ s = {{}}\nNext == UNCHANGED <<x, s>>\nInv == ({condition}) \\/ TRUE\n====\n"
+    );
+    fs::write(dir.path().join("Spec.tla"), spec).expect("write tla");
+    let cfg =
+        "CONSTANTS m = m a_1 = a_1 a_2 = a_2 b_2 = b_2\nINIT Init\nNEXT Next\nINVARIANT Inv\n";
+    fs::write(dir.path().join("Spec.cfg"), cfg).expect("write cfg");
+    [("", ""), ("off", ""), ("off", "check")].map(|(typed, vm)| {
+        let output = Command::new(env!("CARGO_BIN_EXE_diodor"))
+            .current_dir(dir.path())
+            .env("DIODOR_TYPED", typed)
+            .env("DIODOR_VM", vm)
+            .arg("Spec.tla")
+            .output()
+            .expect("run diodor");
+        output.status.code()
+    })
+}
+
+fn assert_exits(cases: &[(&str, i32)]) {
+    for (condition, expected) in cases {
+        assert_eq!(exits(condition), [Some(*expected); 3], "{condition}");
+    }
+}
+
+#[test]
+fn a_union_compares_its_elements() {
+    assert_exits(&[
+        (r#"s \subseteq UNION {{x}, {"a"}}"#, 75),
+        (r#"IsFiniteSet(UNION {{x}, {"a"}})"#, 75),
+        (r#"Cardinality(UNION {t \in {{x}, {"a"}} : TRUE}) = 2"#, 75),
+        (r"s \subseteq UNION {{x}, {m}}", 0),
+        (r#"s \subseteq UNION {{m, "a"}, {"b", m}}"#, 0),
+        (r"s \subseteq UNION {{<<x>>}, {<<1, 2>>}}", 0),
+        (r#"{1} \in UNION {{{1}}, {{"a"}}}"#, 75),
+        (r#"[a |-> 1] \in UNION {{[a |-> 1]}, {[a |-> "x"]}}"#, 75),
+        (r#"[a |-> 1] \in UNION {{[a |-> 1]}, {[b |-> "x"]}}"#, 0),
+        (r#"<<1>> \in UNION {{<<1>>}, {<<"a">>}}"#, 75),
+        (r#"<<1>> \in UNION {{<<1>>}, {<<"a", 1>>}}"#, 0),
+        (r"s \subseteq UNION {{{}}, {{1}}, {{m}}}", 0),
+        (r"s \subseteq UNION {{a_1}, {b_2}}", 75),
+        (r"s \subseteq UNION {{a_1}, {a_2}, {m}}", 0),
+    ]);
+}
+
+#[test]
+fn a_union_that_is_not_listed_compares_when_it_is_read() {
+    assert_exits(&[
+        (r#"s \subseteq UNION {1..5000, {"a"}}"#, 0),
+        (r#"5 \in UNION {1..5000, {"a"}}"#, 75),
+        (r#""a" \in UNION {1..5000, {"a"}}"#, 0),
+        (r#"IsFiniteSet(UNION {{i : i \in 1..5000}, {"a"}})"#, 75),
+        (r#"{UNION {1..5, {"a"}}} = {}"#, 0),
+        (r#"s \subseteq UNION {SUBSET {1}, {{"a"}}}"#, 0),
+        (r#"{1} \in UNION {SUBSET {1}, {{"a"}}}"#, 75),
+        (r#"Cardinality(UNION {SUBSET {1}, SUBSET {"a"}}) = 3"#, 75),
+    ]);
+}
+
+#[test]
+fn nat_and_int_can_be_joined() {
+    assert_exits(&[
+        (r"x \in UNION {Nat}", 0),
+        (r"x \in UNION {Int, Int}", 0),
+        (r"x \in UNION {Nat, Nat, Nat}", 0),
+        (r"0 - 1 \in UNION {Int, Nat}", 0),
+        (r#""a" \in UNION {STRING, STRING}"#, 0),
+        (r"<<2>> \in UNION {Seq({1}), Seq({2, 3})}", 0),
+        (r"x \in UNION {Nat, {5}}", 75),
+        (r"x \in UNION {Nat, 1..2}", 75),
+        (r"x \in UNION {Int, {}}", 75),
+        (r"m \in UNION {{m}, Int}", 75),
+        ("IsFiniteSet(UNION {Int, {1}})", 75),
+        (r"s \subseteq UNION {Nat, {5}}", 0),
+        (r"x \in UNION {{m}, 0..3}", 0),
+    ]);
+}
+
+#[test]
+fn a_listed_set_is_tested_before_an_infinite_one() {
+    assert_exits(&[
+        (r#"x \in Nat \cup {"a"}"#, 75),
+        (r#"x \in {"a"} \cup Nat"#, 75),
+        (r#""a" \in Nat \cup {"a"}"#, 0),
+        (r"x \in Nat \cup {m}", 0),
+        (r"m \in Nat \cup {m}", 0),
+    ]);
+}
+
+#[test]
+fn a_function_over_listed_sets_is_evaluated_before_its_domain_is_read() {
+    assert_exits(&[
+        (r"DOMAIN [i \in 1..3 |-> 1 \div x] = 1..3", 75),
+        (r"1 \in DOMAIN [i \in {1, 2} |-> 1 \div x]", 75),
+        (
+            r"s \subseteq DOMAIN [i \in {j \in 1..2 : j > 0} |-> 1 \div x]",
+            75,
+        ),
+        (
+            r"s \subseteq DOMAIN [i \in UNION {{1}, {2}} |-> 1 \div x]",
+            75,
+        ),
+        (
+            r"s \subseteq DOMAIN [i \in (1..2) \cap Nat |-> 1 \div x]",
+            75,
+        ),
+        (
+            r"s \subseteq DOMAIN [i \in 1..2, j \in {3} |-> 1 \div x]",
+            75,
+        ),
+        (
+            r"s \subseteq DOMAIN [i \in 1..2 |-> [j \in {1} |-> 1 \div x]]",
+            75,
+        ),
+        (
+            r"LET f[i \in 1..3] == IF i = 1 THEN 1 ELSE 1 \div x IN DOMAIN f = 1..3",
+            75,
+        ),
+        (
+            r"LET f[i \in 1..3] == IF i = 1 THEN 1 ELSE 1 \div x IN f[1] = 1",
+            0,
+        ),
+    ]);
+}
+
+#[test]
+fn a_function_over_another_set_stays_unevaluated() {
+    assert_exits(&[
+        (r"s \subseteq DOMAIN [t \in SUBSET {1} |-> 1 \div x]", 0),
+        (
+            r"s \subseteq DOMAIN [t \in {u \in SUBSET {1} : TRUE} |-> 1 \div x]",
+            0,
+        ),
+        (
+            r"s \subseteq DOMAIN [i \in UNION {1..1, 2..2} |-> 1 \div x]",
+            0,
+        ),
+        (
+            r"s \subseteq DOMAIN [i \in 1..2, t \in SUBSET {1} |-> 1 \div x]",
+            0,
+        ),
+        (r"s \subseteq DOMAIN [t \in {1} \X {1} |-> 1 \div x]", 0),
+        (r"s \subseteq DOMAIN [t \in [a : {1}] |-> 1 \div x]", 0),
+        (
+            r"s \subseteq DOMAIN [i \in 1..2 |-> [t \in SUBSET {1} |-> 1 \div x]]",
+            0,
+        ),
+        (r"s \subseteq DOMAIN [t \in SUBSET (1..25) |-> 0]", 0),
+        (
+            r"<<1, 1>> \in DOMAIN [t \in (1..50000) \X (1..50000) |-> 0]",
+            0,
+        ),
+        (
+            r"LET f[i \in 1..3] == IF i = 1 THEN 1 ELSE f[1] + 1 \div x IN DOMAIN f = 1..3",
+            0,
+        ),
+        (r"s \subseteq DOMAIN Own", 0),
+    ]);
+}
+
+#[test]
+fn set_operators_test_what_tlc_lists() {
+    assert_exits(&[
+        (r"<<1>> \in ([{1} -> {1}] \cap [a : {1}])", 75),
+        (r"<<2>> \in ([{1} -> {1}] \cap [a : {1}])", 0),
+        (r"<<1>> \in ([a : {1}] \cup [{1} -> {1}])", 75),
+        (r"s \subseteq ((SUBSET {x}) \cap STRING)", 0),
+        (r#"s \subseteq ((SUBSET {x}) \ {"a"})"#, 0),
+        (r#"s \subseteq ({x} \ {"a"})"#, 75),
+        (r"x \in SUBSET {1}", 75),
+        (r"{} \in ((SUBSET {x}) \ {{}})", 0),
+    ]);
+}

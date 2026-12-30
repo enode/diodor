@@ -9,7 +9,9 @@ mod fingerprint;
 mod format;
 mod integer;
 mod key;
+mod members;
 mod native;
+mod shape;
 mod symmetry;
 mod worker_caches;
 
@@ -20,7 +22,9 @@ pub use integer::{
     ArithmeticError, ArithmeticOp, LiteralError, arithmetic, negate, parse_integer_literal,
 };
 pub use key::{ValueKey, compare_value, equal_value, fast_hash_value, hash_value, repr_hash_value};
+pub use members::{Members, Origin};
 pub use native::{Enumeration, Native, SetBindingOrder, SetElements, TextOrder};
+pub use shape::Shape;
 pub use symmetry::{
     ExactSymRep, FlatSlotSpec, ModelPermutation, PackedSlotIds, ParentOrbitSig, SymmetryError,
     SymmetryGroup, ViewState,
@@ -821,39 +825,7 @@ pub(crate) struct SetData {
     pub(crate) sym_flags: u8,
     pub(crate) key_range: Option<IntRange>,
     pub(crate) hash: u64,
-}
-
-impl SetData {
-    const fn with_flags(
-        elements: Indexed<Value>,
-        normalized: bool,
-        sym_flags: u8,
-        key_range: Option<IntRange>,
-        hash: u64,
-    ) -> Self {
-        Self {
-            elements,
-            normalized,
-            sym_flags,
-            key_range,
-            hash,
-        }
-    }
-
-    fn new(
-        elements: Indexed<Value>,
-        normalized: bool,
-        key_range: Option<IntRange>,
-        hash: u64,
-    ) -> Self {
-        let sym_flags = set_sym_flags(&elements.raw);
-        Self::with_flags(elements, normalized, sym_flags, key_range, hash)
-    }
-
-    #[inline]
-    pub(crate) const fn has_model_atom(&self) -> bool {
-        (self.sym_flags & SYM_HAS_MODEL) != 0
-    }
+    pub(crate) origin: Origin,
 }
 
 #[derive(Clone, Debug)]
@@ -2195,17 +2167,18 @@ impl Value {
                     CanonicalState::Sorted(c) => CanonicalState::Sorted(Arc::from(c.as_ref())),
                     CanonicalState::LazyUnique => CanonicalState::LazyUnique,
                 };
-                Self(Repr::Set(Arc::new(SetData::with_flags(
-                    Indexed {
+                Self(Repr::Set(Arc::new(SetData {
+                    elements: Indexed {
                         raw,
                         unique_len: s.elements.unique_len,
                         canonical,
                     },
-                    s.normalized,
-                    s.sym_flags,
-                    s.key_range,
-                    s.hash,
-                ))))
+                    normalized: s.normalized,
+                    sym_flags: s.sym_flags,
+                    key_range: s.key_range,
+                    hash: s.hash,
+                    origin: s.origin,
+                })))
             }
             Repr::Tuple(t) => Self(Repr::Tuple(Arc::new(TupleData {
                 elements: t.elements.iter().map(Self::deep_clone_unique).collect(),
@@ -2293,6 +2266,7 @@ impl Value {
         match (&self.0, &other.0) {
             (Repr::Set(a), Repr::Set(b)) => {
                 a.normalized == b.normalized
+                    && a.origin == b.origin
                     && a.key_range == b.key_range
                     && indexed_same_representation(
                         &a.elements,

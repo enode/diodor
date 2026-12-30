@@ -3,13 +3,15 @@
 //! `[S -> T]`, `SUBSET S`, `[a : S]` and `Nat` are never enumerated. TLC still
 //! evaluates the sets they are made of, so the test fails where those do.
 
+use std::rc::Rc;
+
 use diodor_syntax::{Bound, Expr, ExprKind, OperatorKind};
 use diodor_values::{Kind, Value};
 
 use super::compile::{Compiler, Place};
 use super::graph::{Arith, Node, Op, to_int};
 use super::scope::{Binding, Callee, bind_element, find};
-use super::value::{Builder, Shape, Val};
+use super::value::{Builder, Fields, Shape, Val};
 use super::{Decline, Result};
 
 /// Largest interval with bounds that depend on the state.
@@ -21,6 +23,7 @@ pub(super) const INT: (i64, i64) = (-2_147_483_648, 2_147_483_647);
 enum Special<'m, 'p> {
     Functions(&'m Expr<'p>, &'m Expr<'p>),
     Records(&'m [diodor_syntax::RecordField<'p>]),
+    Tuples(&'m [Expr<'p>]),
     Subsets(&'m Expr<'p>),
     Combined(OperatorKind, &'m Expr<'p>, &'m Expr<'p>),
     Filter(&'m Bound<'p>, &'m Expr<'p>),
@@ -52,6 +55,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             ExprKind::Group(inner) => return self.special(inner, at),
             ExprKind::FunctionSet { domain, range } => Special::Functions(domain, range),
             ExprKind::RecordSet(fields) => Special::Records(fields),
+            ExprKind::CartesianProduct { factors, .. } => Special::Tuples(factors),
             ExprKind::Prefix { operator, operand } if operator.kind == OperatorKind::PowerSet => {
                 Special::Subsets(operand)
             }
@@ -192,6 +196,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 return Ok(self.build.either_failure(low, high));
             }
             Special::Records(fields) => fields.iter().map(|field| &field.value).collect(),
+            Special::Tuples(factors) => factors.iter().collect(),
             Special::Subsets(set) => vec![set],
             Special::Filter(bound, _) => vec![&bound.domain],
             Special::Integers | Special::Naturals | Special::Strings => Vec::new(),
@@ -248,6 +253,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         match special {
             Special::Functions(domain, range) => self.member_functions(item, domain, range, &place),
             Special::Records(fields) => self.member_records(item, fields, &place),
+            Special::Tuples(factors) => self.member_tuples(item, factors, &place),
             Special::Subsets(set) => self.subset_settled(item, set, &place),
             Special::Combined(operator, left, right) => {
                 let a = self.member_settled(item, left, &place)?;
@@ -342,6 +348,30 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         Ok(self.build.quantify(&parts, true))
     }
 
+    fn member_tuples(
+        &mut self,
+        item: &Val,
+        factors: &'m [Expr<'p>],
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        let numbered = |fields: &Rc<Fields>| {
+            let mut keys = (1..).zip(fields.keys.iter());
+            keys.all(|(position, key)| key.as_int() == Some(position))
+        };
+        let fields = Builder::fields(item)
+            .filter(numbered)
+            .ok_or(Decline("tuple set membership of another value"))?;
+        if fields.keys.len() != factors.len() {
+            return Ok(self.build.graph.truth(false));
+        }
+        let yes = self.build.graph.truth(true);
+        let mut parts = Vec::with_capacity(factors.len());
+        for (value, factor) in fields.values.iter().zip(factors) {
+            parts.push((yes, self.member_settled(value, factor, at)?));
+        }
+        Ok(self.build.quantify(&parts, true))
+    }
+
     fn member_interval(&mut self, item: &Val, low: &Val, high: &Val) -> Result<Node> {
         let (_, _, item) = self.build.int(item)?;
         let (low, high) = (self.build.int(low)?.2, self.build.int(high)?.2);
@@ -368,6 +398,25 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         Ok(self.build.guarded_node(failure, node))
     }
 
+    /// Whether a set that TLC does not list has every element of `set`.
+    fn subset_of_converting(&mut self, set: &Val, of: &Value) -> Result<Node> {
+        let (universe, bits) = self.build.set(set)?;
+        self.build.meet(universe.values.iter().chain([of]))?;
+        let mut outside = 0;
+        super::value::full_mask(universe.len())?;
+        for (position, element) in universe.values.iter().enumerate() {
+            match self.build.native.contains(of, element) {
+                Ok(true) => {}
+                Ok(false) => outside |= 1 << position,
+                Err(_) => return Err(Decline("test of an element of another type")),
+            }
+        }
+        let outside = self.build.graph.constant(outside);
+        let empty = self.build.graph.constant(0);
+        let common = self.build.graph.meet(bits, outside);
+        Ok(self.build.graph.eq(common, empty))
+    }
+
     fn subset_settled(&mut self, set: &Val, of: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Node> {
         if self.special(of, at)?.is_none() {
             let of = self.expression(of, at)?;
@@ -375,6 +424,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 return Ok(self.build.graph.fail());
             }
             let failure = self.build.failure(&of);
+            if let Val::Const(whole) = &of
+                && whole.origin().converts()
+            {
+                return self.subset_of_converting(set, whole);
+            }
+            self.build.note_tests(set, &of)?;
             let (_, own, allowed) = self.build.aligned(set, &of)?;
             let empty = self.build.graph.constant(0);
             let extra = self.build.graph.without(own, allowed);
