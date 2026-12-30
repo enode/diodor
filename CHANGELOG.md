@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - The README benchmarks add [`sTLA+`](https://github.com/vjeux/stlaplus) and use `tla-ts` 0.0.35. `scripts/bench.py` has a `--stla` option, and shows an error instead of a speed-up when a checker's result differs.
+- Invariants, action properties and views keep their fast checks when the specification defines its own symbol, such as `\preceq`. `LeastCircularSubstring` checks with a quarter of the instructions.
+
+### Fixed
+- A module can define a symbol that has a standard meaning when it doesn't import that meaning, such as `a + b == ...` without `EXTENDS Naturals`. An operator can take a symbol as a parameter, such as `All(_ \prec _)`. `diodor` rejected both.
 
 ## [0.2.1] - 2026-12-29
 
