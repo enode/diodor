@@ -192,3 +192,21 @@ fn choose_takes_a_smaller_set_first() {
         0,
     )]);
 }
+
+/// Each definition reads the one before it twice, 2^40 times in all.
+#[test]
+fn definitions_that_share_earlier_ones_are_analyzed_once() {
+    use std::fmt::Write as _;
+
+    let mut condition = "LET s0 == {x}".to_owned();
+    for level in 1..=40 {
+        let before = level - 1;
+        write!(
+            condition,
+            "\n    s{level} == IF x = 0 THEN s{before} ELSE s{before}"
+        )
+        .expect("write definition");
+    }
+    condition.push_str("\n    IN s40 = {0}");
+    assert_eq!(exits(&condition), [Some(0); 3]);
+}

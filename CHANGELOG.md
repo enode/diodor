@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `CHOOSE` from a filtered `SUBSET S` takes the smallest set first when the filter reads a variable. It could take another one, which could report a violation that TLC does not find.
 - A condition after the last assignment of an action or `Init` is only tested, as in TLC, so `x' = 0 /\ (x = 0 \/ f[x] > 1)` no longer stops because `f[0]` fails. This also makes the number of generated states TLC's in these cases, and for `x \in UNION {0..1, 1..2}` in `Init`.
 - A condition that does not hold no longer hides an error before it in an action over a function, as in `r' = f[x] /\ x = 9` where `f[x]` fails.
+- `LET` definitions that use earlier ones several times are analyzed once each. A chain of 35 did not finish.
 - The new engine generates as many states as TLC where the ordinary engine counts fewer or more: conditions such as `\A p \in S : \E m \in msgs : ...` in an action, and conditions after the last assignment. The number of distinct states was already the same.
 
 ## [0.2.2] - 2026-12-30
