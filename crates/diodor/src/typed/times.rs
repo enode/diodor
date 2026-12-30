@@ -13,8 +13,8 @@ use super::scope::{Binding, Callee, define, find};
 use super::value::Val;
 use super::{Decline, Result};
 
-/// Largest count that is followed.
-const MAX_TIMES: u64 = 1 << 31;
+/// Largest count that is followed. The sum over a search then fits a word.
+pub(super) const MAX_TIMES: u64 = 1 << 31;
 
 /// A count for each state, and the largest one possible.
 #[derive(Clone, Copy, Debug)]

@@ -9,6 +9,7 @@ use super::action::Step;
 use super::graph::{Arith, Node, Op, high, low, remap_bits};
 use super::layout::Leaf;
 use super::plan::Plan;
+use super::times::MAX_TIMES;
 
 /// States in one block.
 pub(super) const BLOCK: usize = 64;
@@ -441,6 +442,7 @@ impl<'c> Machine<'c> {
                     for (all, times) in all.iter_mut().zip(times.into_iter().flatten()) {
                         *all = all.saturating_mul(*times);
                     }
+                    self.failed |= live & mask_of(&all, |times| times > MAX_TIMES) != 0;
                     self.step(step, (live, Some(&all)), emit);
                 }
             }

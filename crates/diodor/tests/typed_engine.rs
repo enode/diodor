@@ -157,6 +157,30 @@ fn conditions_generate_a_successor_for_each_way_they_hold() {
     }
 }
 
+/// The definition reads `x'` only through the domain of a function.
+#[test]
+fn a_definition_is_evaluated_for_each_successor() {
+    let next = |used: &str, first: &str, second: &str| {
+        module(&format!(
+            "VARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == LET f[i \\in {used}] == i\n            a == {first}\n        IN (x' = 2 /\\ y' = {second}) \\/ (x' = 1 /\\ y' = {second})\nInv == y = 0"
+        ))
+    };
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    let changing = next("{x'}", r"2 \in DOMAIN f", "IF a THEN 0 ELSE 1");
+    Spec::new(&changing, &cfg).assert_declined("changing", STOPPED, 12);
+    let failing = next("0..x'", "f[2]", "a - a");
+    Spec::new(&failing, &cfg).assert_declined("failing", STOPPED, 75);
+}
+
+#[test]
+fn a_count_too_large_to_follow_is_declined() {
+    let ways = r"(\A v \in 1..20 : \E w \in 0..1 : TRUE)";
+    let next = format!(r"{ways} /\ {ways} /\ {ways} /\ {ways} /\ x' = 0");
+    let (code, out) = Spec::new(&counter(&next), CFG).run("only", "1");
+    assert_eq!(code, Some(3), "{out}");
+    assert!(out.contains(STOPPED), "{out}");
+}
+
 /// TLC evaluates an argument that reads no variable before the call.
 #[test]
 fn a_constant_argument_is_one_value() {
@@ -365,6 +389,9 @@ fn an_error_is_never_hidden() {
         r"~({9} \in SUBSET {Part(x)})",
         r#"{} \subseteq (Nat \cap {"a"})"#,
         r#"~({x} \cap {} \subseteq ((0..1) \cup {"a"}))"#,
+        r"{} \subseteq ((x..2) \cap STRING)",
+        r"{} \subseteq ((x..2) \ STRING)",
+        r"~(5 \in ((0..1) \cap {i \in Nat : Part(x + i) >= 0}))",
         r#"~([b |-> x] \in [a : 1.."a"])"#,
         r#"~([a |-> x] \in [a : 9..10, b : 1.."a"])"#,
         // An element or field that is replaced.
@@ -431,6 +458,8 @@ fn what_only_the_ordinary_engine_does_is_left_to_it() {
         r"(x' = 1 /\ UNCHANGED x) \/ x' = 0",
         r"x' = 1 /\ (UNCHANGED x \/ TRUE)",
         r"x' = 0 /\ (\E i \in 2147483646..2147483647 : i > x)",
+        r#"x' = 0 /\ [a |-> "q", b |-> x] \notin [c : {0}, a : {0}]"#,
+        r"x' = 0 /\ (LET P(n) == n + 1 IN LET P(n) == IF n = 0 THEN 9 ELSE P(0) IN P(x) = 9)",
     ] {
         let (code, out) = Spec::new(&counter(next), CFG).run("only", "1");
         assert_eq!(code, Some(3), "{next}\n{out}");

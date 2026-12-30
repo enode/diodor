@@ -271,18 +271,31 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 Binding::Value(_) => Flags::default(),
                 Binding::Lazy(lazy) => self.lazy_flags(lazy),
                 Binding::Alias(expr, scope) => self.deep_flags(expr, scope),
-                Binding::Operator(_, body) | Binding::Function(_, body) => {
-                    // The definition can call itself, so look no further than its body.
-                    let own = self.info(body);
-                    let mut flags = own.flags;
-                    for inner in own.names.iter().filter(|inner| *inner != name) {
-                        if let Some(outer) = find(&frame.parent, inner) {
-                            flags = flags.or(self.binding_flags(&outer.binding));
-                        }
-                    }
-                    flags
+                Binding::Operator(_, body) => self.definition_flags(&frame, [*body]),
+                Binding::Function(bounds, body) => {
+                    let domains = bounds.iter().map(|bound| &bound.domain);
+                    self.definition_flags(&frame, domains.chain([*body]))
                 }
             });
+        }
+        flags
+    }
+
+    /// The definition can call itself, so look no further than its own parts.
+    fn definition_flags(
+        &mut self,
+        frame: &Frame<'m, 'p>,
+        parts: impl IntoIterator<Item = &'m Expr<'p>>,
+    ) -> Flags {
+        let mut flags = Flags::default();
+        for part in parts {
+            let own = self.info(part);
+            flags = flags.or(own.flags);
+            for inner in own.names.iter().filter(|inner| **inner != frame.name) {
+                if let Some(outer) = find(&frame.parent, inner) {
+                    flags = flags.or(self.binding_flags(&outer.binding));
+                }
+            }
         }
         flags
     }
@@ -488,6 +501,16 @@ pub(super) fn define<'m, 'p>(
 ) -> Result<Scope<'m, 'p>> {
     let mut scope = scope.clone();
     for definition in definitions {
+        // TLC rejects this. Here, the body would see its own definition.
+        if let LocalDefinitionKind::Operator {
+            name: OperatorName::Named(name),
+            ..
+        }
+        | LocalDefinitionKind::Function { name, .. } = &definition.kind
+            && find(&scope, name.text).is_some()
+        {
+            return Err(Decline("definition that shadows another one"));
+        }
         scope = match &definition.kind {
             LocalDefinitionKind::Recursive(_) => scope,
             LocalDefinitionKind::Operator {

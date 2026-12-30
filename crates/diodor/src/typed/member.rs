@@ -181,7 +181,10 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             _ => Vec::new(),
         };
         for (listed, other) in tested {
-            if self.special(listed, &place)?.is_none() {
+            if matches!(
+                self.special(listed, &place)?,
+                None | Some((Special::Interval(..), _))
+            ) {
                 let elements = self.expression(listed, &place)?;
                 let inside = self.subset_settled(&elements, other, &place)?;
                 let next = self.build.failure(&Val::Truth(inside));
@@ -297,16 +300,19 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         let fields = Builder::fields(item)
             .filter(|fields| fields.keys.iter().all(|key| key.as_str().is_some()))
             .ok_or(Decline("record set membership of another value"))?;
-        let yes = self.build.graph.truth(true);
+        let (yes, no) = (self.build.graph.truth(true), self.build.graph.truth(false));
+        if fields.keys.len() != expected.len() {
+            return Ok(no);
+        }
+        // TLC can test a field that both have before it finds one that is not
+        // expected.
         let mut parts = Vec::with_capacity(expected.len());
         for field in expected {
-            let Some(value) = fields.get(&Value::string(field.name.text)) else {
-                return Ok(self.build.graph.truth(false));
+            let holds = match fields.get(&Value::string(field.name.text)) {
+                Some(value) => self.member_settled(value, &field.value, at)?,
+                None => no,
             };
-            parts.push((yes, self.member_settled(value, &field.value, at)?));
-        }
-        if fields.keys.len() != expected.len() {
-            return Ok(self.build.graph.truth(false));
+            parts.push((yes, holds));
         }
         Ok(self.build.quantify(&parts, true))
     }
