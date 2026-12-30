@@ -335,6 +335,15 @@ pub(super) fn eval_choose_unique_owner(
     None
 }
 
+/// Whether TLC can convert the elements of `items` to test them against `set`.
+/// The interpreter finds the first one that it cannot.
+fn converts_all(set: &Value, items: &Value, native: Native<'_>) -> bool {
+    !set.origin().converts()
+        || items
+            .explicit_set_raw()
+            .is_some_and(|raw| raw.iter().all(|item| native.test_absent(set, item).is_ok()))
+}
+
 pub(super) fn eval_set_disjoint(
     cache: &mut VmUpdateCache,
     lhs: &Value,
@@ -344,8 +353,7 @@ pub(super) fn eval_set_disjoint(
     if lhs.kind() != Kind::Set || rhs.kind() != Kind::Set {
         return None;
     }
-    // The interpreter tests an item where TLC cannot convert it.
-    if lhs.origin().converts() || rhs.origin().converts() {
+    if !converts_all(lhs, rhs, native) || !converts_all(rhs, lhs, native) {
         return None;
     }
     if let (Some(lraw), Some(rraw)) = (lhs.explicit_set_raw(), rhs.explicit_set_raw()) {

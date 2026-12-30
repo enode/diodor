@@ -10,7 +10,7 @@ use crate::environment::{Scope, Target};
 use super::super::ir::{CmpOp, Instr, IntBinOp};
 use super::super::value::{RefSlot, Reg};
 use super::analysis::strip_group;
-use super::{LocalVal, RegTy, VmCompiler};
+use super::{ConstUse, LocalVal, RegTy, VmCompiler};
 
 impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     pub(in crate::vm) fn compile_prefix(
@@ -106,7 +106,17 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             | OperatorKind::Greater
             | OperatorKind::GreaterEqual => self.compile_int_cmp(kind, left, right, scope, primed),
             OperatorKind::In | OperatorKind::NotIn => {
-                self.compile_membership(left, right, kind == OperatorKind::NotIn, scope, primed)
+                let const_use = match strip_group(right).kind {
+                    ExprKind::ConstSlot { .. }
+                    | ExprKind::GlobalRead { .. }
+                    | ExprKind::Identifier(_) => ConstUse::Tested,
+                    _ => self.const_use,
+                };
+                let before = std::mem::replace(&mut self.const_use, const_use);
+                let negate = kind == OperatorKind::NotIn;
+                let tested = self.compile_membership(left, right, negate, scope, primed);
+                self.const_use = before;
+                tested
             }
             OperatorKind::SubsetEqual | OperatorKind::Subset => {
                 self.compile_subset(left, right, kind == OperatorKind::Subset, scope, primed)

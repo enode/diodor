@@ -7,7 +7,7 @@ use diodor_values::{
 
 use super::super::ir::{BitsetBinOp, CmpOp, Instr, IntBinOp, ShapeCheck, SymSetKind};
 use super::super::value::{AtomKind, RegFile, ScalarReg, VmShared};
-use super::{ExecCtx, borrow_or_mat};
+use super::{ExecCtx, borrow_or_mat, compound::holds_other_pair, compound::settled};
 
 impl<'a> ExecCtx<'a, '_, '_, '_> {
     #[inline]
@@ -2296,7 +2296,7 @@ fn ref_set_contains_pair_cached(
         while steps <= mask {
             let entry = index.slots[probe];
             if entry == 0 {
-                return Some(false);
+                return holds_other_pair(set, a, b, native);
             }
             let elem = &raw[usize::try_from(entry - 1).ok()?];
             let items = elem.as_tuple()?;
@@ -2311,7 +2311,7 @@ fn ref_set_contains_pair_cached(
             probe = (probe + 1) & mask;
             steps += 1;
         }
-        return Some(false);
+        return holds_other_pair(set, a, b, native);
     }
     ref_set_contains_pair(set, a, b, native)
 }
@@ -2325,19 +2325,19 @@ pub(super) fn fast_explicit_set_contains_cached(
 ) -> Option<bool> {
     if let Some(raw) = set.explicit_set_raw()
         && raw.len() >= 8
-        && set.is_searchable()
+        && !set.is_normalized_explicit_set()
     {
         if elem.kind() == Kind::Record
             && let Some(found) = cache.record_set_contains_cached(set, raw, elem, native)
         {
-            return Some(found);
+            return settled(set, elem, found, native);
         }
         if let Some(found) =
             cache.elem_set_contains_cached(set, raw, elem, fast_elem_hash, |c, e| {
                 fast_val_eq_inline(c, e, native)
             })
         {
-            return Some(found);
+            return settled(set, elem, found, native);
         }
     }
     fast_explicit_set_contains(set, elem, native)
@@ -2380,14 +2380,14 @@ pub(super) fn fast_explicit_set_contains(
 ) -> Option<bool> {
     if let Some(raw) = set.explicit_set_raw()
         && raw.len() <= 48
-        && set.is_searchable()
+        && !set.is_normalized_explicit_set()
     {
         for cand in raw {
             if fast_val_eq_inline(cand, elem, native)? {
                 return Some(true);
             }
         }
-        return Some(false);
+        return settled(set, elem, false, native);
     }
     native.contains(set, elem).ok()
 }
@@ -2406,7 +2406,7 @@ fn ref_set_contains_pair(set: &Value, a: &Value, b: &Value, native: Native<'_>) 
                 return Some(true);
             }
         }
-        return super::compound::holds_other_pair(set, a, b, native);
+        return holds_other_pair(set, a, b, native);
     }
     let order = native.set_binding_order(set).ok()?;
     let len = match &order {

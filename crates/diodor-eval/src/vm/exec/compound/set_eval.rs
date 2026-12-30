@@ -1,11 +1,26 @@
 //! Fast set mutations, indexed membership probes, set algebra, and tuple/edge
 //! filtering helpers for the Tier 2 register VM executor.
 
-use diodor_values::{Enumeration, Kind, Native, Value};
+use diodor_values::{Enumeration, Kind, Members, Native, Shape, Value};
 
 use super::super::super::ir::BitsetBinOp;
 use super::super::super::value::VmUpdateCache;
 use super::cache_builders::finish_cached_set;
+
+/// Whether a set holds an item, once it was looked up among the elements. TLC
+/// can fail to convert one that is not there.
+#[inline]
+pub(in super::super) fn settled(
+    set: &Value,
+    item: &Value,
+    found: bool,
+    native: Native<'_>,
+) -> Option<bool> {
+    if !found && set.origin().converts() {
+        native.test_absent(set, item).ok()?;
+    }
+    Some(found)
+}
 
 pub(in super::super) fn fast_union_singleton_cached(
     cache: &mut VmUpdateCache,
@@ -13,10 +28,15 @@ pub(in super::super) fn fast_union_singleton_cached(
     item: Value,
     native: Native<'_>,
 ) -> Option<Value> {
-    // The interpreter keeps what TLC does not list.
-    if set.origin().converts() {
-        return None;
-    }
+    Some(insert_cached(cache, set, item, native)?.grown_from(set))
+}
+
+fn insert_cached(
+    cache: &mut VmUpdateCache,
+    set: &Value,
+    item: Value,
+    native: Native<'_>,
+) -> Option<Value> {
     if set.kind() != Kind::Set {
         return None;
     }
@@ -36,10 +56,10 @@ pub(in super::super) fn fast_union_singleton(
     item: Value,
     native: Native<'_>,
 ) -> Option<Value> {
-    // The interpreter keeps what TLC does not list.
-    if set.origin().converts() {
-        return None;
-    }
+    Some(insert(set, item, native)?.grown_from(set))
+}
+
+fn insert(set: &Value, item: Value, native: Native<'_>) -> Option<Value> {
     if set.kind() != Kind::Set {
         return None;
     }
@@ -59,10 +79,10 @@ pub(super) fn fast_remove_singleton(
     item: &Value,
     native: Native<'_>,
 ) -> Option<Value> {
-    // The interpreter keeps what TLC does not list.
-    if set.origin().converts() {
-        return None;
-    }
+    Some(remove(set, item, native)?.shrunk_from(set))
+}
+
+fn remove(set: &Value, item: &Value, native: Native<'_>) -> Option<Value> {
     let raw = set.explicit_set_raw()?;
     let mut found_pos = None;
     let mut dup_match = false;
@@ -104,10 +124,10 @@ pub(super) fn fast_replace_elem(
     add: Value,
     native: Native<'_>,
 ) -> Option<Value> {
-    // The interpreter keeps what TLC does not list.
-    if set.origin().converts() {
-        return None;
-    }
+    Some(replace(set, remove, add, native)?.grown_from(set))
+}
+
+fn replace(set: &Value, remove: &Value, add: Value, native: Native<'_>) -> Option<Value> {
     if set.kind() != Kind::Set {
         return None;
     }
@@ -173,10 +193,15 @@ pub(super) fn fast_union_batch(
     added: &mut Vec<Value>,
     native: Native<'_>,
 ) -> Option<Value> {
-    // The interpreter keeps what TLC does not list.
-    if base.origin().converts() {
-        return None;
-    }
+    Some(insert_batch(cache, base, added, native)?.grown_from(base))
+}
+
+fn insert_batch(
+    cache: &mut VmUpdateCache,
+    base: &Value,
+    added: &mut Vec<Value>,
+    native: Native<'_>,
+) -> Option<Value> {
     if base.kind() != Kind::Set {
         added.clear();
         return None;
@@ -332,11 +357,11 @@ pub(in super::super) fn holds_other_pair(
     b: &Value,
     native: Native<'_>,
 ) -> Option<bool> {
-    if !set.origin().converts() {
+    if !set.origin().converts() || set.origin().converts_as(Members::Tuples.into()) {
         return Some(false);
     }
     let pair = Value::tuple(vec![a.clone(), b.clone()]).ok()?;
-    native.contains(set, &pair).ok()
+    settled(set, &pair, false, native)
 }
 
 pub(super) fn eval_set_bin(
@@ -349,17 +374,58 @@ pub(super) fn eval_set_bin(
     if lhs.kind() != Kind::Set || rhs.kind() != Kind::Set {
         return None;
     }
-    let origin = lhs.origin();
-    if origin.converts() && op == BitsetBinOp::Diff {
-        let listed = !rhs.origin().converts() || origin.converts_as(rhs.origin());
-        let made = listed.then(|| made_from_sets(cache, op, lhs, rhs, native))??;
-        return Some(made.with_origin(origin.part()));
+    let (left, right) = (lhs.origin(), rhs.origin());
+    if !left.converts() && !right.converts() {
+        return made_from_sets(cache, op, lhs, rhs, native);
     }
-    // The interpreter keeps what TLC does not list.
-    if origin.converts() || rhs.origin().converts() {
+    // The interpreter keeps sets that convert an item in different ways.
+    if left.converts() && right.converts() && !left.converts_as(right) {
         return None;
     }
-    made_from_sets(cache, op, lhs, rhs, native)
+    if op == BitsetBinOp::Union {
+        return union_of_unlisted(cache, lhs, rhs, native);
+    }
+    let want = op == BitsetBinOp::Inter;
+    // TLC lists the first set that it can list, and tests its elements.
+    if want && right.is_listed() && !left.is_listed() {
+        return eval_set_inter_diff(cache, want, (rhs, rhs.explicit_set_raw()), lhs, native);
+    }
+    let made = eval_set_inter_diff(cache, want, (lhs, lhs.explicit_set_raw()), rhs, native)?;
+    Some(made.with_origin(if left.is_listed() { left } else { left.part() }))
+}
+
+/// A union of which TLC does not list both sets. The interpreter keeps the sets
+/// apart if that can matter.
+fn union_of_unlisted(
+    cache: &mut VmUpdateCache,
+    lhs: &Value,
+    rhs: &Value,
+    native: Native<'_>,
+) -> Option<Value> {
+    let adds_nothing = |set: &Value| set.origin().is_listed() && set.is_empty_set();
+    if adds_nothing(lhs) {
+        return Some(rhs.clone());
+    }
+    if adds_nothing(rhs) {
+        return Some(lhs.clone());
+    }
+    let (base, added) = if lhs.origin().is_listed() {
+        (rhs, lhs)
+    } else {
+        (lhs, rhs)
+    };
+    if let Some(items) = added.explicit_set_raw()
+        && added.origin().is_listed()
+        && items.len() <= 8
+    {
+        return fast_union_batch(cache, base, &mut items.to_vec(), native);
+    }
+    let origin = lhs.origin().with(rhs.origin());
+    let made = made_from_sets(cache, BitsetBinOp::Union, lhs, rhs, native)?;
+    let elements = made.explicit_set_raw()?;
+    let is_plain =
+        Shape::accepts_all(elements) && elements.iter().all(|item| origin.admit(item).is_ok());
+    is_plain.then(|| made.with_origin(origin))
 }
 
 /// The elements of a union, intersection or difference.

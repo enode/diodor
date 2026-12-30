@@ -1346,9 +1346,7 @@ impl Value {
         new_raw.extend_from_slice(raw);
         new_raw.push(item);
         let elements = Indexed::lazy_unique(new_raw.into_boxed_slice());
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             native::set_index::record_set_append_prov(&child, data, raw.len(), &[raw.len()]);
         }
@@ -1407,9 +1405,7 @@ impl Value {
             && matches!(added[0].0, Repr::Record(_));
         let sym_flags = data.sym_flags | slice_sym_flags(added) | SYM_UNSAFE_SELF_CMP;
         let elements = Indexed::lazy_unique(new_raw.into_boxed_slice());
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             let mut added_raw = [0_usize; native::set_index::MAX_APPEND_PROV_ADDED];
             for (i, slot) in added_raw.iter_mut().enumerate().take(added.len()) {
@@ -1458,9 +1454,7 @@ impl Value {
             (_, Some(range)) => key::hash_int_range(range),
             (Some(_), None) => key::hash_set_data(&elements, None),
         };
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             native::set_index::record_set_append_prov(
                 &child,
@@ -1557,9 +1551,7 @@ impl Value {
             (_, Some(range)) => key::hash_int_range(range),
             (Some(_), None) => key::hash_set_data(&elements, None),
         };
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             native::set_index::record_set_append_prov(&child, data, raw.len(), &[raw.len()]);
         }
@@ -1590,9 +1582,7 @@ impl Value {
                 (_, Some(range)) => key::hash_int_range(range),
                 (Some(_), None) => key::hash_set_data(&elements, None),
             };
-            let child = Arc::new(SetData::with_flags(
-                elements, false, sym_flags, key_range, hash,
-            ));
+            let child = data.grown(elements, sym_flags, key_range, hash);
             if record_prov {
                 native::set_index::record_set_append_prov(&child, data, raw.len(), &[raw.len()]);
             }
@@ -1663,9 +1653,7 @@ impl Value {
         let elements = Indexed::eager(new_raw.into_boxed_slice(), canonical);
         let key_range = key::contiguous_range(&elements);
         let hash = key::hash_set_data(&elements, key_range);
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             native::set_index::record_set_append_prov(
                 &child,

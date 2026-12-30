@@ -17,7 +17,7 @@ use super::super::value::{
     UnivId, Universe,
 };
 use super::analysis::{is_pure_vm_builtin, strip_group};
-use super::{ElemShape, LocalVal, MAX_CONST_DOMAIN_ELEMS, RegTy, VmCompiler};
+use super::{ConstUse, ElemShape, LocalVal, MAX_CONST_DOMAIN_ELEMS, RegTy, VmCompiler};
 
 /// Whether a set can become a bit mask, which does not hold what TLC converts
 /// an item to. `S \X T`, such as the positions of a grid, always can.
@@ -212,8 +212,9 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     }
 
     pub(in crate::vm) fn intern_const(&mut self, val: Value) -> Option<ConstId> {
-        // The interpreter knows where a filter is tested and where it is stored.
-        if val.origin().stored() != val.origin() {
+        // A filter becomes a plain set where it is stored, which the interpreter
+        // does.
+        if self.const_use == ConstUse::Kept && val.origin().stored() != val.origin() {
             return None;
         }
         if let Some(pos) = self.consts.iter().position(|c| c.same_representation(&val)) {

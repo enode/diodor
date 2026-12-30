@@ -145,6 +145,16 @@ impl Origin {
         Self((self.0 | Self::LAZY.0) & !Self::FILTERED)
     }
 
+    /// The set with more elements, which TLC lists.
+    #[must_use]
+    pub const fn grown(self) -> Self {
+        if self.converts() {
+            self.with(Self::LISTED)
+        } else {
+            Self::LISTED
+        }
+    }
+
     const fn kinds(self) -> u8 {
         self.0 & 0b11_1110
     }
@@ -219,14 +229,6 @@ impl Value {
         }
     }
 
-    /// Whether a set can be searched in the order in which it is stored, and an
-    /// item that is not found is not in it. [`Native::contains`] tests others.
-    #[must_use]
-    #[inline]
-    pub fn is_searchable(&self) -> bool {
-        matches!(&self.0, Repr::Set(data) if !data.normalized && !data.origin.converts())
-    }
-
     /// Whether the value is or holds a set for which TLC can fail to convert an
     /// item.
     #[must_use]
@@ -276,6 +278,31 @@ impl Value {
         self
     }
 
+    /// The value, which was made by adding listed elements to `set`. TLC still
+    /// tests an item against the set as it was.
+    #[must_use]
+    #[inline]
+    pub fn grown_from(self, set: &Self) -> Self {
+        let origin = set.origin();
+        if origin.converts() {
+            self.with_origin(origin.grown())
+        } else {
+            self
+        }
+    }
+
+    /// The value, which was made by removing elements from `set`.
+    #[must_use]
+    #[inline]
+    pub fn shrunk_from(self, set: &Self) -> Self {
+        let origin = set.origin();
+        if origin.converts() {
+            self.with_origin(origin.part())
+        } else {
+            self
+        }
+    }
+
     /// The value as part of another one or of a state.
     #[must_use]
     #[inline]
@@ -309,8 +336,13 @@ impl Native<'_> {
     /// Fail for an item that is not in a set such as `[a : S]` if that proves
     /// that TLC stops. The set keeps its elements but not the parts it was made
     /// of, so an error that depends on them is missed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValueError::MemberKind`] if TLC cannot convert the item, and
+    /// the error of a comparison that TLC makes.
     #[inline(never)]
-    fn test_absent(self, set: &Value, item: &Value) -> Result<(), ValueError> {
+    pub fn test_absent(self, set: &Value, item: &Value) -> Result<(), ValueError> {
         let origin = set.origin();
         origin.admit(item)?;
         let elements = set.explicit_set_raw().unwrap_or_default();
@@ -366,6 +398,19 @@ impl SetData {
             hash,
             origin: Origin::LISTED,
         }
+    }
+
+    /// This set with more elements.
+    pub(crate) fn grown(
+        &self,
+        elements: Indexed<Value>,
+        sym_flags: u8,
+        key_range: Option<IntRange>,
+        hash: u64,
+    ) -> Arc<Self> {
+        let mut data = Self::with_flags(elements, false, sym_flags, key_range, hash);
+        data.origin = self.origin.grown();
+        Arc::new(data)
     }
 
     pub(crate) fn new(

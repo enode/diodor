@@ -152,6 +152,15 @@ pub(super) struct ExprCseEntry<'ast, 'src> {
     pub(super) ty: RegTy,
 }
 
+/// What a program does with the constants that are compiled now.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ConstUse {
+    /// They can become part of a state.
+    Kept,
+    /// An item is tested against them.
+    Tested,
+}
+
 pub(super) struct VmCompiler<'env, 'order, 'ast, 'src> {
     pub(super) env: &'env Environment<'ast, 'src>,
     pub(super) native: Native<'order>,
@@ -207,6 +216,7 @@ pub(super) struct VmCompiler<'env, 'order, 'ast, 'src> {
     /// The order of constant domains. `CHOOSE` takes elements in normalized
     /// order.
     pub(super) domain_order: Enumeration,
+    pub(super) const_use: ConstUse,
     pub(super) enabled_primed: Option<Vec<(usize, Reg)>>,
     pub(super) expr_cse: Vec<ExprCseEntry<'ast, 'src>>,
 }
@@ -447,6 +457,7 @@ impl<'env, 'order, 'ast, 'src> VmCompiler<'env, 'order, 'ast, 'src> {
             inline_depth: 0,
             unordered_set_iter: UnorderedIterState::Disabled,
             domain_order: Enumeration::Bindings,
+            const_use: ConstUse::Kept,
             enabled_primed: None,
             expr_cse: Vec::new(),
         }

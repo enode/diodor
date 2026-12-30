@@ -1951,16 +1951,15 @@ pub(super) fn eval_union_singleton_miss_in(
     item: Value,
     native: Native<'_>,
 ) -> Option<Value> {
-    if set.kind() != Kind::Set || set.interval_bounds().is_some() || set.origin().converts() {
+    if set.kind() != Kind::Set || set.interval_bounds().is_some() {
         return None;
     }
-    let result = if set.is_empty_set() {
-        Value::set([item])
-    } else if native.contains(set, &item).ok()? {
+    let result = if native.contains(set, &item).ok()? {
         set.clone()
     } else {
         set.set_insert(item)?
     };
+    let result = result.grown_from(set);
     if cache_id != 0
         && let Some(addr) = set.arc_ptr_addr()
     {
@@ -2347,7 +2346,7 @@ fn eval_slot_diff_const(
     native: Native<'_>,
 ) -> Option<Value> {
     let set = slots.get(slot)?.as_ref()?;
-    if set.kind() != Kind::Set || set.interval_bounds().is_some() || set.origin().converts() {
+    if set.kind() != Kind::Set || set.interval_bounds().is_some() {
         return None;
     }
     if set.is_empty_set() {
@@ -2362,7 +2361,7 @@ fn eval_slot_diff_const(
         }
     }
     match found {
-        Some(idx) => set.set_remove_raw(idx),
+        Some(idx) => Some(set.set_remove_raw(idx)?.shrunk_from(set)),
         None => Some(set.clone()),
     }
 }

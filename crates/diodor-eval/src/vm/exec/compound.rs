@@ -18,7 +18,7 @@ use cache_builders::{
 };
 
 pub(super) use cache_builders::cached_union_singleton;
-pub(super) use set_eval::holds_other_pair;
+pub(super) use set_eval::{holds_other_pair, settled};
 
 const OP_SEQ_TAIL: u8 = 1;
 const OP_SEQ_APPEND: u8 = 2;
