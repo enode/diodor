@@ -16,6 +16,33 @@ use super::guards::{
 };
 
 impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
+    /// Open a loop over a filter for `CHOOSE`, if it takes elements in TLC's order.
+    pub(in crate::vm::compile_compound) fn open_ordered_filter_chain(
+        &mut self,
+        filter: &super::super::ResolvedFilter<'ast, 'src>,
+    ) -> Option<(LoopHandle, u16, u16)> {
+        let start = self.code.len();
+        self.open_fused_filter_chain(filter, 0)
+            .filter(|_| self.keeps_order_since(start))
+    }
+
+    pub(in crate::vm::compile_compound) fn emit_ordered_loop_open(
+        &mut self,
+        domain: &'ast Expr<'src>,
+        scope: &Scope<'ast, 'src>,
+        primed: bool,
+    ) -> Option<(LoopHandle, u16, u16)> {
+        let start = self.code.len();
+        self.emit_loop_open(domain, scope, primed)
+            .filter(|_| self.keeps_order_since(start))
+    }
+
+    /// A loop over `SUBSET S` does not take smaller sets first.
+    fn keeps_order_since(&self, start: usize) -> bool {
+        let is_power_set = |instr: &Instr| matches!(instr, Instr::IterPowerSetInit { .. });
+        !self.code[start..].iter().any(is_power_set)
+    }
+
     pub(super) fn try_open_filtered_dyn_powerset(
         &mut self,
         var: &'src str,

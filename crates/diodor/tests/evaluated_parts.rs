@@ -184,3 +184,11 @@ fn set_operators_test_what_tlc_lists() {
         (r"{} \in ((SUBSET {x}) \ {{}})", 0),
     ]);
 }
+
+#[test]
+fn choose_takes_a_smaller_set_first() {
+    assert_exits(&[(
+        r"(IF Cardinality(CHOOSE t \in {u \in SUBSET {1, 2, 3} : x = 0} : t = {1, 2} \/ t = {3}) = 1 THEN 1 ELSE 1 \div 0) = 1",
+        0,
+    )]);
+}

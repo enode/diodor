@@ -1066,6 +1066,7 @@ def evaluated_part_cases() -> list[SpecCase]:
         ("domain_mixed", r"{} \subseteq DOMAIN [i \in 1 .. 2, t \in SUBSET {1} |-> 1 \div x]"),
         ("domain_filter", r"{} \subseteq DOMAIN [i \in {j \in 1 .. 2 : j > 0} |-> 1 \div x]"),
         ("domain_large", r"<<1, 1>> \in DOMAIN [p \in (1 .. 50000) \X (1 .. 50000) |-> 0]"),
+        ("choose_filtered", r"(CHOOSE t \in {u \in SUBSET {1, 2, 3} : x = 0} : t = {1, 2} \/ t = {3}) = {3}"),
         ("domain_recursive", r"LET f[i \in 1 .. 3] == IF i = 1 THEN 1 ELSE f[1] + 1 \div x IN DOMAIN f = 1 .. 3"),
     ]
     return [

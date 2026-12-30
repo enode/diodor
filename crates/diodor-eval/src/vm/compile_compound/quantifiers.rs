@@ -1600,7 +1600,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             let saved_code = self.code.len();
             let saved_regs = self.next_reg;
             let saved_iter = self.next_iter;
-            if let Some(fused) = self.open_fused_filter_chain(&filter, 0) {
+            if let Some(fused) = self.open_ordered_filter_chain(&filter) {
                 return Some(fused);
             }
             self.code.truncate(saved_code);
@@ -1609,7 +1609,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             self.next_set_iter = saved_set_iter;
             self.next_iter = saved_iter;
         }
-        self.emit_loop_open(domain, scope, primed)
+        self.emit_ordered_loop_open(domain, scope, primed)
     }
 
     fn try_compile_choose_min_max_pair(
