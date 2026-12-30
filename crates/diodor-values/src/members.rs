@@ -237,7 +237,8 @@ impl Value {
         match &self.0 {
             Repr::Set(set) => set.origin.converts() || any(&set.elements.raw),
             Repr::Tuple(tuple) => any(&tuple.elements),
-            Repr::Record(map) | Repr::Function(map) => any(&map.values),
+            Repr::Record(map) => any(&map.values),
+            Repr::Function(map) => any(&map.values) || any(&map.domain.keys),
             Repr::IntervalFunction(function) => any(&function.values),
             _ => false,
         }

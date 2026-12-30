@@ -361,6 +361,24 @@ fn a_union_with_an_unlisted_set_converts_an_item() {
     assert_exits(r"{1} \cup [a : {}]", r"{2} \subseteq x", 75);
 }
 
+/// A set made in the VM, as a mask over a constant set, is still not listed.
+#[test]
+fn a_set_made_from_an_unlisted_one_converts_an_item() {
+    for (change, made) in [(r"x \ S", "{}"), (r"x \cap T", "{[a |-> 1]}")] {
+        let spec = format!(
+            "---- MODULE Spec ----\nCONSTANT m\nVARIABLE x\nS == {{[a |-> 1], [a |-> 2]}}\nT == {{[a |-> 1], [a |-> 3]}}\nInit == x = [a : {{1, 2}}]\nNext == x' = {change}\nInv == (x = {made}) => (1 \\notin x)\n====\n"
+        );
+        assert_eq!(run(&spec), [Some(75); 4], "{change}");
+    }
+}
+
+/// Equal states whose domains hold sets that TLC holds in different ways.
+#[test]
+fn a_set_in_a_domain_converts_an_item() {
+    let spec = "---- MODULE Spec ----\nEXTENDS TLC\nCONSTANT m\nVARIABLES n, x\nInit == (n = 0 /\\ x = ({} :> 0)) \\/ (n = 1 /\\ x = ([a : {}] :> 0))\nNext == UNCHANGED <<n, x>>\nInv == \\A s \\in DOMAIN x : 1 \\notin s\n====\n";
+    assert_eq!(run(spec), [Some(75); 4]);
+}
+
 #[test]
 fn a_view_does_not_change_a_set() {
     for (value, expected) in [("[a : {}]", 75), ("[a : {1}]", 75), ("{}", 0)] {

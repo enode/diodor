@@ -228,6 +228,10 @@ impl Builder<'_> {
         if fields.keys.len() > MAX_KEYS {
             return Err(Decline("function with many keys in a variable"));
         }
+        // Equal keys can hold sets that TLC holds in different ways.
+        if fields.keys.iter().any(Value::holds_converting) {
+            return Err(Decline("function whose domain holds an unlisted set"));
+        }
         let parts = fields
             .values
             .iter()

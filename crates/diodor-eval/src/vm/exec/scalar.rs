@@ -50,7 +50,7 @@ impl<'a> ExecCtx<'a, '_, '_, '_> {
         let Some(u) = self.prog.shared.universes.get(usize::from(univ)) else {
             return false;
         };
-        let Some(bits) = u.value_to_mask(val, &self.prog.shared.atoms) else {
+        let Some(bits) = u.unboxed_mask(val, &self.prog.shared.atoms) else {
             return false;
         };
         self.scratch.regs.set_bitset(dst, univ, bits);
@@ -1209,7 +1209,7 @@ impl<'a> ExecCtx<'a, '_, '_, '_> {
             Instr::RefUnboxBitset { dst, src, univ } => {
                 let v = self.refs[usize::from(src)]?;
                 let u = self.prog.shared.universes.get(usize::from(univ))?;
-                let bits = u.value_to_mask(v, &self.prog.shared.atoms)?;
+                let bits = u.unboxed_mask(v, &self.prog.shared.atoms)?;
                 self.scratch.regs.set_bitset(dst, univ, bits);
             }
             Instr::RefToBox { dst, src } => {

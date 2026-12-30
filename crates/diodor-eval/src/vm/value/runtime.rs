@@ -65,7 +65,7 @@ impl BitsetBoxCache {
                 return Some(entry.bits);
             }
             let u = shared.universes.get(usize::from(univ))?;
-            let bits = u.value_to_mask(val, &shared.atoms)?;
+            let bits = u.unboxed_mask(val, &shared.atoms)?;
             if self.unbox_slots.is_empty() {
                 self.unbox_slots
                     .resize_with(BITSET_UNBOX_CACHE_SIZE, || None);
@@ -79,7 +79,7 @@ impl BitsetBoxCache {
             return Some(bits);
         }
         let u = shared.universes.get(usize::from(univ))?;
-        u.value_to_mask(val, &shared.atoms)
+        u.unboxed_mask(val, &shared.atoms)
     }
 
     /// Return a cached boxed set for `(shared.id, univ, bits)`, caching on miss.
