@@ -65,7 +65,7 @@ pub fn check(
     let mut model = executable.bind(&config).map_err(|e| map_bind_error(&e))?;
 
     crate::clear_worker_caches();
-    let mut order = FreshOrder::compute(&config, sources.root(), |name| {
+    let mut order = FreshOrder::compute(options.order, &config, sources.root(), |name| {
         crate::identifier_source(name, sources.get(name))
     })
     .map_err(|error| CheckError::Unsupported(error.to_string()))?;

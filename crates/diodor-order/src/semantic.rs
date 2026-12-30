@@ -20,8 +20,21 @@ pub(crate) fn module_context(
     contexts: &HashMap<&str, Context>,
 ) -> Result<Context, Diagnostic> {
     let mut context = global.duplicate();
-    let module = match unit {
-        Unit::Local { module, .. } => module,
+    let (module, implied) = match unit {
+        Unit::Local {
+            module, implied, ..
+        } => (module, *implied),
+        Unit::Checker(module) => {
+            interner.add(module.strings);
+            for &(name, kind) in module.symbols {
+                context.insert(Symbol {
+                    name: name.into(),
+                    kind,
+                    local: false,
+                });
+            }
+            return Ok(context);
+        }
         Unit::Standard(standard) => {
             for &(name, local) in standard.symbols {
                 context.insert(Symbol {
@@ -34,17 +47,19 @@ pub(crate) fn module_context(
         }
     };
 
-    for dependency in &module.extends {
-        context
-            .merge(&contexts[dependency.text])
-            .map_err(|symbol| {
-                Diagnostic::new(
-                    Phase::SemanticContext,
-                    name,
-                    Some(dependency.span),
-                    format!("EXTENDS changes the kind of {symbol}"),
-                )
-            })?;
+    let named = module
+        .extends
+        .iter()
+        .map(|name| (name.text, Some(name.span)));
+    for (dependency, span) in named.chain(implied.map(|name| (name, None))) {
+        context.merge(&contexts[dependency]).map_err(|symbol| {
+            Diagnostic::new(
+                Phase::SemanticContext,
+                name,
+                span,
+                format!("EXTENDS changes the kind of {symbol}"),
+            )
+        })?;
     }
 
     add_declarations(interner, name, module, &mut context, contexts)?;

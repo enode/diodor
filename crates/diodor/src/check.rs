@@ -5,13 +5,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use diodor_config::{Config, Directive, Keyword};
-use diodor_eval::Evaluator;
 use diodor_model::temporal::{CompiledTemporal, PropertyClass};
 use diodor_model::{
     BindError, DeclarationKind, DiagnosticKind, Location, Model, Program, SourceSet, StartupError,
     parse_sources,
 };
-use diodor_order::{FreshOrder, SymbolKind};
+use diodor_order::FreshOrder;
 use diodor_search::{
     ErrorTrace, Generation, Observer, Outcome, Phase, ProviderError, TransitionProvider as _,
     Violation, Witness,
@@ -112,13 +111,14 @@ fn check_model(
     {
         return diagnostic(stdout, 1, format!("{}: {error}", directory.display()));
     }
-    let mut order = match FreshOrder::compute(config, sources.root().name(), |name| {
-        crate::identifier_source(name, sources.get(name).map(ModuleSource::text))
-    }) {
-        Ok(order) => order,
-        Err(error) => return diagnostic(stdout, 3, format!("unsupported: {error}")),
-    };
-    let (startup, effects) = prepare_startup(model, &mut order);
+    let mut order =
+        match FreshOrder::compute(options.order, config, sources.root().name(), |name| {
+            crate::identifier_source(name, sources.get(name).map(ModuleSource::text))
+        }) {
+            Ok(order) => order,
+            Err(error) => return diagnostic(stdout, 3, format!("unsupported: {error}")),
+        };
+    let (startup, effects) = crate::prepare_startup(model, &mut order);
     for effect in effects {
         writeln!(stdout, "{effect}")?;
     }
@@ -475,33 +475,6 @@ fn temporal_worker_count(
         diodor_search::Workers::Count(count) => count.get().min(hardware),
         diodor_search::Workers::Auto => hardware,
     }
-}
-
-pub(crate) fn prepare_startup(
-    model: &mut Model<'_, '_, '_, '_>,
-    order: &mut FreshOrder,
-) -> (Result<bool, StartupError>, Vec<String>) {
-    order.start_runtime();
-    let mut constants: Vec<_> = order
-        .context_entries()
-        .iter()
-        .filter(|entry| entry.kind == SymbolKind::Constant)
-        .collect();
-    // ModuleNode reverses the constant declarations returned by Hashtable.
-    constants.sort_unstable_by_key(|entry| (entry.bucket, std::cmp::Reverse(entry.chain)));
-    let names: Vec<_> = constants
-        .into_iter()
-        .map(|entry| entry.name.as_str())
-        .collect();
-    let mut evaluator = Evaluator::new(order.native());
-    let startup = model.prepare_startup_in_order(&mut evaluator, &names);
-    let startup = startup.and_then(|serial_effects| {
-        order
-            .intern_first_action()
-            .map_err(StartupError::ActionName)?;
-        Ok(serial_effects)
-    });
-    (startup, evaluator.take_effects())
 }
 
 pub(crate) const fn syntax_status(kind: diodor_syntax::DiagnosticKind) -> u8 {

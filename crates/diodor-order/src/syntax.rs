@@ -6,13 +6,13 @@ use diodor_syntax::{
     module::{Declaration, Module},
 };
 
-use crate::{Diagnostic, Interner, Phase, pinned};
+use crate::{Diagnostic, Interner, Phase};
 
 pub(crate) fn intern_module(
     interner: &mut Interner,
     source: &str,
     module: &Module<'_>,
-    root: bool,
+    classes: impl IntoIterator<Item = &'static str>,
 ) -> Result<(), Diagnostic> {
     let tokens = lex(source).map_err(|error| Diagnostic::from_syntax(module.name.text, error))?;
     let header = source
@@ -21,8 +21,8 @@ pub(crate) fn intern_module(
     interner.intern(header);
     interner.intern(module.name.text);
     interner.intern(tokens[3].text);
-    if root {
-        interner.add(pinned::SYNTAX_CLASSES);
+    for class in classes {
+        interner.intern(class);
     }
 
     let mut events = SyntaxEvents::default();

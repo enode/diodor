@@ -449,9 +449,12 @@ fn inspect_plan_mappings_with_symmetry(tla: &str, cfg: &str) -> Vec<(String, Str
     let executable = program.lower().expect("lower program");
     let parsed_cfg = diodor_config::parse(cfg).expect("parse cfg");
     let model = executable.bind(&parsed_cfg).expect("bind model");
-    let order = diodor_order::FreshOrder::compute(&parsed_cfg, "Spec", |name| {
-        (name == "Spec").then_some(tla)
-    })
+    let order = diodor_order::FreshOrder::compute(
+        diodor_order::Release::default(),
+        &parsed_cfg,
+        "Spec",
+        |name| (name == "Spec").then_some(tla),
+    )
     .expect("order");
     let provider = ConfiguredProvider::from_order(&model, &order);
     let native = provider.native;

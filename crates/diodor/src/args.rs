@@ -103,6 +103,10 @@ pub struct CheckOptions {
     pub liveness_schedule: Option<LivenessSchedule>,
     /// Opt-in 128-bit fingerprint visited set for safety-only runs.
     pub fingerprint: bool,
+    /// Whose order of names and strings to follow. For the command line's
+    /// `-noGenerateSpecTE` only, and not part of the supported API.
+    #[doc(hidden)]
+    pub order: diodor_order::Release,
 }
 
 /// How the breadth-first search tracks visited states.
@@ -436,6 +440,9 @@ fn parse_check_only_option(
         (Some("-fingerprint" | "--fingerprint"), None) => {
             enable_once(&mut options.fingerprint, "--fingerprint")?;
         }
+        (Some("-noGenerateSpecTE"), None) => {
+            options.order = diodor_order::Release::V1_8_0WithoutTrace;
+        }
         (Some("-metadir" | "--metadir"), inline) => {
             let value = take_value(inline, args, "-metadir", false)?;
             set_once(
@@ -525,7 +532,7 @@ fn parse_benign_tlc_option(
     args: &mut impl Iterator<Item = OsString>,
 ) -> Result<(), CliError> {
     match arg.to_str() {
-        Some("-cleanup" | "-nowarning" | "-noGenerateSpecTE" | "-gzip") => Ok(()),
+        Some("-cleanup" | "-nowarning" | "-gzip") => Ok(()),
         Some("-checkpoint") => {
             let value = next_value(args, "-checkpoint", true)?;
             decode(value, "-checkpoint", "a non-negative integer", |s| {
@@ -614,6 +621,7 @@ const KNOWN_OPTIONS: &[&str] = &[
     "-continue",
     "--lncheck",
     "-lncheck",
+    "-noGenerateSpecTE",
     "--json",
 ];
 

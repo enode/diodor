@@ -34,7 +34,7 @@ diodor inspect --json -I ./lib Model.tla
 | `-dump [dot[,actionlabels]] PATH` | Plain state dump (`.dump`) or Graphviz DOT graph (`.dot`) |
 | `-metadir`, `-seed`, `-fp`, `-lncheck final` | TLC-compatible metadata, deterministic replay, and final liveness flags |
 
-Benign TLC flags (`-cleanup`, `-nowarning`, `-noGenerateSpecTE`, `-gzip`, `-checkpoint`, `-fpmem`, `-fpbits`) are accepted and ignored for seamless compatibility with existing scripts.
+`-noGenerateSpecTE` gives strings the order they have in TLC with that flag, which can change what `CHOOSE` takes. Benign TLC flags (`-cleanup`, `-nowarning`, `-gzip`, `-checkpoint`, `-fpmem`, `-fpbits`) are accepted and ignored for seamless compatibility with existing scripts.
 
 ## Zero-edit `java` shim for CI
 

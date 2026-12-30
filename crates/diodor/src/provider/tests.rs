@@ -445,9 +445,12 @@ Sym == Permutations(S)
         diodor_config::parse("INIT Init\nNEXT Next\nCONSTANT S = {s1, s2, s3}\nSYMMETRY Sym\n")
             .expect("cfg");
     let model = executable.bind(&cfg).expect("bind");
-    let order = diodor_order::FreshOrder::compute(&cfg, "SymOverlayTest", |name| {
-        (name == "SymOverlayTest").then_some(spec)
-    })
+    let order = diodor_order::FreshOrder::compute(
+        diodor_order::Release::default(),
+        &cfg,
+        "SymOverlayTest",
+        |name| (name == "SymOverlayTest").then_some(spec),
+    )
     .expect("order");
     let provider = ConfiguredProvider::from_order(&model, &order);
     provider.preprocess(&mut |_| {}).expect("preprocess");

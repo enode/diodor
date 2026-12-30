@@ -965,6 +965,25 @@ Sym == Permutations(Nodes)
     return cases
 
 
+def string_order_cases() -> list[SpecCase]:
+    """TLC interns the names of its trace module before the specification's."""
+    sets = [
+        ("trace_module", '"c", "d"'),
+        ("parameter", '"q", "p"'),
+        ("state", '"ready", "state", "level"'),
+        ("own_first", '"y1", "x1", "z1"'),
+        ("quoted", '"mine", "console", "Assertion failed"'),
+    ]
+    return [
+        SpecCase(
+            f"string_order_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, left\nInit == x = \"none\" /\\ left = {{{elements}}}\nNext == left # {{}} /\\ x' = (CHOOSE s \\in left : TRUE) /\\ left' = left \\ {{x'}}\nInv == x \\notin {{{elements.split(', ')[-1]}}} \\/ left = {{}}\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, elements in sets
+    ]
+
+
 def reached_error_cases() -> list[SpecCase]:
     """Errors in a part that does not decide the result, reached at x = 2."""
     failing = "<<1, 1>>[x + 1]"
@@ -1228,6 +1247,7 @@ def main() -> int:
         + bag_cases()
         + branching_cases()
         + reached_error_cases()
+        + string_order_cases()
         + repeated_element_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)
