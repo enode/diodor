@@ -168,8 +168,35 @@ fn a_definition_is_evaluated_for_each_successor() {
     let cfg = format!("{CFG}INVARIANT Inv\n");
     let changing = next("{x'}", r"2 \in DOMAIN f", "IF a THEN 0 ELSE 1");
     Spec::new(&changing, &cfg).assert_declined("changing", STOPPED, 12);
+    // The operator is renamed, since it has a variable's name.
+    let renamed = module(
+        r"VARIABLES x, y, z
+Init == x = 0 /\ y = 0 /\ z = 0
+Next == y' = 0 /\ (LET y(n) == x' + n
+                      a == y(1)
+                  IN (x' = 2 /\ z' = a) \/ (x' = 1 /\ z' = a))
+Inv == z \in {0, 3}",
+    );
+    Spec::new(&renamed, &cfg).assert_declined("renamed", STOPPED, 12);
     let failing = next("0..x'", "f[2]", "a - a");
     Spec::new(&failing, &cfg).assert_declined("failing", STOPPED, 75);
+}
+
+/// TLC cannot compare the keys of an interval with a model value.
+#[test]
+fn an_interval_is_not_compared_with_model_values() {
+    for inv in [
+        r"<<x>> # [i \in {m} |-> x]",
+        r"[i \in 2..2 |-> x] # [i \in {m} |-> x]",
+        r"[i \in 2..2 |-> x] \notin {[i \in {m} |-> 0]}",
+    ] {
+        let body = format!(
+            "CONSTANT m\nVARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == {inv}"
+        );
+        let cfg = format!("{CFG}CONSTANT m = m\nINVARIANT Inv\n");
+        let (code, out) = Spec::new(&module(&body), &cfg).run("only", "1");
+        assert_eq!(code, Some(3), "{inv}\n{out}");
+    }
 }
 
 #[test]
@@ -391,6 +418,8 @@ fn an_error_is_never_hidden() {
         r#"~({x} \cap {} \subseteq ((0..1) \cup {"a"}))"#,
         r"{} \subseteq ((x..2) \cap STRING)",
         r"{} \subseteq ((x..2) \ STRING)",
+        r"{} \subseteq (((x..2) \cap Nat) \cap STRING)",
+        r#"{} \subseteq (((x..2) \cap Nat) \cup {"a"})"#,
         r"~(5 \in ((0..1) \cap {i \in Nat : Part(x + i) >= 0}))",
         r#"~([b |-> x] \in [a : 1.."a"])"#,
         r#"~([a |-> x] \in [a : 9..10, b : 1.."a"])"#,
@@ -475,6 +504,8 @@ fn violations_and_deadlocks_come_from_the_ordinary_engine() {
         ))
     };
     let small = steps("Inv == x < 3\nCon == x < 2");
+    let local = steps(r"Inv == x \in Nat /\ LET Nat(n) == {n} IN x \in Nat(0)");
+    Spec::new(&local, &format!("{CFG}INVARIANT Inv\n")).assert_declined("local", STOPPED, 12);
     Spec::new(&small, &format!("{CFG}INVARIANT Inv\n")).assert_declined("invariant", STOPPED, 12);
     Spec::new(&small, "INIT Init\nNEXT Next\n").assert_declined("deadlock", STOPPED, 11);
     // A state outside the constraint is still checked, but has no successors.

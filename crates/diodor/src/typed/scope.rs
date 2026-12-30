@@ -226,7 +226,10 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             match &expr.kind {
                 ExprKind::Identifier(name) => info.names.push(name),
                 ExprKind::At => info.names.push("@"),
-                ExprKind::Call { name, .. } if !name.text.starts_with('!') => {
+                // A local operator can be renamed to a key like a global's.
+                ExprKind::Call { name, .. }
+                    if model.executable().reference(name.text).is_none() =>
+                {
                     info.names.push(name.text);
                 }
                 _ => {

@@ -81,8 +81,8 @@ impl Builder<'_> {
     /// Functions with different domains differ, unless TLC cannot compare them.
     fn different_domains(&mut self, a: &Fields, b: &Fields) -> Result<Node> {
         let blank = |keys: &[Value]| {
-            Value::function(keys.iter().map(|key| (key.clone(), Value::int(0))))
-                .map_err(|_| Decline("function domain"))
+            super::value::constant_map(keys, vec![Value::int(0); keys.len()])
+                .ok_or(Decline("function domain"))
         };
         match self.native.eq(&blank(&a.keys)?, &blank(&b.keys)?) {
             Ok(false) => Ok(self.graph.truth(false)),

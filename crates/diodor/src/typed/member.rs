@@ -65,10 +65,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             ) =>
             {
                 // TLC builds the set, and compares its elements, if it can.
-                let listed = |special: Option<(Special<'_, '_>, _)>| {
-                    matches!(special, None | Some((Special::Interval(..), _)))
-                };
-                if listed(self.special(left, at)?) && listed(self.special(right, at)?) {
+                if self.listed(left, at)? && self.listed(right, at)? {
                     return Ok(None);
                 }
                 Special::Combined(operator.kind, left, right)
@@ -102,6 +99,36 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             _ => return Ok(None),
         };
         Ok(Some((special, at.clone())))
+    }
+
+    /// Whether TLC builds the set rather than keeping its description.
+    fn listed(&mut self, set: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<bool> {
+        Ok(match self.special(set, at)? {
+            None | Some((Special::Interval(..), _)) => true,
+            Some((Special::Combined(OperatorKind::Union, ..), _)) => false,
+            Some((Special::Combined(..), _)) => !self.endless(set, at)?,
+            Some(_) => false,
+        })
+    }
+
+    /// Whether the set has infinitely many elements.
+    fn endless(&mut self, set: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<bool> {
+        let Some((special, place)) = self.special(set, at)? else {
+            return Ok(false);
+        };
+        Ok(match special {
+            Special::Integers | Special::Naturals | Special::Strings => true,
+            Special::Filter(bound, _) => self.endless(&bound.domain, &place)?,
+            Special::Combined(operator, a, b) => {
+                let (a, b) = (self.endless(a, &place)?, self.endless(b, &place)?);
+                match operator {
+                    OperatorKind::Union => a || b,
+                    OperatorKind::Intersect => a && b,
+                    _ => a,
+                }
+            }
+            _ => false,
+        })
     }
 
     fn special_call(
@@ -181,10 +208,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             _ => Vec::new(),
         };
         for (listed, other) in tested {
-            if matches!(
-                self.special(listed, &place)?,
-                None | Some((Special::Interval(..), _))
-            ) {
+            if !self.endless(listed, &place)? {
                 let elements = self.expression(listed, &place)?;
                 let inside = self.subset_settled(&elements, other, &place)?;
                 let next = self.build.failure(&Val::Truth(inside));

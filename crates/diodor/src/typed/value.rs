@@ -578,13 +578,23 @@ impl Builder<'_> {
 }
 
 /// A constant tuple, record or function, whichever its keys make it.
-fn constant_map(keys: &[Value], values: Vec<Value>) -> Option<Value> {
+pub(super) fn constant_map(keys: &[Value], values: Vec<Value>) -> Option<Value> {
     let numbered = keys
         .iter()
         .zip(1..)
         .all(|(key, position)| key.as_int() == Some(position));
     if numbered {
         return Value::tuple(values).ok();
+    }
+    // TLC compares the keys of an interval in a way of its own.
+    if let Some(low) = keys.first().and_then(Value::as_int)
+        && keys
+            .iter()
+            .zip(low..)
+            .all(|(key, position)| key.as_int() == Some(position))
+        && let Ok(count) = i32::try_from(keys.len())
+    {
+        return Value::interval_function(low, low.checked_add(count - 1)?, values).ok();
     }
     let names: Option<Vec<&str>> = keys.iter().map(Value::as_str).collect();
     if let Some(names) = names {
