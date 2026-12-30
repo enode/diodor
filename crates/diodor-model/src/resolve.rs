@@ -659,7 +659,54 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         }
     }
 
+    /// The name of a symbol this module or one it extends defines, unless a
+    /// local definition or parameter shadows it.
+    fn user_symbol(&self, operator: Operator<'p>, arity: usize) -> Option<Name<'p>> {
+        let name = symbolic_name(operator, arity);
+        if self
+            .lexical
+            .iter()
+            .any(|scope| scope.contains_key(name.text))
+        {
+            return None;
+        }
+        let entry = self.program.scopes[self.context.module]
+            .names
+            .get(name.text)?;
+        (self.program.declaration(entry.id).kind != DeclarationKind::Standard).then_some(name)
+    }
+
+    /// Turn a use of a user-defined symbol into a call, so that it resolves
+    /// like any named operator.
+    fn symbol_call(&self, expr: &mut Expr<'p>) -> bool {
+        let (name, arguments) = match &mut expr.kind {
+            E::Prefix { operator, operand } | E::Postfix { operator, operand } => {
+                let Some(name) = self.user_symbol(*operator, 1) else {
+                    return false;
+                };
+                (name, vec![take_expr(operand)])
+            }
+            E::Binary {
+                left,
+                operator,
+                right,
+            } => {
+                let Some(name) = self.user_symbol(*operator, 2) else {
+                    return false;
+                };
+                (name, vec![take_expr(left), take_expr(right)])
+            }
+            _ => return false,
+        };
+        expr.kind = E::Call { name, arguments };
+        true
+    }
+
     fn resolve_nested(&mut self, expr: &mut Expr<'p>, at: usize) {
+        if self.symbol_call(expr) {
+            self.resolve_call(expr, at);
+            return;
+        }
         match &mut expr.kind {
             E::CartesianProduct { factors, operators } => {
                 for operator in operators {

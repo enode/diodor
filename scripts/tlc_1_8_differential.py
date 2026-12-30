@@ -802,10 +802,9 @@ Grows == [][(seen \subseteq seen') /\ (x' # x => @USE@)]_vars
         ("violated", "FiniteSets", r"a \preceq b == a = b \/ a = 0 \/ b # 2", forall.replace("@", r"\preceq")),
         ("reads_state", "FiniteSets", r"a \sqcup b == a = b \/ a \in seen \/ y # 2", r"3 \sqcup x"),
         ("in_let", "FiniteSets", "", r"LET a \prec b == a = b \/ b # x IN \A i \in seen : i \prec i"),
-        ("as_argument", "FiniteSets", "a ++ b == a = b \\/ y # 3\nAll(_ ## _) == \\A i \\in seen : i ## x", "All(++)"),
         ("plus_in_let", "FiniteSets", "", r"LET a + b == IF a = 3 THEN x ELSE a IN \A i \in seen : (i + y) \in Vals"),
-        ("plus_as_formal", "FiniteSets", "Pick(a, b) == {a, b, x}\nAll(_ + _) == \\A i \\in seen : x \\in (i + y)", "All(Pick)"),
         ("plus", "FiniteSets", r"a + b == IF a = 3 THEN b ELSE a", r"\A i \in seen : (i + y) \in Vals"),
+        ("plus_beside_tlc", "TLC", "a + b == a", r"(1 + 2) = 1 /\ x \in Vals"),
         ("plus_violated", "FiniteSets", r"a + b == IF a = 3 THEN 9 ELSE a", r"\A i \in seen : (i + y) \in Vals"),
         ("less_reads_state", "FiniteSets", r"a < b == a = b \/ x # 3 \/ y # 1", r"\A i \in seen : i < 3"),
         ("range", "FiniteSets", "a .. b == {a, b, x}", r"x \in (0 .. y)"),
@@ -824,6 +823,46 @@ Grows == [][(seen \subseteq seen') /\ (x' # x => @USE@)]_vars
             "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY Grows\n",
         )
         for name, extends, definition, use in cases
+    ] + [
+        SpecCase(
+            f"user_symbol_{name}",
+            f"---- MODULE Spec ----\n{body}\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, body in [
+            (
+                "on_function_element",
+                "VARIABLE f\na \\preceq b == a = b\nInit == f = [i \\in {0, 1} |-> 0]\n"
+                "Next == \\E i \\in {0, 1} : f' = [f EXCEPT ![i] = 1]\nInv == f[0] \\preceq 0",
+            ),
+            (
+                "less_in_guard",
+                "VARIABLE f\na < b == a = b\nInit == f = [i \\in {0, 1} |-> 0]\n"
+                "Next == \\E i \\in {0, 1} : f[i] < 0 /\\ f' = [f EXCEPT ![i] = 1]\nInv == TRUE",
+            ),
+            (
+                "plus_in_except",
+                "VARIABLE f\na + b == IF a = 0 THEN 2 ELSE 0\nInit == f = [i \\in {0, 1} |-> 0]\n"
+                "Next == \\E i \\in {0, 1} : f' = [f EXCEPT ![i] = @ + 1]\nInv == f[0] # 1",
+            ),
+            (
+                "concat_in_action",
+                "VARIABLE s\ns1 \\o t == IF s1 = t THEN <<1>> ELSE t\nInit == s = <<>>\n"
+                "Next == \\E i \\in {1, 2} : s' = s \\o <<i>>\nInv == TRUE",
+            ),
+            (
+                "in_parameterized_instance",
+                "---- MODULE Inner ----\nCONSTANT n\na + b == n\nSum == 1 + 2\n====\n"
+                "VARIABLE x\nM(v) == INSTANCE Inner WITH n <- v\nInit == x = 0\n"
+                "Next == x' \\in {0, 1, 2}\nInv == M(x)!Sum = x",
+            ),
+            (
+                "in_instance_beside_naturals",
+                "EXTENDS Naturals\n---- MODULE Inner ----\nx1 \\preceq b == x1\n"
+                "Pick(a, b) == a \\preceq b\n====\nVARIABLE x\nM == INSTANCE Inner\nInit == x = 0\n"
+                "Next == x' \\in {0, 1, 2}\nInv == M!Pick(x, 1) = x /\\ x + 1 > x",
+            ),
+        ]
     ] + [
         SpecCase(
             f"user_symbol_reject_{name}",

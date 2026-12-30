@@ -267,9 +267,6 @@ impl<'src> Scanner<'_, 'src> {
     }
 
     fn signature(&mut self, allow_operator: bool) -> Result<Signature<'src>, Diagnostic> {
-        if allow_operator && self.peek().kind == T::Underscore {
-            return self.symbolic_signature();
-        }
         let name = self.name()?;
         let mut arity = 0;
         if allow_operator && self.take(T::LeftParen).is_some() {
@@ -285,35 +282,6 @@ impl<'src> Scanner<'_, 'src> {
             name,
             arity,
             span: name.span.through(self.previous().span),
-        })
-    }
-
-    /// An operator formal written as a symbol, such as `_ \prec _` or `_^+`.
-    fn symbolic_signature(&mut self) -> Result<Signature<'src>, Diagnostic> {
-        let start = self.bump();
-        let symbol = self.peek();
-        let T::Operator(kind) = symbol.kind else {
-            return Err(expected(symbol, "an infix or postfix operator"));
-        };
-        let arity = if is_definable_infix(kind, symbol.text) {
-            self.bump();
-            if self.take(T::Underscore).is_none() {
-                return Err(expected(self.peek(), "'_' in operator signature"));
-            }
-            2
-        } else if kind.is_postfix() && kind != crate::OperatorKind::Prime {
-            self.bump();
-            1
-        } else {
-            return Err(expected(symbol, "a definable infix or postfix operator"));
-        };
-        Ok(Signature {
-            name: Name {
-                text: canonical_definition(symbol.text),
-                span: symbol.span,
-            },
-            arity,
-            span: start.span.through(self.previous().span),
         })
     }
 

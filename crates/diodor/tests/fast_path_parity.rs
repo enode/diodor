@@ -820,3 +820,25 @@ fn user_defined_symbols_match_reference() {
         assert_parity(&user_symbol_spec(name, extends, definition, use_it));
     }
 }
+
+#[test]
+fn user_defined_symbols_apply_to_flattened_function_elements() {
+    for symbol in [r"\preceq", "<", "++"] {
+        assert_parity(&GeneratedSpec {
+            name: format!("flattened_element_{symbol}"),
+            tla: format!(
+                r"---- MODULE Spec ----
+VARIABLES f, r
+a {symbol} b == a = b \/ r.n = 2
+Init == f = [i \in {{0, 1}} |-> 0] /\ r = [n |-> 0]
+Flip == \E i \in {{0, 1}} : f[i] {symbol} 0 /\ f' = [f EXCEPT ![i] = 1] /\ UNCHANGED r
+Bump == r' = [r EXCEPT !.n = IF f[0] {symbol} 0 THEN 1 ELSE 2] /\ UNCHANGED f
+Next == Flip \/ Bump
+Inv == f[0] {symbol} 0 \/ r.n {symbol} 1 \/ f[1] # 1
+====
+"
+            ),
+            cfg: "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n".to_owned(),
+        });
+    }
+}

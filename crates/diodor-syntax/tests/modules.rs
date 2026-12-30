@@ -427,7 +427,6 @@ fn parses_definitions_of_symbols_with_a_standard_meaning() {
         "a .. b == {a, b}\n",
         "a / b == <<a, b>>\n",
         "R^+ == R\n",
-        "All(_ ## _, S, _^*) == \\A i \\in S : i ## i^*\n",
         "====\n",
     );
     let module = parse_module(source).unwrap();
@@ -456,7 +455,6 @@ fn parses_definitions_of_symbols_with_a_standard_meaning() {
             ("..", values("a", "b")),
             ("/", values("a", "b")),
             ("^+", vec![("R", 0)]),
-            ("All", vec![("##", 2), ("S", 0), ("^*", 1)]),
         ]
     );
 }
