@@ -923,6 +923,7 @@ Next == \\/ /\\ BagCardinality(b) < 3
         ("cardinality_error", r"BagCardinality([i \in {1} |-> 0]) = 0"),
         ("plus_error", r"b (+) [i \in {1} |-> 0] = b"),
         ("many_unions", r"LET Up(k) == [i \in 1 .. k |-> k] IN BagCardinality(BagUnion({Up(k) : k \in 1 .. 6})) = 91"),
+        ("large", r"LET Up(k) == SetToBag(1 .. k) IN BagCardinality(b) = 3 => BagCardinality(Up(90) (+) b) = 93 /\ BagCardinality(BagUnion({SetToBag({k}) : k \in 1 .. 80} \cup {b})) >= 80"),
         ("repeated_images", r"BagCardinality(SetToBag({i % 2 : i \in 1 .. 4})) = 2 /\ Cardinality({k \in {i % 2 : i \in 1 .. 4} : k \geq 0}) = 2"),
         ("identifier_order", r"""(CHOOSE s \in {"zz", "SubBag"} : TRUE) = "SubBag" /\ (CHOOSE s \in {"RSB", "elt"} : TRUE) = "elt" /\ TRUE"""),
         ("zero_subset", r"[i \in {9} |-> 0] \sqsubseteq b"),

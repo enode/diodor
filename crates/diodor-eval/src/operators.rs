@@ -751,37 +751,58 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         let Some(pat) = match_set_sum_body(parameters, body, self.context.environment) else {
             return Ok(None);
         };
-        let f_arg = arguments.get(pat.func_arg_idx);
-        let s_arg = arguments.get(pat.set_arg_idx);
-        if self.arg_may_emit_effects(f_arg, view, 0) || self.arg_may_emit_effects(s_arg, view, 0) {
-            return Ok(None);
-        }
         let saved = self.remaining;
-        let eff = self.evaluator.effects.len();
-        let Ok(f_datum) = self.eval(f_arg, view) else {
-            if self.evaluator.effects.len() == eff {
-                self.remaining = saved;
-            }
-            return Ok(None);
-        };
-        let Ok(s_val) = self.finite(s_arg, view) else {
-            if self.evaluator.effects.len() == eff {
-                self.remaining = saved;
-            }
-            return Ok(None);
-        };
-        if self.evaluator.effects.len() != eff {
-            return Ok(None);
+        let effects = self.evaluator.effects.len();
+        let sum = self.summed_values(pat, arguments, view, body.span);
+        if self.evaluator.effects.len() == effects
+            && let Some((function, set)) = sum
+            && let Some(sum) = self.try_eval_finite_set_sum(&function, &set, body.span)?
+        {
+            return Ok(Some(sum));
         }
-        if let Datum::Finite(f_val) = &f_datum {
-            if let Some(res) = self.try_eval_finite_set_sum(f_val, &s_val, body.span)? {
-                return Ok(Some(res));
-            }
-            self.remaining = saved;
-            return Ok(None);
-        }
+        // The recursive definition decides errors and the order of any output.
+        self.evaluator.effects.truncate(effects);
         self.remaining = saved;
         Ok(None)
+    }
+
+    fn summed_values(
+        &mut self,
+        pattern: SetSumPattern,
+        arguments: CallArgs<'_, 'ast, 'src>,
+        view: View<'_, 'ast, 'src>,
+        span: Span,
+    ) -> Option<(Value, Value)> {
+        let function = self.eval(arguments.get(pattern.func_arg_idx), view).ok()?;
+        let set = self.finite(arguments.get(pattern.set_arg_idx), view).ok()?;
+        let function = self.summed_function(function, (&set, span), view)?;
+        Some((function, set))
+    }
+
+    /// The function to sum over `set`, built in full if its domain is not much
+    /// larger than `set`.
+    fn summed_function(
+        &mut self,
+        function: Datum<'ast, 'src>,
+        (set, span): (&Value, Span),
+        view: View<'_, 'ast, 'src>,
+    ) -> Option<Value> {
+        let deferred = match function {
+            Datum::Finite(value) => return Some(value),
+            Datum::Deferred(deferred) => deferred,
+            Datum::Symbolic { .. } => return None,
+        };
+        let crate::compounds::Deferred::Function(function) = deferred.as_ref() else {
+            return None;
+        };
+        let len = self
+            .evaluator
+            .native
+            .enumerate(set, diodor_values::Enumeration::Normalized)
+            .ok()?
+            .len();
+        function.small_finite_domain_len(len.saturating_mul(4).max(16))?;
+        self.force_function(function, span, view.depth).ok()
     }
 
     pub(crate) fn apply(

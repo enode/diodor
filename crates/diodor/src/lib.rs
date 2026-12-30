@@ -556,19 +556,21 @@ const BAGS_IDENTIFIER_ORDER: &str = r"---- MODULE Bags ----
 LOCAL INSTANCE Naturals
 IsABag(B) == {n \in Nat : n > 0}
 BagToSet(B) == B
-SetToBag(S) == {e : e \in S}
-BagIn(e, B) == B
-EmptyBag == 0
-B1 (+) B2 == B1
-B1 (-) B2 == LET B == B1 IN {d \in B : B2}
-LOCAL Sum(f) == LET DSum[S \in f] == LET elt == f IN elt IN DSum
-BagUnion(S) == S
-B1 \sqsubseteq B2 == B1
+SetToBag(S) == [e \in S |-> 1]
+BagIn(e, B) == e \in B
+EmptyBag == SetToBag({})
+B1 (+) B2 == [e \in (DOMAIN B1) \cup (DOMAIN B2) |-> (IF e THEN B1[e] ELSE 0) + B2]
+B1 (-) B2 == LET B == B1 - B2 IN {d \in B : B2}
+LOCAL Sum(f) == LET DSum[S \in SUBSET f] == LET elt == CHOOSE e \in S : TRUE
+                  IN IF S = {} THEN 0 ELSE elt \ {e}
+  IN DSum
+BagUnion(S) == UNION S
+B1 \sqsubseteq B2 == B1 \subseteq B2 /\ \A e \in B1 : B1 \leq B2
 SubBag(B) ==
   LET RemoveFromDom(x, f) == [y \in f |-> x]
-      Combine(x, BagSet) == {i : i \in BagSet}
-      Biggest == LET Range == B IN CHOOSE r \in Range : \A s \in Range : r
-      RSB[BB \in B] == BB
+      Combine(x, BagSet) == {i : i \in 1..BagSet}
+      Biggest == LET Range == B IN CHOOSE r \in Range : \A s \in Range : r \geq s
+      RSB[BB \in B] == BB = << >>
   IN RSB
 BagOfAll(F(_), B) == B
 BagCardinality(B) == B

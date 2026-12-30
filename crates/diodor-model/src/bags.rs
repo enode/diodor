@@ -31,11 +31,8 @@ B1 (-) B2 ==
   [e \in {d \in DOMAIN B1 : B1[d] - CopiesIn(d, B2) > 0} |-> B1[e] - CopiesIn(e, B2)]
 B1 \sqsubseteq B2 == \A e \in DOMAIN B1 : B1[e] \leq CopiesIn(e, B2)
 
-RECURSIVE Copies(_, _)
-LOCAL Copies(e, S) ==
-  IF S = {} THEN 0
-  ELSE LET B == CHOOSE B \in S : TRUE IN CopiesIn(e, B) + Copies(e, S \ {B})
-BagUnion(S) == [e \in UNION {DOMAIN B : B \in S} |-> Copies(e, S)]
+BagUnion(S) ==
+  [e \in UNION {DOMAIN B : B \in S} |-> Sum([B \in S |-> CopiesIn(e, B)], S)]
 
 BagOfAll(F(_), B) ==
   [e \in {F(d) : d \in DOMAIN B} |-> Sum(B, {d \in DOMAIN B : F(d) = e})]
