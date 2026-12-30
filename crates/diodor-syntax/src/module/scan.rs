@@ -3,6 +3,7 @@ use super::{
     Visibility,
 };
 use crate::lexer::{lex_all_modules, lex_module};
+use crate::operator::{canonical_definition, is_definable_infix};
 use crate::{
     Cursor, Diagnostic, DiagnosticKind, Keyword as K, Name, Position, Span, Token, TokenKind as T,
     parse_expression_from,
@@ -167,7 +168,7 @@ impl<'src> Scanner<'_, 'src> {
         kind: crate::OperatorKind,
     ) -> Result<Declaration<'src, ()>, Diagnostic> {
         let op_tok = self.peek();
-        let infix = is_definable_infix(op_tok, kind);
+        let infix = is_definable_infix(kind, op_tok.text);
         let postfix = kind.is_postfix() && kind != crate::OperatorKind::Prime;
         if !infix && !postfix {
             return Err(expected(op_tok, "'=='"));
@@ -192,7 +193,7 @@ impl<'src> Scanner<'_, 'src> {
         let body_span = self.body()?;
         Ok(Declaration::Definition(Definition {
             name: Name {
-                text: crate::operator::canonical_other(op_tok.text),
+                text: canonical_definition(op_tok.text),
                 span: op_tok.span,
             },
             parameters,
@@ -409,7 +410,7 @@ impl<'src> Scanner<'_, 'src> {
         let Some(&op_tok) = self.tokens.get(self.index + 1) else {
             return false;
         };
-        if is_definable_infix(op_tok, kind) {
+        if is_definable_infix(kind, op_tok.text) {
             self.ahead(2) == T::Identifier && self.ahead(3) == T::Definition
         } else if kind.is_postfix() && kind != crate::OperatorKind::Prime {
             self.ahead(2) == T::Definition
@@ -472,10 +473,6 @@ impl<'src> Scanner<'_, 'src> {
         self.take(kind)
             .ok_or_else(|| expected(self.peek(), spelling))
     }
-}
-
-fn is_definable_infix(token: Token<'_>, kind: crate::OperatorKind) -> bool {
-    kind == crate::OperatorKind::Other && crate::operator::other_infix(token.text).is_some()
 }
 
 const fn closes(open: T, close: T) -> bool {

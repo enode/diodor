@@ -1,3 +1,5 @@
+use crate::operator::is_definable_infix;
+
 use super::{Parser, infix, is_identifier, name, operator, trailing_symbol};
 use crate::{
     Diagnostic, DiagnosticKind, Expr, ExprKind, FormalParameter, Keyword, LocalDefinition,
@@ -125,7 +127,7 @@ impl<'src> Parser<'_, '_, 'src> {
         &mut self,
         column: Option<usize>,
     ) -> Result<(OperatorName<'src>, Vec<FormalParameter<'src>>), Diagnostic> {
-        if let Some(operator) = self.visible(column).and_then(prefix_symbol) {
+        if let Some(operator) = self.visible(column).and_then(definable_prefix) {
             self.cursor.bump();
             let parameter = value_parameter(self.identifier_name(column)?);
             return Ok((OperatorName::Symbolic(operator), vec![parameter]));
@@ -135,7 +137,7 @@ impl<'src> Parser<'_, '_, 'src> {
             let parameters = self.formals(column)?;
             self.expect_kind(column, TokenKind::RightParen, "')'")?;
             parameters
-        } else if let Some(operator) = self.visible(column).and_then(trailing_symbol) {
+        } else if let Some(operator) = self.visible(column).and_then(definable_trailing) {
             self.cursor.bump();
             let mut parameters = vec![value_parameter(head)];
             if infix(operator).is_some() {
@@ -180,7 +182,7 @@ impl<'src> Parser<'_, '_, 'src> {
             self.cursor.bump();
             let operator = self
                 .visible(column)
-                .and_then(trailing_symbol)
+                .and_then(definable_trailing)
                 .ok_or_else(|| {
                     self.expected(
                         DiagnosticKind::ExpectedToken,
@@ -195,7 +197,7 @@ impl<'src> Parser<'_, '_, 'src> {
                 1
             };
             (OperatorName::Symbolic(operator), arity)
-        } else if let Some(operator) = prefix_symbol(first) {
+        } else if let Some(operator) = definable_prefix(first) {
             self.cursor.bump();
             self.expect_kind(column, TokenKind::Underscore, "'_'")?;
             (OperatorName::Symbolic(operator), 1)
@@ -245,6 +247,20 @@ const fn value_parameter(name: Name<'_>) -> FormalParameter<'_> {
         arity: 0,
         span: name.span,
     }
+}
+
+/// A prefix symbol that a specification may define: only unary minus.
+fn definable_prefix(token: Token<'_>) -> Option<Operator<'_>> {
+    prefix_symbol(token).filter(|operator| operator.kind == OperatorKind::Minus)
+}
+
+/// An infix or postfix symbol that a specification may define. The others,
+/// such as `=`, are predefined.
+fn definable_trailing(token: Token<'_>) -> Option<Operator<'_>> {
+    trailing_symbol(token).filter(|operator| {
+        is_definable_infix(operator.kind, operator.text)
+            || operator.kind.is_postfix() && operator.kind != OperatorKind::Prime
+    })
 }
 
 fn prefix_symbol(token: Token<'_>) -> Option<Operator<'_>> {

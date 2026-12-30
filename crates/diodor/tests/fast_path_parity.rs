@@ -736,3 +736,109 @@ fn symmetric_vote_sets_match_reference_on_one_and_many_workers() {
         assert_parity(&symmetric_vote_spec(name, invariant, extra));
     }
 }
+
+/// Every place that consults the native-symbol check, with the definition of
+/// one symbol filled in: invariants, an action property and a view.
+fn user_symbol_spec(name: &str, extends: &str, definition: &str, use_it: &str) -> GeneratedSpec {
+    GeneratedSpec {
+        name: name.to_owned(),
+        tla: format!(
+            r"---- MODULE Spec ----
+EXTENDS {extends}
+VARIABLES x, y, seen
+vars == <<x, y, seen>>
+{definition}
+Vals == {{0, 1, 2, 3}}
+Succ(n) == CHOOSE m \in Vals : <<n, m>> \in {{<<0, 1>>, <<1, 2>>, <<2, 3>>, <<3, 0>>}}
+Init == x = 0 /\ y = 0 /\ seen = {{0}}
+StepX == x' = Succ(x) /\ seen' = seen \cup {{x'}} /\ UNCHANGED y
+StepY == y' = Succ(y) /\ UNCHANGED <<x, seen>>
+Next == StepX \/ StepY
+Spec == Init /\ [][Next]_vars
+Inv == {use_it}
+Grows == [][(seen \subseteq seen') /\ (x' # x => {use_it})]_vars
+View == <<x, y, seen, {use_it}>>
+====
+"
+        ),
+        cfg: "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY Grows\nVIEW View\n".to_owned(),
+    }
+}
+
+#[test]
+fn user_defined_symbols_match_reference() {
+    for (name, extends, definition, use_it) in [
+        (
+            "own_symbol_holds",
+            "FiniteSets",
+            r"a \preceq b == a = b \/ a # b",
+            r"\A i \in seen : i \preceq y",
+        ),
+        (
+            "own_symbol_violated",
+            "FiniteSets",
+            r"a \preceq b == a = b \/ a = 0 \/ b # 2",
+            r"\A i \in seen : i \preceq y",
+        ),
+        (
+            "own_symbol_reads_state",
+            "FiniteSets",
+            r"a \preceq b == a = b \/ a \in seen \/ y # 2",
+            r"3 \preceq x",
+        ),
+        (
+            "own_plus",
+            "FiniteSets",
+            r"a + b == IF a = 3 THEN b ELSE a",
+            r"\A i \in seen : (i + y) \in Vals",
+        ),
+        (
+            "own_plus_violated",
+            "FiniteSets",
+            r"a + b == IF a = 3 THEN 9 ELSE a",
+            r"\A i \in seen : (i + y) \in Vals",
+        ),
+        (
+            "own_less_reads_state",
+            "FiniteSets",
+            r"a < b == a = b \/ x # 3 \/ y # 1",
+            r"\A i \in seen : i < 3",
+        ),
+        (
+            "own_range",
+            "FiniteSets",
+            r"a .. b == {a, b, x}",
+            r"x \in (0 .. y)",
+        ),
+        (
+            "own_symbol_beside_integers",
+            "Integers, FiniteSets",
+            r"a (+) b == (a + b) % 4",
+            r"\A i \in seen : (i (+) y) \in 0 .. 3",
+        ),
+    ] {
+        assert_parity(&user_symbol_spec(name, extends, definition, use_it));
+    }
+}
+
+#[test]
+fn user_defined_symbols_apply_to_flattened_function_elements() {
+    for symbol in [r"\preceq", "<", "++"] {
+        assert_parity(&GeneratedSpec {
+            name: format!("flattened_element_{symbol}"),
+            tla: format!(
+                r"---- MODULE Spec ----
+VARIABLES f, r
+a {symbol} b == a = b \/ r.n = 2
+Init == f = [i \in {{0, 1}} |-> 0] /\ r = [n |-> 0]
+Flip == \E i \in {{0, 1}} : f[i] {symbol} 0 /\ f' = [f EXCEPT ![i] = 1] /\ UNCHANGED r
+Bump == r' = [r EXCEPT !.n = IF f[0] {symbol} 0 THEN 1 ELSE 2] /\ UNCHANGED f
+Next == Flip \/ Bump
+Inv == f[0] {symbol} 0 \/ r.n {symbol} 1 \/ f[1] # 1
+====
+"
+            ),
+            cfg: "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n".to_owned(),
+        });
+    }
+}

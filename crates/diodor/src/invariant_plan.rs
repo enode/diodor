@@ -19,6 +19,7 @@ use diodor_values::{Native, Value, fast_hash_value};
 use crate::invariant_fast::{
     FastInvCheck, IncrementalVmCheck, compile_fast_inv_check, compile_fast_inv_check_in_env,
 };
+use crate::symbolic::redefines_native_symbol;
 
 const MAX_CACHED_INVARIANT_SLOTS: usize = 8;
 const INVARIANT_CACHE_MIN_SIZE: usize = 1024;
@@ -1076,15 +1077,7 @@ struct ReadMaskAnalyzer<'m, 'c, 'p, 'ast, 'src, 'n> {
 
 impl<'m, 'c, 'p, 'ast, 'src, 'n> ReadMaskAnalyzer<'m, 'c, 'p, 'ast, 'src, 'n> {
     fn new(model: &'m Model<'c, 'p, 'ast, 'src>, native: Native<'n>) -> Self {
-        let decls = model.executable().program().declarations();
-        let has_symbolic_override = decls.iter().any(|decl| {
-            decl.kind == DeclarationKind::Operator
-                && decl.name.is_some_and(|name| {
-                    name.chars()
-                        .next()
-                        .is_some_and(|ch| !ch.is_ascii_alphabetic() && ch != '_')
-                })
-        });
+        let has_symbolic_override = redefines_native_symbol(model);
         Self {
             model,
             native,
@@ -1909,15 +1902,7 @@ impl<'r, 'a, 'm, 'c, 'p, 'ast, 'src, 'n> RewrittenPlanBuilder<'r, 'a, 'm, 'c, 'p
         env: &'r diodor_eval::Environment<'r, 'a>,
         native: Native<'n>,
     ) -> Self {
-        let decls = model.executable().program().declarations();
-        let has_symbolic_override = decls.iter().any(|decl| {
-            decl.kind == DeclarationKind::Operator
-                && decl.name.is_some_and(|name| {
-                    name.chars()
-                        .next()
-                        .is_some_and(|ch| !ch.is_ascii_alphabetic() && ch != '_')
-                })
-        });
+        let has_symbolic_override = redefines_native_symbol(model);
         Self {
             model,
             env,

@@ -469,6 +469,9 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
             OperatorKind::Other
                 | OperatorKind::Dollar
                 | OperatorKind::Divide
+                | OperatorKind::Subset
+                | OperatorKind::Superset
+                | OperatorKind::SupersetEqual
                 | OperatorKind::PostfixPlus
                 | OperatorKind::PostfixHash
                 | OperatorKind::PostfixStar
@@ -659,6 +662,87 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
         }
     }
 
+    /// The name of a symbol this module or one it extends defines, unless a
+    /// local definition or parameter shadows it.
+    fn user_symbol(&self, operator: Operator<'p>, arity: usize) -> Option<Name<'p>> {
+        let name = symbolic_name(operator, arity);
+        if self
+            .lexical
+            .iter()
+            .any(|scope| scope.contains_key(name.text))
+        {
+            return None;
+        }
+        let entry = self.program.scopes[self.context.module]
+            .names
+            .get(name.text)?;
+        (self.program.declaration(entry.id).kind != DeclarationKind::Standard).then_some(name)
+    }
+
+    /// Turn a use of a user-defined symbol into a call, so that it resolves
+    /// like any named operator.
+    fn symbol_call(&self, expr: &mut Expr<'p>) -> bool {
+        let (name, arguments) = match &mut expr.kind {
+            E::Prefix { operator, operand } | E::Postfix { operator, operand } => {
+                let Some(name) = self.user_symbol(*operator, 1) else {
+                    return false;
+                };
+                (name, vec![take_expr(operand)])
+            }
+            E::Binary {
+                left,
+                operator,
+                right,
+            } => {
+                let Some(name) = self.user_symbol(*operator, 2) else {
+                    return false;
+                };
+                (name, vec![take_expr(left), take_expr(right)])
+            }
+            _ => return false,
+        };
+        expr.kind = E::Call { name, arguments };
+        true
+    }
+
+    fn resolve_operator(&mut self, expr: &mut Expr<'p>, at: usize) {
+        if self.symbol_call(expr) {
+            self.resolve_call(expr, at);
+            return;
+        }
+        match &mut expr.kind {
+            E::Prefix { operator, operand } | E::Postfix { operator, operand } => {
+                let replacement = self.symbol(*operator, 1, |resolver, key| {
+                    resolver.resolve(operand, at);
+                    call(key, operator.span, vec![take_expr(operand)])
+                });
+                if let Some(replacement) = replacement {
+                    expr.kind = replacement;
+                } else {
+                    self.resolve(operand, at);
+                }
+            }
+            E::Binary {
+                left,
+                operator,
+                right,
+            } => {
+                let replacement = self.symbol(*operator, 2, |resolver, key| {
+                    resolver.resolve(left, at);
+                    resolver.resolve(right, at);
+                    call(key, operator.span, vec![take_expr(left), take_expr(right)])
+                });
+                if let Some(replacement) = replacement {
+                    expr.kind = replacement;
+                } else {
+                    self.resolve(left, at);
+                    self.resolve(right, at);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn resolve_nested(&mut self, expr: &mut Expr<'p>, at: usize) {
         match &mut expr.kind {
             E::CartesianProduct { factors, operators } => {
@@ -687,33 +771,8 @@ impl<'p, 'ast, 'src> Resolver<'p, 'ast, 'src, '_> {
                     self.resolve(&mut field.value, at);
                 }
             }
-            E::Prefix { operator, operand } | E::Postfix { operator, operand } => {
-                let replacement = self.symbol(*operator, 1, |resolver, key| {
-                    resolver.resolve(operand, at);
-                    call(key, operator.span, vec![take_expr(operand)])
-                });
-                if let Some(replacement) = replacement {
-                    expr.kind = replacement;
-                } else {
-                    self.resolve(operand, at);
-                }
-            }
-            E::Binary {
-                left,
-                operator,
-                right,
-            } => {
-                let replacement = self.symbol(*operator, 2, |resolver, key| {
-                    resolver.resolve(left, at);
-                    resolver.resolve(right, at);
-                    call(key, operator.span, vec![take_expr(left), take_expr(right)])
-                });
-                if let Some(replacement) = replacement {
-                    expr.kind = replacement;
-                } else {
-                    self.resolve(left, at);
-                    self.resolve(right, at);
-                }
+            E::Prefix { .. } | E::Postfix { .. } | E::Binary { .. } => {
+                self.resolve_operator(expr, at);
             }
             E::SetFilter { bound, predicate } => {
                 self.bounded(std::slice::from_mut(bound.as_mut()), predicate, at);

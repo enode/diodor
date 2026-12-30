@@ -778,6 +778,124 @@ Inv == x = y
     return cases
 
 
+def user_symbol_cases() -> list[SpecCase]:
+    """Specs that define a symbol, with and without a native meaning."""
+    template = r"""---- MODULE Spec ----
+EXTENDS @EXTENDS@
+VARIABLES x, y, seen
+vars == <<x, y, seen>>
+@DEFINITION@
+Vals == {0, 1, 2, 3}
+Succ(n) == CHOOSE m \in Vals : <<n, m>> \in {<<0, 1>>, <<1, 2>>, <<2, 3>>, <<3, 0>>}
+Init == x = 0 /\ y = 0 /\ seen = {0}
+StepX == x' = Succ(x) /\ seen' = seen \cup {x'} /\ UNCHANGED y
+StepY == y' = Succ(y) /\ UNCHANGED <<x, seen>>
+Next == StepX \/ StepY
+Spec == Init /\ [][Next]_vars
+Inv == @USE@
+Grows == [][(seen \subseteq seen') /\ (x' # x => @USE@)]_vars
+====
+"""
+    forall = r"\A i \in seen : i @ y"
+    cases = [
+        ("holds", "FiniteSets", r"a \preceq b == a = b \/ a # b", forall.replace("@", r"\preceq")),
+        ("violated", "FiniteSets", r"a \preceq b == a = b \/ a = 0 \/ b # 2", forall.replace("@", r"\preceq")),
+        ("reads_state", "FiniteSets", r"a \sqcup b == a = b \/ a \in seen \/ y # 2", r"3 \sqcup x"),
+        ("in_let", "FiniteSets", "", r"LET a \prec b == a = b \/ b # x IN \A i \in seen : i \prec i"),
+        ("plus_in_let", "FiniteSets", "", r"LET a + b == IF a = 3 THEN x ELSE a IN \A i \in seen : (i + y) \in Vals"),
+        ("plus", "FiniteSets", r"a + b == IF a = 3 THEN b ELSE a", r"\A i \in seen : (i + y) \in Vals"),
+        ("plus_beside_tlc", "TLC", "a + b == a", r"(1 + 2) = 1 /\ x \in Vals"),
+        ("plus_violated", "FiniteSets", r"a + b == IF a = 3 THEN 9 ELSE a", r"\A i \in seen : (i + y) \in Vals"),
+        ("less_reads_state", "FiniteSets", r"a < b == a = b \/ x # 3 \/ y # 1", r"\A i \in seen : i < 3"),
+        ("range", "FiniteSets", "a .. b == {a, b, x}", r"x \in (0 .. y)"),
+        ("leq_aliases", "FiniteSets", r"a <= b == a = b \/ x # 3", r"\A i \in seen : i =< y \/ i \leq 3"),
+        ("concat_aliases", "FiniteSets", r"a \circ b == {a, b}", r"x \in (x \o y)"),
+        ("postfix", "FiniteSets", "a^+ == {a}", r"\A i \in seen : i^+ \subseteq seen"),
+        ("superset", "FiniteSets", r"a \supseteq b == b \subseteq a", r"seen \supseteq {x}"),
+        ("beside_integers", "Integers, FiniteSets", "a (+) b == (a + b) % 4", r"\A i \in seen : (i (+) y) \in 0 .. 3"),
+    ]
+    return [
+        SpecCase(
+            f"user_symbol_{name}",
+            template.replace("@EXTENDS@", extends)
+            .replace("@DEFINITION@", definition)
+            .replace("@USE@", use),
+            "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY Grows\n",
+        )
+        for name, extends, definition, use in cases
+    ] + [
+        SpecCase(
+            f"user_symbol_{name}",
+            f"---- MODULE Spec ----\n{body}\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, body in [
+            (
+                "on_function_element",
+                "VARIABLE f\na \\preceq b == a = b\nInit == f = [i \\in {0, 1} |-> 0]\n"
+                "Next == \\E i \\in {0, 1} : f' = [f EXCEPT ![i] = 1]\nInv == f[0] \\preceq 0",
+            ),
+            (
+                "less_in_guard",
+                "VARIABLE f\na < b == a = b\nInit == f = [i \\in {0, 1} |-> 0]\n"
+                "Next == \\E i \\in {0, 1} : f[i] < 0 /\\ f' = [f EXCEPT ![i] = 1]\nInv == TRUE",
+            ),
+            (
+                "plus_in_except",
+                "VARIABLE f\na + b == IF a = 0 THEN 2 ELSE 0\nInit == f = [i \\in {0, 1} |-> 0]\n"
+                "Next == \\E i \\in {0, 1} : f' = [f EXCEPT ![i] = @ + 1]\nInv == f[0] # 1",
+            ),
+            (
+                "concat_in_action",
+                "VARIABLE s\ns1 \\o t == IF s1 = t THEN <<1>> ELSE t\nInit == s = <<>>\n"
+                "Next == \\E i \\in {1, 2} : s' = s \\o <<i>>\nInv == TRUE",
+            ),
+            (
+                "in_parameterized_instance",
+                "---- MODULE Inner ----\nCONSTANT n\na + b == n\nSum == 1 + 2\n====\n"
+                "VARIABLE x\nM(v) == INSTANCE Inner WITH n <- v\nInit == x = 0\n"
+                "Next == x' \\in {0, 1, 2}\nInv == M(x)!Sum = x",
+            ),
+            (
+                "in_instance_beside_naturals",
+                "EXTENDS Naturals\n---- MODULE Inner ----\nx1 \\preceq b == x1\n"
+                "Pick(a, b) == a \\preceq b\n====\nVARIABLE x\nM == INSTANCE Inner\nInit == x = 0\n"
+                "Next == x' \\in {0, 1, 2}\nInv == M!Pick(x, 1) = x /\\ x + 1 > x",
+            ),
+        ]
+    ] + [
+        SpecCase(
+            f"user_symbol_reject_{name}",
+            f"---- MODULE Spec ----\nEXTENDS {extends}\nVARIABLE x\na {symbol} b == a\n"
+            "Init == x = 0\nNext == UNCHANGED x\n====\n",
+            "INIT Init\nNEXT Next\n",
+            expect_reject=True,
+        )
+        for name, extends, symbol in [
+            ("imported_plus", "Integers", "+"),
+            ("imported_leq", "Naturals", "=<"),
+            ("imported_concat", "Sequences", r"\circ"),
+            ("predefined_union", "FiniteSets", r"\cup"),
+            ("predefined_equal", "FiniteSets", "="),
+        ]
+    ] + [
+        SpecCase(
+            f"user_symbol_reject_{name}",
+            f"---- MODULE Spec ----\nVARIABLE x\nInit == x = 0\nNext == UNCHANGED x\nInv == {body}\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+            expect_reject=True,
+        )
+        for name, body in [
+            ("undefined_subset", r"{1} \subset {1, 2}"),
+            ("undefined_superset", r"{1, 2} \supset {1}"),
+            ("undefined_supseteq", r"{1, 2} \supseteq {1}"),
+            ("let_equal", "LET a = b == TRUE IN x = 0"),
+            ("let_in", r"LET a \in b == TRUE IN TRUE"),
+            ("let_not", "LET ~ a == TRUE IN TRUE"),
+        ]
+    ]
+
+
 def generated_states(output: str) -> int | None:
     counts = re.findall(r"(\d+) states generated, \d+ distinct states found", output)
     return int(counts[-1]) if counts else None
@@ -918,6 +1036,7 @@ def main() -> int:
     cases = (
         curated_cases()
         + name_capture_cases()
+        + user_symbol_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)
     )

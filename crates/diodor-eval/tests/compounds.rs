@@ -342,9 +342,12 @@ LazyFilter == 2 \in {i \in 1..2000000000 : IF i = 2 THEN TRUE ELSE 1 \div 0 = 0}
             Some(1)
         );
         let whole = "---- MODULE CustomInfix ----\nEXTENDS TLC\na + b == a\nProbe == 1 + 2\n====";
-        let error = parse_module(whole).unwrap_err();
-        assert_eq!(error.span.start.line, 3, "{error}");
-        assert!(error.message.contains("expected '=='"), "{error}");
+        let module = parse_module(whole).unwrap();
+        assert!(matches!(
+            module.declarations.as_slice(),
+            [Declaration::Definition(plus), Declaration::Definition(_)]
+                if plus.name.text == "+" && plus.parameters.len() == 2
+        ));
     }
 
     #[test]

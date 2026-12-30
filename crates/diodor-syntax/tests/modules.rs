@@ -415,3 +415,69 @@ fn parses_infix_operator_definitions_and_other_infix_expressions() {
         ]
     );
 }
+
+#[test]
+fn parses_definitions_of_symbols_with_a_standard_meaning() {
+    let source = concat!(
+        "---- MODULE Own ----\n",
+        "a + b == {a, b}\n",
+        "a =< b == a = b\n",
+        "a >= b == a = b\n",
+        "s \\circ t == <<s, t>>\n",
+        "a .. b == {a, b}\n",
+        "a / b == <<a, b>>\n",
+        "R^+ == R\n",
+        "====\n",
+    );
+    let module = parse_module(source).unwrap();
+    let names: Vec<_> = module
+        .declarations
+        .iter()
+        .map(|decl| match decl {
+            Declaration::Definition(def) => (
+                def.name.text,
+                def.parameters
+                    .iter()
+                    .map(|formal| (formal.name.text, formal.arity))
+                    .collect::<Vec<_>>(),
+            ),
+            other => panic!("unexpected declaration {other:?}"),
+        })
+        .collect();
+    let values = |a, b| vec![(a, 0), (b, 0)];
+    assert_eq!(
+        names,
+        vec![
+            ("+", values("a", "b")),
+            ("\\leq", values("a", "b")),
+            ("\\geq", values("a", "b")),
+            ("\\o", values("s", "t")),
+            ("..", values("a", "b")),
+            ("/", values("a", "b")),
+            ("^+", vec![("R", 0)]),
+        ]
+    );
+}
+
+#[test]
+fn predefined_symbols_cannot_be_defined_by_a_module() {
+    for symbol in [
+        "=",
+        "#",
+        "\\in",
+        "\\notin",
+        "\\cup",
+        "\\cap",
+        "\\",
+        "\\subseteq",
+        "/\\",
+        "\\/",
+        "=>",
+        "<=>",
+        "~>",
+        "\\X",
+    ] {
+        let source = format!("---- MODULE Own ----\na {symbol} b == TRUE\n====\n");
+        assert!(parse_module(&source).is_err(), "{symbol}");
+    }
+}
