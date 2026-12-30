@@ -1042,11 +1042,10 @@ pub trait Observer<P: TransitionProvider + ?Sized> {
         self.raw_initial(state);
         Ok(())
     }
-    /// Whether this observer inspects raw Next successors (`raw_successor` /
-    /// `try_raw_successor`). Returning `false` lets parallel workers elide
-    /// raw successor transport for already-known prior states when edges are
-    /// not retained, preserving exact generated counts and witness order. A
-    /// checker that explores packed states then skips `raw_initial` as well.
+    /// Whether this observer inspects raw Next successors. Returning `false` lets
+    /// parallel workers elide those already known when edges are not retained,
+    /// preserving exact generated counts and witness order, and lets an engine
+    /// that packs states skip every raw callback, `raw_initial` included.
     fn observes_raw_successors(&self) -> bool {
         true
     }
