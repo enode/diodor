@@ -713,7 +713,7 @@ fn tlc_local_standard_instances_do_not_export_len_or_arithmetic() {
     let source = "---- MODULE Root ----\nEXTENDS TLC\na + b == a\nValue == 1 + 2\n====";
     let modules = [parse_module(source).unwrap()];
     let program = Program::check("Root", &modules).unwrap();
-    assert!(program.lower().is_ok());
+    program.lower().unwrap();
 
     let modules = [parse_module(
         "---- MODULE Root ----\nEXTENDS TLC, Sequences, Naturals\nVARIABLE x\nStart == x = Len(<<1>>) + 2\nStep == x' = x\n====",
