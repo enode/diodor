@@ -247,8 +247,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         info
     }
 
-    /// Whether TLC evaluates `lazy` before the call, so that a condition in it
-    /// is one value and not a branch for each way it holds.
+    /// Whether TLC evaluates `lazy` to a value, so that a condition in it does
+    /// not branch for each way it holds.
     pub(super) fn evaluated_first(&mut self, lazy: &Lazy<'m, 'p>) -> bool {
         lazy.argument && !self.lazy_flags(lazy).has(Flags::STATE)
     }

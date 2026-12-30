@@ -192,6 +192,7 @@ fn an_interval_is_not_compared_with_model_values() {
         r"(IF x = 0 THEN [i \in {1} |-> 0] ELSE <<0>>) # [i \in {m} |-> 0]",
         r"<<x, [i \in 1..1 |-> 0]>> # <<x, [i \in {m} |-> 0]>>",
         r"[k \in {[i \in {m} |-> 0], [i \in {1} |-> 0]} |-> x][<<0>>] = x",
+        r"[f \in {[i \in 2..2 |-> 0]} |-> x] \notin [{[k \in {m} |-> 0]} -> {0}]",
         r"\E f \in {[i \in 1..1 |-> 0], [i \in {m} |-> 0]} : f # <<>> \/ x > 9",
     ] {
         let body = format!(
@@ -210,9 +211,16 @@ fn a_count_too_large_to_follow_is_declined() {
     let (code, out) = Spec::new(&counter(&next), CFG).run("only", "1");
     assert_eq!(code, Some(3), "{out}");
     assert!(out.contains(STOPPED), "{out}");
+    // 16 ^ 16 is 0 in 64 bits, and the empty set makes the whole product 0.
+    let part = |part: &str| format!("            /\\ {part}\n");
+    let ways = part(r"\E a \in 1..4, b \in 1..4 : TRUE").repeat(16);
+    let rest = part(r"1 \div 0 = 0") + &part(r"\E k \in {} : TRUE");
+    let next =
+        format!("\n    \\/ (\\A i \\in {{0}} :\n{ways}{rest}       ) /\\ x' = 1\n    \\/ x' = 0");
+    Spec::new(&counter(&next), CFG).assert_declined("product", "very many ways", 75);
 }
 
-/// TLC evaluates an argument that reads no variable before the call.
+/// TLC does not branch on an argument that reads no variable.
 #[test]
 fn a_constant_argument_is_one_value() {
     for (next, generated) in [

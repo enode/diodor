@@ -23,16 +23,23 @@ pub(super) struct Times {
     most: u64,
 }
 
+impl Times {
+    /// Checked after every step, so that a product never wraps.
+    const fn followed(self) -> Result<Self> {
+        if self.most > MAX_TIMES {
+            return Err(Decline("condition that holds in very many ways"));
+        }
+        Ok(self)
+    }
+}
+
 impl<'m, 'p> Compiler<'m, 'p, '_> {
     /// Count the ways in which `expr`, which assigns nothing, holds.
     pub(super) fn times(&mut self, expr: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Times> {
         self.enter()?;
         let times = self.times_here(expr, at)?;
         self.leave();
-        if times.most > MAX_TIMES {
-            return Err(Decline("condition that holds in very many ways"));
-        }
-        Ok(times)
+        times.followed()
     }
 
     fn times_here(&mut self, expr: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Times> {
@@ -143,7 +150,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 self.product_times(total, next)
             } else {
                 self.sum_times(total, next)
-            };
+            }
+            .followed()?;
         }
         Ok(total)
     }
@@ -175,7 +183,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 self.product_times(total, here)
             } else {
                 self.sum_times(total, here)
-            };
+            }
+            .followed()?;
         }
         total.node = self.build.guarded_node(fails, total.node);
         Ok(total)

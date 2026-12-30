@@ -302,6 +302,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         let fields =
             Builder::fields(item).ok_or(Decline("function set membership of another value"))?;
         let keys = Value::set(fields.keys.iter().cloned());
+        self.build.meet([&domain, &keys])?;
         match self.build.native.eq(&domain, &keys) {
             Ok(true) => {}
             Ok(false) => return Ok(self.build.graph.truth(false)),
