@@ -32,6 +32,8 @@ pub(super) struct Place<'m, 'p> {
     pub(super) successor: Successor,
     /// Whether variables are read from the successor.
     pub(super) primed: bool,
+    /// Whether TLC is still splitting the relation into actions here.
+    pub(super) splits: bool,
 }
 
 impl<'m, 'p> Place<'m, 'p> {
@@ -40,6 +42,15 @@ impl<'m, 'p> Place<'m, 'p> {
             scope,
             successor: Rc::clone(&self.successor),
             primed: self.primed,
+            splits: self.splits,
+        }
+    }
+
+    /// The same place inside one action.
+    pub(super) fn in_action(&self) -> Self {
+        Self {
+            splits: false,
+            ..self.clone()
         }
     }
 }

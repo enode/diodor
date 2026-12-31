@@ -8,6 +8,7 @@ use crate::operators::Lookup;
 use crate::{Context, Environment, Evaluator, ValueFrame};
 
 use super::super::solve::Goal;
+use super::super::ways::has_branching_argument;
 use super::analysis::{
     domain_is_pure_static, expr_avoids_names, expr_is_constant, expr_is_unprimed,
 };
@@ -1606,6 +1607,10 @@ fn guard_call_is_branch_free<'ast, 'src>(
     depth: usize,
 ) -> bool {
     let environment = ctx.env;
+    // A name that is not known can be a parameter that stands for a condition.
+    if has_branching_argument(expr, environment, scope) {
+        return false;
+    }
     match &expr.kind {
         ExprKind::Identifier(name) => {
             if let Some(lookup) = scope.lookup(name) {
@@ -1615,12 +1620,10 @@ fn guard_call_is_branch_free<'ast, 'src>(
                     Lookup::Binding(_) | Lookup::UnsupportedLocal => false,
                 };
             }
-            if environment.constant(name).is_some() || environment.variables.slot(name).is_some() {
-                return true;
-            }
-            environment
-                .operator(name)
-                .is_none_or(|closure| guard_closure_is_branch_free(closure, ctx, depth))
+            let operator = environment.operator(name);
+            environment.constant(name).is_some()
+                || environment.variables.slot(name).is_some()
+                || operator.is_some_and(|it| guard_closure_is_branch_free(it, ctx, depth))
         }
         ExprKind::GlobalRead { name, slot } => {
             scope.lookup(name).is_none()
@@ -1638,17 +1641,13 @@ fn guard_call_is_branch_free<'ast, 'src>(
                     .or_else(|| environment.operator(name.text))
                     .is_some_and(|closure| guard_closure_is_branch_free(closure, ctx, depth))
         }
-        ExprKind::Call { name, .. } => {
-            if let Some(lookup) = scope.lookup(name.text) {
-                return match lookup {
-                    Lookup::Operator(closure) => guard_closure_is_branch_free(&closure, ctx, depth),
-                    Lookup::Binding(_) | Lookup::Constant(_) | Lookup::UnsupportedLocal => false,
-                };
-            }
-            environment
+        ExprKind::Call { name, .. } => match scope.lookup(name.text) {
+            Some(Lookup::Operator(it)) => guard_closure_is_branch_free(&it, ctx, depth),
+            Some(_) => false,
+            None => environment
                 .operator(name.text)
-                .is_some_and(|closure| guard_closure_is_branch_free(closure, ctx, depth))
-        }
+                .is_some_and(|it| guard_closure_is_branch_free(it, ctx, depth)),
+        },
         _ => false,
     }
 }

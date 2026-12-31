@@ -7,6 +7,7 @@ use crate::environment::{Binding, Scope, Target};
 use crate::{Environment, Parameter};
 
 use super::super::compiled_fast::{CompiledGuard, FastRhs, compile_guard, compile_rhs};
+use super::super::ways::any_branches;
 use super::analysis::{
     expr_avoids_names, expr_is_unprimed, expr_uses_only_assigned_primes, mark_unchanged,
     peel_primed_slot,
@@ -538,9 +539,10 @@ fn call_body_is_countable<'ast, 'src>(
     scope: &Scope<'ast, 'src>,
     depth: usize,
 ) -> bool {
-    if !arguments
-        .iter()
-        .all(|a| expr_is_unprimed(a, ctx.env, scope, depth))
+    if any_branches(arguments, ctx.env, scope)
+        || !arguments
+            .iter()
+            .all(|a| expr_is_unprimed(a, ctx.env, scope, depth))
     {
         return false;
     }
@@ -806,6 +808,10 @@ fn collect_direct_call<'ast, 'src>(
     else {
         return false;
     };
+    // The parameters are compiled as values.
+    if any_branches(arguments, ctx.env, scope) {
+        return false;
+    }
     if parameters.len() == 1
         && let Some(Parameter::Value(param_name)) = parameters.iter().next()
         && let Some(target_slot) = match_union_singleton_helper(body, param_name, ctx.env)

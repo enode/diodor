@@ -267,3 +267,52 @@ fn a_false_condition_does_not_hide_a_later_disjunct() {
     let first = r"x = 2 /\ (y = 0 \/ 1 \div y = 1) /\ x' = 0 /\ UNCHANGED y";
     assert_exits(&pair(first), 0);
 }
+
+/// Conditions that branch in a definition or in an argument.
+fn hidden(next: &str) -> String {
+    format!(
+        "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES f, tag\nSame(k) == k\nTwo(k) == k /\\ k\nInSome(k) == \\E i \\in 0..1 : k\nCall(P(_)) == P(1)\nMany(n) == \\E w \\in 0..n : w >= 0\nConst == \\E w \\in 0..1 : w >= 0\nInit == f = [i \\in 1..2 |-> 0] /\\ tag = <<>>\nNext == {next}\n====\n"
+    )
+}
+
+/// TLC follows each way in which a definition or an argument holds.
+#[test]
+fn the_ways_of_a_condition_are_seen_through_definitions() {
+    for (guard, generated) in [
+        (r"LET P == \E w \in 0..1 : w >= 0 IN P", 5),
+        (r"LET P(n) == \E w \in 0..n : w >= 0 IN P(1)", 5),
+        (r"LET P == TRUE \/ f[1] >= 0 IN Same(P)", 5),
+        (r"Same(\E w \in 0..1 : w >= 0)", 5),
+        (r"Same(\E w \in 0..1 : w >= f[1])", 4),
+        (r"Two(TRUE \/ f[1] >= 0)", 9),
+        (r"Two(TRUE \/ TRUE)", 9),
+        (r"InSome(f[1] >= 0 \/ TRUE)", 9),
+        ("Call(Many)", 5),
+        // TLC evaluates a constant definition once.
+        ("Const", 3),
+        ("Same(Const)", 3),
+    ] {
+        let rest = r"f' = [f EXCEPT ![1] = @ + 1] /\ tag' = <<1>>";
+        for (code, text) in runs(&hidden(&format!(r"f[1] < 2 /\ ({guard}) /\ {rest}"))) {
+            assert_eq!(code, Some(0), "{guard}\n{text}");
+            let expected = format!("{generated} states generated, 3 distinct");
+            assert!(text.contains(&expected), "{guard}: {expected}\n{text}");
+        }
+    }
+}
+
+#[test]
+fn a_false_condition_does_not_hide_a_disjunct_in_a_definition() {
+    let step = r"f' = [f EXCEPT ![1] = 1] /\ tag' = <<1>>";
+    for guard in [
+        r"f[1] >= 0 \/ 1 \div 0 = 0",
+        r"LET P == f[1] >= 0 \/ 1 \div 0 = 0 IN P",
+        r"Same(f[1] >= 0 \/ 1 \div 0 = 0)",
+    ] {
+        let next = format!(r"(({guard}) /\ f[2] = 1 /\ {step}) \/ (f[1] = 0 /\ {step})");
+        assert_exits(&hidden(&next), 75);
+    }
+    // The search tests what comes before a relation that it cannot compile.
+    let solved = r"f[1] >= 0 /\ Same(f[1] = 0 \/ 1 \div 0 = 0) /\ f[1] = 1 /\ (f' = f \/ f' = [f EXCEPT ![1] = 1]) /\ tag' = tag";
+    assert_exits(&hidden(solved), 75);
+}

@@ -138,6 +138,7 @@ fn compile_round<'m, 'p>(
         scope: compiler.term_scope(next)?,
         successor: Rc::new(vec![None; types.len()]),
         primed: false,
+        splits: true,
     };
     let mut grown = types.to_vec();
     let mut branches = 0;
@@ -259,6 +260,7 @@ fn conditions<'m, 'p: 'm>(
             scope,
             successor: Rc::new(Vec::new()),
             primed: false,
+            splits: false,
         };
         let expression: &'m Expr<'p> = term.expression;
         let node = compiler.condition(expression, &place)?;

@@ -32,8 +32,9 @@ pub(super) struct Lazy<'m, 'p> {
     /// The value and the facts it was computed under.
     pub(super) memo: Rc<RefCell<Option<(Val, u32)>>>,
     flags: Rc<Cell<Option<Flags>>>,
-    /// Whether this is an argument of a call.
-    argument: bool,
+    /// Whether TLC evaluates this to a value, so that a condition in it does not
+    /// branch for each way it holds.
+    pub(super) is_value: bool,
 }
 
 pub(super) type Names<'p> = Rc<[&'p str]>;
@@ -116,13 +117,13 @@ pub(super) fn find<'m, 'p>(scope: &Scope<'m, 'p>, name: &str) -> Option<Rc<Frame
     None
 }
 
-fn lazy<'m, 'p>(expr: &'m Expr<'p>, scope: &Scope<'m, 'p>, argument: bool) -> Binding<'m, 'p> {
+fn lazy<'m, 'p>(expr: &'m Expr<'p>, scope: &Scope<'m, 'p>, is_value: bool) -> Binding<'m, 'p> {
     Binding::Lazy(Lazy {
         expr,
         scope: scope.clone(),
         memo: Rc::default(),
         flags: Rc::default(),
-        argument,
+        is_value,
     })
 }
 
@@ -247,10 +248,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         info
     }
 
-    /// Whether TLC evaluates `lazy` to a value, so that a condition in it does
-    /// not branch for each way it holds.
-    pub(super) fn evaluated_first(&mut self, lazy: &Lazy<'m, 'p>) -> bool {
-        lazy.argument && !self.lazy_flags(lazy).has(Flags::STATE)
+    /// Whether an expression reads no variable.
+    pub(super) fn reads_nothing(&mut self, expr: &'m Expr<'p>, scope: &Scope<'m, 'p>) -> bool {
+        !self.deep_flags(expr, scope).has(Flags::STATE)
     }
 
     pub(super) fn lazy_flags(&mut self, lazy: &Lazy<'m, 'p>) -> Flags {
@@ -410,6 +410,18 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         scope: &Scope<'m, 'p>,
         caller: &Scope<'m, 'p>,
     ) -> Result<Scope<'m, 'p>> {
+        self.pass_as(parameters, arguments, scope, caller, false)
+    }
+
+    /// Bind arguments that TLC evaluates to values, or only when they are read.
+    pub(super) fn pass_as(
+        &self,
+        parameters: &[&'p str],
+        arguments: &'m [Expr<'p>],
+        scope: &Scope<'m, 'p>,
+        caller: &Scope<'m, 'p>,
+        is_value: bool,
+    ) -> Result<Scope<'m, 'p>> {
         if parameters.len() != arguments.len() {
             return Err(Decline("call with another number of arguments"));
         }
@@ -418,7 +430,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             let binding = if self.is_operator(argument, caller) {
                 Binding::Alias(argument, caller.clone())
             } else {
-                lazy(argument, caller, true)
+                lazy(argument, caller, is_value)
             };
             scope = bind(&scope, parameter, binding);
         }

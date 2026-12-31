@@ -649,7 +649,10 @@ where
         {
             return Err(RewriteError::Abort);
         }
-        if let Some(const_args) = self.try_eval_const_args(arguments) {
+        // TLC evaluates the arguments first only while it splits the relation.
+        if (allow_spec_call || !arguments.iter().any(|argument| self.branches(argument)))
+            && let Some(const_args) = self.try_eval_const_args(arguments)
+        {
             return self.inline_next_const_call(
                 (name, params, body),
                 const_args,

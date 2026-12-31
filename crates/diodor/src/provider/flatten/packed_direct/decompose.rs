@@ -2,6 +2,8 @@
 
 use std::collections::HashSet;
 
+use diodor_eval::LexicalScope;
+use diodor_eval::relation::{Ways, ways};
 use diodor_syntax::{
     Binder, Expr, ExprKind, LocalDefinition, LocalDefinitionKind, Operator, OperatorKind,
     QuantifierBindings, QuantifierKind,
@@ -13,8 +15,7 @@ use super::ast::{
     primed_state_var_slot, strip_groups, walk_expr,
 };
 use super::{
-    GuardItem, GuardSpec, MAX_AST_DEPTH, MAX_READ_SLOTS, MAX_WRITE_SLOTS, PlanExpr, WriteItem,
-    WriteSpec,
+    GuardItem, GuardSpec, MAX_READ_SLOTS, MAX_WRITE_SLOTS, PlanExpr, WriteItem, WriteSpec,
 };
 
 pub(super) fn mask_to_slots(mut mask: u64) -> Option<Vec<u8>> {
@@ -283,64 +284,6 @@ struct DecomposeAcc<'r, 'a> {
     writes_can_fail: bool,
 }
 
-/// The ways in which a condition can hold.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum Ways {
-    One,
-    /// One for each witness of `\E`. Many conditions have at most one.
-    Witnesses,
-    /// Those of `\/` or `[A]_v`.
-    Disjuncts,
-}
-
-fn ways(expr: &Expr<'_>, ctx: &ReadWalkCtx<'_, '_, '_>, depth: usize) -> Ways {
-    if depth > MAX_AST_DEPTH {
-        return Ways::Disjuncts;
-    }
-    let of = |expr: &Expr<'_>| ways(expr, ctx, depth + 1);
-    let of_operator = |name: &str| match ctx.global_ops.get(name) {
-        Some((_, body)) => of(body),
-        None => Ways::One,
-    };
-    let most = |ways: &mut dyn Iterator<Item = Ways>| ways.max().unwrap_or(Ways::One);
-    match &strip_groups(expr).kind {
-        ExprKind::Action { .. }
-        | ExprKind::Junction {
-            kind: OperatorKind::Or,
-            ..
-        } => Ways::Disjuncts,
-        ExprKind::Junction { items, .. } => most(&mut items.iter().map(|item| of(&item.operand))),
-        ExprKind::Quantifier {
-            kind: QuantifierKind::Exists,
-            body,
-            ..
-        } => of(body).max(Ways::Witnesses),
-        ExprKind::Binary {
-            left,
-            operator,
-            right,
-        } => match operator.kind {
-            OperatorKind::Or => Ways::Disjuncts,
-            OperatorKind::And => of(left).max(of(right)),
-            OperatorKind::Implies => of(right),
-            _ => Ways::One,
-        },
-        ExprKind::If {
-            then_branch,
-            else_branch,
-            ..
-        } => of(then_branch).max(of(else_branch)),
-        ExprKind::Case { arms, other } => {
-            let values = arms.iter().map(|arm| &arm.value).chain(other.as_deref());
-            most(&mut values.map(of))
-        }
-        ExprKind::Let { body, .. } => of(body),
-        ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => of_operator(name),
-        ExprKind::Call { name, .. } | ExprKind::GlobalCall { name, .. } => of_operator(name.text),
-        _ => Ways::One,
-    }
-}
-
 impl<'r, 'a> DecomposeAcc<'r, 'a> {
     const fn is_complete(&self) -> bool {
         let all = if self.num_vars == 64 {
@@ -418,7 +361,9 @@ impl<'r, 'a> DecomposeAcc<'r, 'a> {
         let ways = if self.is_complete() {
             Ways::One
         } else {
-            ways(c, pure_ctx, 0)
+            let scope =
+                LexicalScope::default().with_definitions(let_scope.map_or(&[], |ls| ls.defs));
+            ways(c, pure_ctx.env, &scope)
         };
         if ways == Ways::Disjuncts {
             return false;

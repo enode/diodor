@@ -3,7 +3,7 @@
 use std::ops::ControlFlow;
 
 use diodor_eval::relation::{Event, Invocation, Relation};
-use diodor_eval::{Context, Evaluator};
+use diodor_eval::{Context, Evaluator, ValueFrame};
 use diodor_search::{StateId, StatePacker as _};
 use diodor_values::Value;
 
@@ -161,7 +161,8 @@ where
         }
         let parent = self.ensure_decoded(tls).ok_or(())?;
         let relation = Relation::new(self.provider.base.native);
-        let context = Context::new(self.provider.flat_env, parent);
+        let empty = ValueFrame::new();
+        let context = Context::new(self.provider.flat_env, parent).with_next(&empty);
         let call = Invocation::Expression {
             name: "Guard",
             expression: guard.expr.as_expr(),

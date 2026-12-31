@@ -430,6 +430,20 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         }
     }
 
+    /// Bind each parameter to the value of its argument.
+    pub(crate) fn values(
+        &mut self,
+        parameters: Parameters<'ast, 'src>,
+        arguments: &'ast [Expr<'src>],
+        view: View<'_, 'ast, 'src>,
+    ) -> Result<Vec<(&'src str, Binding<'ast, 'src>)>> {
+        let mut values = Vec::with_capacity(arguments.len());
+        for (parameter, argument) in parameters.iter().zip(arguments) {
+            values.push((parameter.name(), Binding::Data(self.eval(argument, view)?)));
+        }
+        Ok(values)
+    }
+
     pub(crate) fn operator_argument(
         &self,
         mut argument: &'ast Expr<'src>,

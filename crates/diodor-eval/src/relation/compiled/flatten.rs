@@ -11,6 +11,7 @@ use super::super::Action;
 use super::super::compiled_fast::compile_guard;
 use super::super::direct_cache::analyze_guard_cache;
 use super::super::solve::Goal;
+use super::super::ways::has_branching_argument;
 use super::analysis::{
     domain_is_pure_static, expr_is_constant, expr_is_guaranteed_pure_set, is_scope_independent,
     mark_unchanged, may_assign,
@@ -94,7 +95,10 @@ impl<'ast, 'src> NextCompiler<'_, '_, 'ast, 'src> {
             ExprKind::Binary { operator, .. } if operator.kind == OperatorKind::And => {
                 self.flatten_and_peel(expr, scope, names, depths)
             }
-            _ if is_leaf_action_expr(expr) => {
+            // TLC still splits the body of a `LET`, and evaluates arguments first.
+            _ if is_leaf_action_expr(expr)
+                && !calls_with_branches(expr, self.environment, scope) =>
+            {
                 self.push_leaf(expr, scope, name, enclosing, depth);
                 true
             }
@@ -948,6 +952,36 @@ impl<'ast, 'src> NextCompiler<'_, '_, 'ast, 'src> {
             return None;
         }
         Some(value)
+    }
+}
+
+/// Whether one of the actions in `expr` is a call with an argument that branches.
+fn calls_with_branches<'ast, 'src>(
+    expr: &'ast Expr<'src>,
+    environment: &Environment<'ast, 'src>,
+    scope: &Scope<'ast, 'src>,
+) -> bool {
+    let any = |expr: &'ast Expr<'src>| calls_with_branches(expr, environment, scope);
+    match &expr.kind {
+        ExprKind::Group(inner) => any(inner),
+        ExprKind::Let { definitions, body } => {
+            calls_with_branches(body, environment, &scope.with_definitions(definitions))
+        }
+        ExprKind::Junction {
+            kind: OperatorKind::Or,
+            items,
+        } => items.iter().any(|item| any(&item.operand)),
+        ExprKind::Binary {
+            left,
+            operator,
+            right,
+        } if operator.kind == OperatorKind::Or => any(left) || any(right),
+        ExprKind::Quantifier {
+            kind: QuantifierKind::Exists,
+            body,
+            ..
+        } => any(body),
+        _ => has_branching_argument(expr, environment, scope),
     }
 }
 

@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 
-use diodor_eval::relation::{CompiledNext, Invocation};
-use diodor_eval::{Context, Environment, Evaluator};
+use diodor_eval::relation::{CompiledNext, Invocation, Ways, ways};
+use diodor_eval::{Context, Environment, Evaluator, LexicalScope};
 use diodor_syntax::Expr;
 use diodor_values::Native;
 
@@ -58,9 +58,12 @@ impl<'r, 'a> BuildState<'r, 'a> {
                     PlanExpr::Borrowed(c),
                     &mut self.interned_guards,
                 ));
-            } else {
-                break;
+                // A guard after it could hide an error in one of its ways.
+                if ways(c, self.flat_env, &LexicalScope::default()) == Ways::One {
+                    continue;
+                }
             }
+            break;
         }
         guards
     }
@@ -422,7 +425,7 @@ fn compile_guard_vms<'r, 'a>(
     flat_env: &'r Environment<'r, 'a>,
     native: Native<'r>,
 ) -> Vec<Option<diodor_eval::vm::VmProgram>> {
-    let empty_scope = diodor_eval::LexicalScope::default();
+    let empty_scope = LexicalScope::default();
     interned_guards
         .iter()
         .map(|(_, expr)| {
@@ -452,7 +455,7 @@ fn compile_write_vms<'r, 'a>(
     flat_env: &'r Environment<'r, 'a>,
     native: Native<'r>,
 ) -> Vec<Option<diodor_eval::vm::VmProgram>> {
-    let empty_scope = diodor_eval::LexicalScope::default();
+    let empty_scope = LexicalScope::default();
     let mut write_vms = Vec::with_capacity(write_count);
     write_vms.resize_with(write_count, || None);
     for action in actions {
