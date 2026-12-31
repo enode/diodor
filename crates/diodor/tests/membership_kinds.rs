@@ -431,6 +431,50 @@ fn a_union_compares_sets_of_the_same_size() {
     }
 }
 
+/// TLC lists a filter when it sorts it after another set, and keeps the first.
+#[test]
+fn a_union_keeps_a_filter_that_comes_first() {
+    for (sets, expected) in [
+        ("Filtered", 75),
+        ("Filtered, {[a |-> 0]}", 75),
+        ("Filtered, {[a |-> 0], [a |-> 1]}", 75),
+        (r"Filtered, {r \in [a : 0..1] : r.a = 1}", 75),
+        ("{[a |-> 1]}, Filtered", 0),
+        ("{[a |-> 1]}, {[a |-> 2]}, Filtered", 0),
+    ] {
+        let condition = format!(r"<<0, 0>> \in UNION {{{sets}}}");
+        assert_exits("0", &condition, expected);
+    }
+}
+
+/// `IsFiniteSet` asks each part, which sorts a `UNION` in it. 3 means that the
+/// set cannot be listed, where TLC stops with 75.
+#[test]
+fn is_finite_set_asks_the_parts_of_a_set() {
+    let union = r#"UNION {{<<"q", 1>>}, [1..2 -> {1}]}"#;
+    for (set, expected) in [
+        (format!("SUBSET {union}"), 75),
+        (format!("[a : {union}]"), 75),
+        (format!(r"({union}) \X {{1}}"), 75),
+        (format!("[1..2 -> {union}]"), 75),
+        (format!(r"{{v \in ({union}) : TRUE}}"), 75),
+        (format!(r"({union}) \cap (SUBSET {{1}})"), 75),
+        (format!(r"(SUBSET {{1}}) \cap ({union})"), 0),
+        (r"(SUBSET {1}) \cap Nat".to_owned(), 0),
+        (r"{v \in Nat : v < 2}".to_owned(), 3),
+        (r"Nat \cap Int".to_owned(), 3),
+        (r"Int \ Nat".to_owned(), 3),
+        (r"Int \ {1}".to_owned(), 0),
+    ] {
+        let condition = format!(r"IsFiniteSet({set}) \in BOOLEAN");
+        assert_eq!(
+            exits_after_a_step("{}", &condition),
+            [Some(expected); 4],
+            "{set}"
+        );
+    }
+}
+
 /// TLC tests an item against the domain first if it does not list the domain.
 #[test]
 fn a_filter_over_an_unlisted_set_is_evaluated_for_its_items() {

@@ -12,7 +12,7 @@ use crate::builtins::tuple_items;
 use crate::environment::Datum;
 use crate::error::{At as _, Result};
 use crate::sets::AHEAD_WORK;
-use crate::{ErrorKind, EvalError, Run, SymbolicSet, View};
+use crate::{ErrorKind, EvalError, MAX_DEPTH, Run, SymbolicSet, View};
 
 use super::{Deferred, SetCursor};
 
@@ -476,31 +476,67 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         })
     }
 
-    /// `IsFiniteSet(S)`, which sorts the sets of a `UNION`.
+    /// `IsFiniteSet(S)`, which sorts the sets of each `UNION` that it asks.
     pub(crate) fn is_finite_set(
         &mut self,
         set: &Datum<'ast, 'src>,
         span: Span,
         depth: usize,
     ) -> Result<bool> {
-        if let Datum::Deferred(combined) = set {
-            match combined.as_ref() {
-                Deferred::BigUnion(sets) => {
-                    self.sorted_sets(sets, span, depth)?;
-                }
-                Deferred::Union(sets) => {
-                    for set in sets {
-                        if !self.is_finite_set(set, span, depth)? {
-                            return Ok(false);
-                        }
-                    }
-                    return Ok(true);
-                }
-                Deferred::Difference(left, _) => return self.is_finite_set(left, span, depth),
-                _ => {}
-            }
+        let Datum::Deferred(combined) = set else {
+            return self.is_finite(set, span, depth);
+        };
+        if depth >= MAX_DEPTH {
+            return Err(EvalError::new(span, ErrorKind::DepthLimit));
         }
-        self.is_finite(set, span, depth)
+        let depth = depth + 1;
+        let every = |run: &mut Self, sets: &[&Datum<'ast, 'src>]| {
+            sets.iter().try_fold(true, |all, set| {
+                Ok(all && run.is_finite_set(set, span, depth)?)
+            })
+        };
+        match combined.as_ref() {
+            Deferred::BigUnion(sets) => {
+                let sorted = self.sorted_sets(sets, span, depth)?;
+                every(self, &sorted.iter().collect::<Vec<_>>())
+            }
+            Deferred::Union(sets) | Deferred::Product(sets) => {
+                every(self, &sets.iter().collect::<Vec<_>>())
+            }
+            Deferred::RecordSet(fields) => {
+                every(self, &fields.iter().map(|(_, set)| set).collect::<Vec<_>>())
+            }
+            Deferred::FunctionSet { domain, range }
+                if !self.known_empty(domain, span)? && !self.known_empty(range, span)? =>
+            {
+                every(self, &[domain, range])
+            }
+            // TLC stops at a filter over an infinite set, and listing it fails.
+            Deferred::Filter { domain, .. } => {
+                if !self.is_finite_set(domain, span, depth)? {
+                    self.force(domain.clone(), span, depth)?;
+                }
+                Ok(true)
+            }
+            Deferred::PowerSet(of) => self.is_finite_set(of, span, depth),
+            // It also stops if neither set is finite.
+            Deferred::Difference(left, right) => {
+                let finite = self.is_finite_set(left, span, depth)?;
+                if !finite && !self.is_finite_set(right, span, depth)? {
+                    self.force(right.clone(), span, depth)?;
+                }
+                Ok(finite)
+            }
+            Deferred::Intersection(left, right) => {
+                if !self.is_finite_set(left, span, depth)?
+                    && !self.is_finite_set(right, span, depth)?
+                {
+                    self.force(set.clone(), span, depth)?;
+                }
+                Ok(true)
+            }
+            _ => self.is_finite(set, span, depth),
+        }
     }
 
     pub(crate) fn all_finite<'v>(
@@ -528,9 +564,10 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<Vec<Datum<'ast, 'src>>> {
-        let mut sorted: Vec<Datum<'ast, 'src>> = Vec::with_capacity(sets.len());
-        for set in sets {
-            // A filter keeps its elements once it is compared.
+        let mut sorted: Vec<(Datum<'ast, 'src>, bool)> = Vec::with_capacity(sets.len());
+        for (index, set) in sets.iter().enumerate() {
+            // A filter keeps its elements once TLC compares it with the sets
+            // before it. The first set is only compared with later ones.
             let listed = match set {
                 Datum::Deferred(filter)
                     if sets.len() > 1 && matches!(filter.as_ref(), Deferred::Filter { .. }) =>
@@ -539,12 +576,11 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 }
                 _ => set.clone(),
             };
-            let set = &listed;
             let (mut low, mut high) = (0, sorted.len());
             let mut present = false;
             while low < high {
                 let middle = usize::midpoint(low, high);
-                match self.compare_sets(set, &sorted[middle], span, depth)? {
+                match self.compare_sets(&listed, &sorted[middle].0, span, depth)? {
                     Ordering::Less => high = middle,
                     Ordering::Greater => low = middle + 1,
                     Ordering::Equal => {
@@ -554,10 +590,11 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 }
             }
             if !present {
-                sorted.insert(low, set.clone());
+                sorted.insert(low, (listed, index == 0));
             }
         }
-        Ok(sorted)
+        let as_compared = |(set, first): (_, bool)| if first { sets[0].clone() } else { set };
+        Ok(sorted.into_iter().map(as_compared).collect())
     }
 
     fn compare_sets(

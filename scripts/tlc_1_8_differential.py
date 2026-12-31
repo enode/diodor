@@ -1033,6 +1033,9 @@ def stored_part_cases() -> list[SpecCase]:
         ("union_same_size", "{}", r'[a |-> 1] \in UNION {[a : {1}], [a : {"q"}]}'),
         ("union_large", "{}", r"1 \in UNION ({1 .. 1000000000})"),
         ("filter_unlisted", "{}", r"3 \in {i \in UNION {1 .. 2} : 1 \div (i - n - 1) = 0}"),
+        ("filter_first", "Filtered", r"<<0, 0>> \in UNION {Filtered, {[a |-> 0]}}"),
+        ("filter_second", "Filtered", r"<<0, 0>> \in UNION {{[a |-> 1]}, Filtered}"),
+        ("finite_union", "[a : {1}]", r'IsFiniteSet(SUBSET UNION {x, {[a |-> "q"]}})'),
         ("listed_and_empty", r"{1} \cup [a : {}]", r"2 \in x"),
         ("product_and_empty", r"((1 .. 8) \X (1 .. 6)) \cup [a : {}]", r"<<1, 9>> \in x"),
         ("equal_listed_first", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {{[a |-> 0]}, x}"),
@@ -1041,7 +1044,7 @@ def stored_part_cases() -> list[SpecCase]:
     return [
         SpecCase(
             f"stored_part_{name}",
-            f"---- MODULE Spec ----\nEXTENDS Integers, TLC\nCONSTANT m\nVARIABLES n, x\nInit == n = 0 /\\ x = {{}}\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {value}\n        \\/ n = 1 /\\ ~({test}) /\\ UNCHANGED <<n, x>>\n====\n",
+            f"---- MODULE Spec ----\nEXTENDS Integers, FiniteSets, TLC\nCONSTANT m\nVARIABLES n, x\nFiltered == {{r \\in [a : 0 .. 1] : r.a = 0}}\nInit == n = 0 /\\ x = {{}}\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {value}\n        \\/ n = 1 /\\ ~({test}) /\\ UNCHANGED <<n, x>>\n====\n",
             "CONSTANT m = m\nINIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
         )
         for name, value, test in tests
