@@ -275,10 +275,16 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 return Ok(());
             }
             if function.has_constant_body() {
+                let printed = self.evaluator.effects.len();
                 let first = self.each_dimension(&function.dimensions, depth, &mut |run, items| {
                     let value = run.function_body(function, items, depth)?;
                     run.evaluate_as_written(&value, function.body.span, depth)?;
-                    Ok(Break(Value::bool(true)))
+                    // TLC prints for each element.
+                    Ok(if run.evaluator.effects.len() == printed {
+                        Break(Value::bool(true))
+                    } else {
+                        Continue(())
+                    })
                 });
                 return first.map(drop);
             }

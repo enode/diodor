@@ -320,6 +320,23 @@ fn a_set_that_is_not_needed_takes_little_work() {
     ]);
 }
 
+/// A function between two tuples does not hide that they cannot be compared.
+#[test]
+fn a_function_between_tuples_hides_nothing() {
+    let sets = [
+        (r#"{<<1, "a">>}, {[i \in {1} |-> 0]}, {<<1, 2>>}"#, 75),
+        (r#"{<<1, "a">>}, {[i \in {5} |-> "z"]}, {<<1, 2>>}"#, 75),
+        (
+            r#"{[a |-> 1, b |-> "a"]}, {[i \in {"a"} |-> 0]}, {[a |-> 1, b |-> 2]}"#,
+            75,
+        ),
+        (r#"{<<1, "a">>}, {[i \in {1} |-> 0]}, {<<2, 2>>}"#, 0),
+    ];
+    for (sets, expected) in sets {
+        assert_exits(&[(&format!(r"{{}} \subseteq UNION {{{sets}}}"), expected)]);
+    }
+}
+
 /// Each element of the first set makes another set that nobody reads.
 #[test]
 fn a_set_that_is_not_needed_can_hold_others() {

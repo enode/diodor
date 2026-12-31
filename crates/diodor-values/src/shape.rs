@@ -145,6 +145,10 @@ impl Known {
     /// The keys and the values of functions. Tuples and records become
     /// functions, whose values are of one type.
     fn function(&mut self) -> Option<(&mut Self, &mut Self)> {
+        let before = match self {
+            Self::Tuples(_) | Self::Records(_) => self.clone(),
+            _ => Self::Nothing,
+        };
         let (key, parts) = match self {
             Self::Nothing => (Self::Nothing, Vec::new()),
             Self::Tuples(known) => (
@@ -162,10 +166,14 @@ impl Known {
             _ => return None,
         };
         let mut values = Self::Nothing;
-        let unified = parts.into_iter().all(|part| values.unify(part));
+        if !parts.into_iter().all(|part| values.unify(part)) {
+            // The types of the fields still tell which other values fit.
+            *self = before;
+            return None;
+        }
         *self = Self::Functions(Box::new((key, values)));
         match self {
-            Self::Functions(function) if unified => Some((&mut function.0, &mut function.1)),
+            Self::Functions(function) => Some((&mut function.0, &mut function.1)),
             _ => None,
         }
     }

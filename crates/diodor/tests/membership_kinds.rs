@@ -553,6 +553,20 @@ Part == [a |-> C]";
     }
 }
 
+/// Definitions that the configuration does not use change nothing.
+#[test]
+fn an_unused_definition_does_not_list_a_constant() {
+    for (unused, next, expected) in [
+        ("Unused == x' = C", "x' = x", 75),
+        ("Unused == x = <<C>>[1]", "x' = x", 75),
+    ] {
+        let spec = format!(
+            "---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLE x\nC == {{p \\in (1..3) \\X (1..3) : p[1] < p[2]}}\n{unused}\nInit == x = {{}}\nNext == {next}\nInv == [a |-> 1] \\notin C\n====\n"
+        );
+        assert_eq!(run(&spec), [Some(expected); 4], "{unused}");
+    }
+}
+
 /// An item can be in one of the sets of a union and not in the others. TLC
 /// finds it, and then sees that it was removed.
 #[test]

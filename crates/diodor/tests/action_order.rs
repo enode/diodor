@@ -353,6 +353,16 @@ fn a_union_in_init_is_walked_and_printed_once() {
     }
 }
 
+/// `DOMAIN` prints for each element, also if the body does not depend on it.
+#[test]
+fn a_large_domain_prints_for_each_element() {
+    let spec = "---- MODULE Spec ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == x = 0 /\\ DOMAIN [i \\in 1..65537 |-> PrintT(\"once\")] # {}\nNext == x' = x\n====\n";
+    for (code, text) in runs(spec) {
+        assert_eq!(code, Some(0));
+        assert_eq!(text.matches("once").count(), 65_537);
+    }
+}
+
 /// An integer is not a set. The interval is not listed to find that.
 #[test]
 fn a_union_of_a_long_interval_stops_at_once() {

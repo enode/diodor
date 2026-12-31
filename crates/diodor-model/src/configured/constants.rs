@@ -6,7 +6,7 @@ use diodor_eval::{Context, Evaluator, ValueFrame};
 use diodor_syntax::{Bound, Expr, ExprKind, OperatorKind, QuantifierBindings};
 use diodor_values::Native;
 
-use super::Model;
+use super::{BehaviorSelection, Model};
 use crate::level::{Analyzer, Level};
 use crate::program::{Declaration, DeclarationId, DeclarationKind};
 
@@ -63,6 +63,37 @@ impl<'a, 'p, 'ast, 'src> Model<'a, 'p, 'ast, 'src> {
         }
     }
 
+    /// The declarations that the configuration selects, and those that they use.
+    fn used_declarations(&self) -> BTreeSet<DeclarationId> {
+        let behavior = match &self.behavior.selected {
+            BehaviorSelection::InitNext { init, next } => vec![init, next],
+            BehaviorSelection::Specification(specification) => vec![specification],
+            BehaviorSelection::None => Vec::new(),
+        };
+        let mut pending: Vec<_> = behavior
+            .into_iter()
+            .chain(&self.constraints)
+            .chain(&self.action_constraints)
+            .chain(&self.invariants)
+            .chain(self.properties.iter().map(|property| &property.selected))
+            .chain(&self.symmetry)
+            .chain(&self.view)
+            .chain(&self.alias)
+            .chain(&self.postcondition)
+            .map(|selection| selection.declaration)
+            .chain(self.assumptions.iter().map(|assumption| assumption.owner))
+            .collect();
+        let mut used = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if let Some(id) = self.effective_declaration(id)
+                && used.insert(id)
+            {
+                pending.extend(self.executable.dependencies[id.0].iter().copied());
+            }
+        }
+        used
+    }
+
     fn is_foldable(&self, declaration: &Declaration<'ast, 'src>) -> bool {
         let id = declaration.id;
         let requirements = self.startup_requirements(id);
@@ -84,7 +115,11 @@ impl<'a, 'p, 'ast, 'src> Model<'a, 'p, 'ast, 'src> {
     ) -> BTreeSet<DeclarationId> {
         let mut held = BTreeSet::new();
         let mut parts = Vec::new();
+        let used = self.used_declarations();
         for declaration in self.executable.program().declarations() {
+            if !used.contains(&declaration.id) {
+                continue;
+            }
             let Some(body) = self.executable.body(declaration.id) else {
                 continue;
             };

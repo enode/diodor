@@ -1154,7 +1154,7 @@ def evaluated_part_cases() -> list[SpecCase]:
         ("domain_same_value", r"1 \in DOMAIN [i \in 1 .. 20000000 |-> 1 \div (x + 1)]"),
         ("union_overflow", r"{} \in UNION {{x}, SUBSET (1 .. 31)}"),
         ("union_too_large", r"1 \notin UNION {{x}, [1 .. 100 -> 0 .. 1]}"),
-        ("union_nested", r"LET w == {1} \cup {p \in UNION {1 .. 60} : (LET u == {p} \cup {q \in UNION {1 .. 30000} : q # x} IN p \in u) /\ x < 1} IN 1 \in w"),
+        ("union_nested_early", r"LET w == {1} \cup {p \in UNION {1 .. 60} : (LET u == {p} \cup {q \in UNION {1 .. 30000} : q # x} IN p \in u) /\ x < 1} IN 1 \in w"),
         ("union_repeated", r"\A i \in 1 .. 200 : <<1, 1>> \in ({<<1, 1>>} \cup {p \in (1 .. 1000) \X (1 .. 1000) : TRUE})"),
         ("union_filter", r'<<"q", x>> \notin ({p \in {0} \X {0} : FALSE} \cup {<<0>>})'),
         ("domain_pattern", r"DOMAIN [<<a, b>> \in 1 .. 70000 |-> a] # {}"),
