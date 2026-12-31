@@ -57,7 +57,7 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 ## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 326 cases in CI — 262 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 341 cases in CI — 277 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 
@@ -90,9 +90,10 @@ See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
 - TLC stops with an evaluation error when a reachable state holds a set it cannot sort, such as `{1, TRUE}`. `diodor` accepts the state unless something compares the elements.
 - TLC cannot compare a function over an integer interval such as `1..2` with a function of the same size that has a non-integer domain element. `diodor` finds them unequal when that element is a model value.
 - TLC compares the sets of a `UNION` that have the same size when it reads an element, as in `[a |-> 1] \in UNION {[a : {1}], [a : {"q"}]}`, and stops if it cannot. `diodor` does the same, but gives up after about 65,000 equal elements and tests the sets as they are written.
-- TLC keeps sets such as `[S -> T]`, `[a : S]` and `S \X T`, and unions, intersections and differences of them, as they are written, also in a variable. `diodor` has only the elements of such a set in a variable. It stops if the item that it tests cannot be converted, or if the elements show that TLC stops, and otherwise the item is not in the set. With `x = {"a"} \X {}`, TLC stops at `<<1, 2>> \in x` and `diodor` does not.
+- TLC keeps sets such as `[S -> T]`, `[a : S]` and `S \X T`, and unions, intersections and differences of them, as they are written, also in a variable. `diodor` has only the elements of such a set in a variable. It stops if the item that it tests cannot be converted, or if the elements show that TLC stops, and otherwise the item is not in the set. If elements of another kind were removed from a union, `diodor` does not stop, because the item can be one of them. With `x = {"a"} \X {}`, TLC stops at `<<1, 2>> \in x` and `diodor` does not.
 - `diodor` may test an item against `{y \in S : P}`, or the elements of `T` in `T \subseteq {y \in S : P}`, without evaluating `P` for the other elements of `S`. TLC evaluates `P` for all of them if it lists `S`, and stops if one fails.
-- TLC lists a constant set such as `C == {p \in S \X T : P}` when a variable takes it as its value. `diodor` still treats `C` as it is written, so if `x = C`, testing a record against `x \cup C` can stop. In TLC the record is not in the set.
+- TLC evaluates a constant such as `C == {p \in S \X T : P}` once, and lists it when a variable takes it as its value. `diodor` treats the constant as listed from the start if the specification uses it for more than testing items and reading elements. Testing an item that cannot be converted, as in `[a |-> 1] \in C`, then gives `FALSE`, also where TLC stops because it has not listed `C`.
+- TLC stops if it has to list a set with more than 1,000,000 elements, for example to sort the sets in `UNION {(1..3000) \X (1..3000), (1..4000) \X (1..4000)}`. `diodor` compares their sizes and continues.
 - `diodor` compares the elements of `S \cup T` with each other when it uses the union in another set, as in `((S \cup T) \cap U) \subseteq V`, and stops if it cannot. TLC may find the answer from the elements of `S`.
 - `DOMAIN f` evaluates `f` for each element of a listed domain, as TLC does. If the domain has more elements than the work limit allows, `diodor` stops with exit code `4`, unless the value of `f` is the same for each element or is the element.
 - If a quantifier ranges over a set that holds two equal sets, such as `[a : {0}]` and `{[a |-> 0]}`, TLC keeps the first. The engine for safety checks may keep the other, and then does not stop where TLC cannot convert an item.

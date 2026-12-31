@@ -1037,6 +1037,10 @@ def stored_part_cases() -> list[SpecCase]:
         ("filter_second", "Filtered", r"<<0, 0>> \in UNION {{[a |-> 1]}, Filtered}"),
         ("subset_union", "{}", r'([a : {1}] \cup [a : {"q"}]) \subseteq x'),
         ("finite_union", "[a : {1}]", r'IsFiniteSet(SUBSET UNION {x, {[a |-> "q"]}})'),
+        ("finite_empty", "{}", r"IsFiniteSet({} \X Int)"),
+        ("finite_filter", "{}", r"IsFiniteSet({i \in Int : i < 3})"),
+        ("constant_filter", "Filtered", r"<<0, 0>> \in Filtered"),
+        ("union_reduced", r"({1} \cup [a : {1}]) \ {1}", r"1 \in x"),
         ("listed_and_empty", r"{1} \cup [a : {}]", r"2 \in x"),
         ("product_and_empty", r"((1 .. 8) \X (1 .. 6)) \cup [a : {}]", r"<<1, 9>> \in x"),
         ("equal_listed_first", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {{[a |-> 0]}, x}"),
@@ -1090,12 +1094,16 @@ def action_order_cases() -> list[SpecCase]:
         ("type_before_false", r'''x' = 0 /\ y = "a" /\ x > 1 /\ UNCHANGED <<y, f>>'''),
         ("exists_counted", r"(\E i \in 0 .. 2 : i > 0) /\ x' = 0 /\ UNCHANGED <<y, f>>"),
         ("exists_error", r"(\E i \in 0 .. 1 : i = 0 \/ i \in 3) /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("let_counted", r"(LET P == \E i \in 0 .. 1 : i >= 0 IN P) /\ x' = 1 /\ y' = 0 /\ f' = [f EXCEPT ![1] = 1]"),
+        ("argument_counted", r"Same(\E i \in 0 .. 1 : i >= 0) /\ x' = 1 /\ y' = 0 /\ f' = [f EXCEPT ![1] = 1]"),
+        ("argument_error", r"Same(x = 0 \/ g[x] > 1) /\ y = 9 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("leading_error", r"((f[1] >= 0 \/ g[x] > 1) /\ f[2] = 1 /\ x' = 0 /\ UNCHANGED <<y, f>>) \/ (f[1] = 0 /\ x' = 0 /\ y' = 0 /\ f' = [f EXCEPT ![1] = 1])"),
         ("guard_error_first", r"f[x + 3] = 0 /\ x = 9 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
     ]
     return [
         SpecCase(
             f"action_order_{name}",
-            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y, f\ng == [i \\in 1 .. 2 |-> i]\nInit == x = 0 /\\ y = 0 /\\ f = [i \\in 0 .. 2 |-> 0]\nNext == {action}\n====\n",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y, f\ng == [i \\in 1 .. 2 |-> i]\nSame(k) == k\nInit == x = 0 /\\ y = 0 /\\ f = [i \\in 0 .. 2 |-> 0]\nNext == {action}\n====\n",
             "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
         )
         for name, action in actions
@@ -1142,6 +1150,11 @@ def evaluated_part_cases() -> list[SpecCase]:
         ("domain_record", r'DOMAIN [a |-> [i \in {1} |-> 1 \div x]] = {"a"}'),
         ("domain_except", r"DOMAIN [[i \in 1 .. 2 |-> 1 \div (x + i - 2)] EXCEPT ![1] = 5] = 1 .. 2"),
         ("domain_same_value", r"1 \in DOMAIN [i \in 1 .. 20000000 |-> 1 \div (x + 1)]"),
+        ("union_overflow", r"{} \in UNION {{x}, SUBSET (1 .. 31)}"),
+        ("union_too_large", r"1 \notin UNION {{x}, [1 .. 100 -> 0 .. 1]}"),
+        ("union_repeated", r"\A i \in 1 .. 200 : <<1, 1>> \in ({<<1, 1>>} \cup {p \in (1 .. 1000) \X (1 .. 1000) : TRUE})"),
+        ("union_filter", r'<<"q", x>> \notin ({p \in {0} \X {0} : FALSE} \cup {<<0>>})'),
+        ("domain_pattern", r"DOMAIN [<<a, b>> \in 1 .. 70000 |-> a] # {}"),
         ("domain_recursive", r"LET f[i \in 1 .. 3] == IF i = 1 THEN 1 ELSE f[1] + 1 \div x IN DOMAIN f = 1 .. 3"),
     ]
     return [
@@ -1151,6 +1164,22 @@ def evaluated_part_cases() -> list[SpecCase]:
             "CONSTANT m = m\nINIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
         )
         for name, condition in conditions
+    ]
+
+
+def typed_kind_cases() -> list[SpecCase]:
+    """Items that TLC cannot convert, in specifications for the typed engine."""
+    tests = [
+        ("wide", 5000, r"UNION {{0}, [a : {}]}"),
+        ("filter", 2, r"{y \in {0} \cup [a : {}] : y = 0}"),
+    ]
+    return [
+        SpecCase(
+            f"typed_kind_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x < {most} /\\ (x = 0 \\/ x \\notin {items}) /\\ x' = x + 1\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, most, items in tests
     ]
 
 
@@ -1459,6 +1488,7 @@ def main() -> int:
         + member_kind_cases()
         + stored_set_cases()
         + evaluated_part_cases()
+        + typed_kind_cases()
         + stored_part_cases()
         + action_order_cases()
         + initial_count_cases()
