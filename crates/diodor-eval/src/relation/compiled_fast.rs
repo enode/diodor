@@ -63,6 +63,7 @@ fn clone_worker_const_in(
     out
 }
 
+use super::compiled::strip_groups as strip_group;
 use crate::environment::{Binding, BindingId, Scope, Target};
 use crate::operators::Lookup;
 use crate::{Context, Environment, Evaluator, ValueFrame};
@@ -2024,13 +2025,6 @@ fn as_binary<'a, 'src>(
     }
 }
 
-fn strip_group<'ast, 'src>(mut expr: &'ast Expr<'src>) -> &'ast Expr<'src> {
-    while let ExprKind::Group(inner) = &expr.kind {
-        expr = inner;
-    }
-    expr
-}
-
 fn resolved_state_slot(
     expr: &Expr<'_>,
     environment: &Environment<'_, '_>,
@@ -2275,6 +2269,9 @@ fn compile_const_set_filter<'ast, 'src>(
 ) -> Option<ConstSetFilterSpec> {
     let (elems, guards) =
         collect_set_filter_items(bound, predicate, environment, scope, native, depth)?;
+    // TLC does not list a filter over a set that it does not list.
+    let domain = eval_const_value(strip_group(&bound.domain), environment, scope, native)?;
+    let origin = domain.origin().filtered().stored();
     let subset_count = 1_usize.checked_shl(u32::try_from(elems.len()).ok()?)?;
     let mut subsets = Vec::with_capacity(subset_count);
     for mask in 0..subset_count {
@@ -2284,7 +2281,7 @@ fn compile_const_set_filter<'ast, 'src>(
                 items.push(elem.clone());
             }
         }
-        subsets.push(Value::set(items));
+        subsets.push(Value::set(items).with_origin(origin));
     }
     let count = u64::try_from(subsets.len()).unwrap_or(0);
     Some(ConstSetFilterSpec {

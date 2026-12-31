@@ -8,9 +8,10 @@ use crate::builtins::Builtin;
 use crate::environment::{Scope, Target};
 
 use super::super::ir::{CmpOp, Instr, IntBinOp};
+use super::super::value::SetUse;
 use super::super::value::{RefSlot, Reg};
 use super::analysis::strip_group;
-use super::{ConstUse, LocalVal, RegTy, VmCompiler};
+use super::{LocalVal, RegTy, VmCompiler};
 
 impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     pub(in crate::vm) fn compile_prefix(
@@ -106,17 +107,29 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             | OperatorKind::Greater
             | OperatorKind::GreaterEqual => self.compile_int_cmp(kind, left, right, scope, primed),
             OperatorKind::In | OperatorKind::NotIn => {
-                let const_use = match strip_group(right).kind {
+                let set_use = match strip_group(right).kind {
                     ExprKind::ConstSlot { .. }
                     | ExprKind::GlobalRead { .. }
-                    | ExprKind::Identifier(_) => ConstUse::Tested,
-                    _ => self.const_use,
+                    | ExprKind::Identifier(_) => SetUse::Test,
+                    ExprKind::Binary { operator, .. }
+                        if matches!(
+                            operator.kind,
+                            OperatorKind::Intersect | OperatorKind::SetDifference
+                        ) =>
+                    {
+                        SetUse::Test
+                    }
+                    _ => self.set_use,
                 };
-                let before = std::mem::replace(&mut self.const_use, const_use);
+                let before = std::mem::replace(&mut self.set_use, set_use);
                 let negate = kind == OperatorKind::NotIn;
                 let tested = self.compile_membership(left, right, negate, scope, primed);
-                self.const_use = before;
+                self.set_use = before;
                 tested
+            }
+            // TLC evaluates the other set although nothing is tested against it.
+            OperatorKind::SubsetEqual | OperatorKind::Subset if matches!(&strip_group(left).kind, ExprKind::Set(items) if items.is_empty()) => {
+                None
             }
             OperatorKind::SubsetEqual | OperatorKind::Subset => {
                 self.compile_subset(left, right, kind == OperatorKind::Subset, scope, primed)

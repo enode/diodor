@@ -997,7 +997,7 @@ fn nullary_global_body<'ast, 'src>(
     }
 }
 
-fn strip_groups<'ast, 'src>(mut expr: &'ast Expr<'src>) -> &'ast Expr<'src> {
+pub(super) fn strip_groups<'ast, 'src>(mut expr: &'ast Expr<'src>) -> &'ast Expr<'src> {
     while let ExprKind::Group(inner) = &expr.kind {
         expr = inner;
     }

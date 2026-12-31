@@ -18,6 +18,7 @@ use crate::environment::Scope;
 
 use super::super::compile::{ElemShape, LocalVal, RegTy, SeqLenSpec, VmCompiler, strip_group};
 use super::super::ir::Instr;
+use super::super::value::SetUse;
 use super::super::value::{Reg, UnivId};
 use super::{LoopHandle, UnwrappedAst};
 
@@ -76,7 +77,10 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
                 return Some(opened);
             }
         }
-        let (set_reg, sty) = self.compile_expr(dom, scope, primed)?;
+        let before = std::mem::replace(&mut self.set_use, SetUse::Elements);
+        let compiled = self.compile_expr(dom, scope, primed);
+        self.set_use = before;
+        let (set_reg, sty) = compiled?;
         let iter = self.alloc_iter()?;
         let dst = self.alloc_pinned_reg()?;
         if let RegTy::Bitset(univ) = sty {

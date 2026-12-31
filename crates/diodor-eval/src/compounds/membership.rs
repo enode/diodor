@@ -11,9 +11,10 @@ use diodor_values::{Comparison, Enumeration, Kind, Members, Origin, Shape, Value
 use crate::builtins::tuple_items;
 use crate::environment::Datum;
 use crate::error::{At as _, Result};
+use crate::sets::AHEAD_WORK;
 use crate::{ErrorKind, EvalError, Run, SymbolicSet, View};
 
-use super::Deferred;
+use super::{Deferred, SetCursor};
 
 impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     pub(crate) fn tuple_set_contains(
@@ -240,13 +241,24 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             return self.finite(expression, view);
         }
         let span = expression.span;
-        let value = match self.eval(expression, view)? {
+        let value = self.eval(expression, view)?;
+        self.stored_value(value, span, view.depth)
+    }
+
+    /// The value that a state holds.
+    pub(crate) fn stored_value(
+        &mut self,
+        value: Datum<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<Value> {
+        let value = match value {
             Datum::Finite(value) => return Ok(value.stored()),
             value => value,
         };
         let is_union = matches!(&value, Datum::Deferred(set)
             if matches!(set.as_ref(), Deferred::Union(_) | Deferred::BigUnion(_)));
-        let value = self.force(value, span, view.depth)?;
+        let value = self.force(value, span, depth)?;
         if is_union {
             let native = self.evaluator.native;
             native.enumerate(&value, Enumeration::Normalized).at(span)?;
@@ -331,8 +343,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         // List the result now if that meets no error, which TLC would not meet
         // before it reads the elements.
         let origin = lazy_pair(left, right);
-        self.list_or(as_written, origin, |run| {
-            run.union(left, right, span, depth)
+        self.list_or(as_written, |run| {
+            Ok((run.union(left, right, span, depth)?, origin))
         })
     }
 
@@ -349,38 +361,39 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     }
 
     /// List a set that TLC does not list, or keep it as written if an element
-    /// cannot be evaluated or compared.
+    /// cannot be evaluated or compared, prints, or is one of many. TLC does this
+    /// only when it reads the elements, and it may not read them.
     fn list_or(
         &mut self,
         as_written: Datum<'ast, 'src>,
-        origin: Origin,
-        list: impl FnOnce(&mut Self) -> Result<Value>,
+        list: impl FnOnce(&mut Self) -> Result<(Value, Origin)>,
     ) -> Result<Datum<'ast, 'src>> {
         let printed = self.evaluator.effects.len();
-        match list(self) {
-            Ok(value) => {
+        match self.ahead(list) {
+            Ok((value, origin)) if self.evaluator.effects.len() == printed => {
                 // An item that one of the sets has could still stop TLC when it
                 // tests another set first.
                 let elements = value.explicit_set_raw().unwrap_or_default();
-                if origin.converts() && !elements.iter().all(|item| origin.admit(item).is_ok()) {
-                    self.evaluator.effects.truncate(printed);
-                    return Ok(as_written);
+                if !origin.converts() || elements.iter().all(|item| origin.admit(item).is_ok()) {
+                    return Ok(value.with_origin(origin).into());
                 }
-                Ok(value.with_origin(origin).into())
             }
-            Err(error)
-                if matches!(
-                    error.kind,
-                    ErrorKind::WorkLimit | ErrorKind::DepthLimit | ErrorKind::DeadlineExceeded
-                ) =>
-            {
-                Err(error)
-            }
-            Err(_) => {
-                self.evaluator.effects.truncate(printed);
-                Ok(as_written)
-            }
+            Err(error) if matches!(error.kind, ErrorKind::DeadlineExceeded) => return Err(error),
+            _ => {}
         }
+        self.evaluator.effects.truncate(printed);
+        Ok(as_written)
+    }
+
+    /// Do some work that TLC does later or never, within a small part of the
+    /// allowance.
+    fn ahead<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let allowance = self.remaining.min(AHEAD_WORK);
+        let rest = self.remaining - allowance;
+        self.remaining = allowance;
+        let done = work(self);
+        self.remaining += rest;
+        done
     }
 
     /// `S \cap T` and `S \ T`. TLC lists the first set that it can list and
@@ -411,13 +424,13 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         };
         let as_written = Datum::from(as_written);
         let origin = as_written.origin();
-        let converts_alike = !right.origin().converts() || origin.converts_as(right.origin());
-        if !converts_alike || self.is_kept(left, span, depth)? {
+        // The elements that are left do not tell what TLC compares an item with.
+        if origin.converts() || right.origin().converts() || self.is_kept(left, span, depth)? {
             return Ok(as_written);
         }
-        self.list_or(as_written, origin, |run| {
+        self.list_or(as_written, |run| {
             let made = run.select_elements(op, left, right, span, depth)?;
-            run.force(made, span, depth)
+            Ok((run.force(made, span, depth)?, origin))
         })
     }
 
@@ -449,17 +462,17 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             return Ok(as_written);
         }
         let mut origin = as_written.origin();
-        if origin.converts() {
-            // TLC drops a set that equals an earlier one, whatever their kinds.
-            let distinct = self.sorted_sets(sets, span, depth)?;
-            origin = Deferred::BigUnion(distinct).origin();
-        }
-        self.list_or(as_written, origin, |run| {
+        self.list_or(as_written, |run| {
+            if origin.converts() {
+                // TLC drops a set that equals an earlier one, whatever their kinds.
+                let distinct = run.sorted_sets(sets, span, depth)?;
+                origin = Deferred::BigUnion(distinct).origin();
+            }
             let value = run.union_evaluated_items(sets, span, depth)?;
             if let Some(elements) = value.explicit_set_raw() {
                 run.check_comparable(elements, span)?;
             }
-            Ok(value)
+            Ok((value, origin))
         })
     }
 
@@ -470,10 +483,22 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<bool> {
-        if let Datum::Deferred(union) = set
-            && let Deferred::BigUnion(sets) = union.as_ref()
-        {
-            self.sorted_sets(sets, span, depth)?;
+        if let Datum::Deferred(combined) = set {
+            match combined.as_ref() {
+                Deferred::BigUnion(sets) => {
+                    self.sorted_sets(sets, span, depth)?;
+                }
+                Deferred::Union(sets) => {
+                    for set in sets {
+                        if !self.is_finite_set(set, span, depth)? {
+                            return Ok(false);
+                        }
+                    }
+                    return Ok(true);
+                }
+                Deferred::Difference(left, _) => return self.is_finite_set(left, span, depth),
+                _ => {}
+            }
         }
         self.is_finite(set, span, depth)
     }
@@ -505,6 +530,16 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     ) -> Result<Vec<Datum<'ast, 'src>>> {
         let mut sorted: Vec<Datum<'ast, 'src>> = Vec::with_capacity(sets.len());
         for set in sets {
+            // A filter keeps its elements once it is compared.
+            let listed = match set {
+                Datum::Deferred(filter)
+                    if sets.len() > 1 && matches!(filter.as_ref(), Deferred::Filter { .. }) =>
+                {
+                    Datum::Finite(self.force(set.clone(), span, depth)?)
+                }
+                _ => set.clone(),
+            };
+            let set = &listed;
             let (mut low, mut high) = (0, sorted.len());
             let mut present = false;
             while low < high {
@@ -558,9 +593,50 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 },
             ));
         }
-        let left = self.force(left.clone(), span, depth)?;
-        let right = self.force(right.clone(), span, depth)?;
-        self.evaluator.native.compare(&left, &right).at(span)
+        let native = self.evaluator.native;
+        if let (Datum::Finite(left), Datum::Finite(right)) = (left, right) {
+            return native.compare(left, right).at(span);
+        }
+        let sizes = [left, right].map(|set| self.set_size(set, span, depth));
+        let [left_size, right_size] = sizes;
+        let (Some(left_size), Some(right_size)) = (left_size?, right_size?) else {
+            let left = self.force(left.clone(), span, depth)?;
+            let right = self.force(right.clone(), span, depth)?;
+            return native.compare(&left, &right).at(span);
+        };
+        // TLC compares elements only if the sizes are the same.
+        if left_size != right_size {
+            return Ok(left_size.cmp(&right_size));
+        }
+        // The first elements that differ decide, so most are not listed.
+        let mut cursors = Vec::with_capacity(2);
+        for set in [left, right] {
+            let order = Enumeration::Normalized;
+            cursors.push(SetCursor::new(self, set, order, span, depth)?);
+        }
+        while let Some(left) = cursors[0].next(self)? {
+            let Some(right) = cursors[1].next(self)? else {
+                return Ok(Ordering::Greater);
+            };
+            match native.compare(&left, &right).at(span)? {
+                Ordering::Equal => {}
+                order => return Ok(order),
+            }
+        }
+        Ok(Ordering::Equal)
+    }
+
+    /// The size of a finite set, if it is known without listing it.
+    fn set_size(
+        &mut self,
+        set: &Datum<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<Option<i32>> {
+        if matches!(set, Datum::Finite(_)) {
+            return self.cardinality(set, span, depth).map(Some);
+        }
+        self.known_size(set, span, depth)
     }
 
     pub(crate) fn big_union_member(
@@ -570,10 +646,17 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<bool> {
+        match self.ahead(|run| run.sorted_sets(sets, span, depth)) {
+            Ok(sorted) => return self.any_has(&sorted, item, span, depth),
+            Err(error) if !matches!(error.kind, ErrorKind::WorkLimit) => return Err(error),
+            Err(_) => {}
+        }
+        // Large sets that begin with the same elements stay in the order in
+        // which they are written.
         let mut sizes = Vec::with_capacity(sets.len());
         for set in sets {
             let size = if self.is_finite(set, span, depth)? {
-                self.known_size(set, span, depth)?
+                self.set_size(set, span, depth)?
             } else {
                 None
             };
@@ -583,8 +666,6 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             };
             sizes.push((size, set));
         }
-        // TLC compares sizes first. Sets of one size stay in the order in which
-        // they are written, because comparing them would list each of them.
         sizes.sort_by_key(|(size, _)| *size);
         for (_, set) in sizes {
             if self.member_at(set, item, span, depth)? {

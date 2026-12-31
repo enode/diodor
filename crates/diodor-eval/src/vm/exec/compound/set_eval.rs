@@ -1,11 +1,13 @@
 //! Fast set mutations, indexed membership probes, set algebra, and tuple/edge
 //! filtering helpers for the Tier 2 register VM executor.
 
-use diodor_values::{Enumeration, Kind, Members, Native, Shape, Value};
+use diodor_values::{Enumeration, Kind, Native, Shape, Value};
 
 use super::super::super::ir::BitsetBinOp;
+use super::super::super::value::SetUse;
 use super::super::super::value::VmUpdateCache;
 use super::cache_builders::finish_cached_set;
+use super::family_disjoint::is_long_interval;
 
 /// Whether a set holds an item, once it was looked up among the elements. TLC
 /// can fail to convert one that is not there.
@@ -357,7 +359,7 @@ pub(in super::super) fn holds_other_pair(
     b: &Value,
     native: Native<'_>,
 ) -> Option<bool> {
-    if !set.origin().converts() || set.origin().converts_as(Members::Tuples.into()) {
+    if set.origin().is_list_or_product() {
         return Some(false);
     }
     let pair = Value::tuple(vec![a.clone(), b.clone()]).ok()?;
@@ -366,7 +368,7 @@ pub(in super::super) fn holds_other_pair(
 
 pub(super) fn eval_set_bin(
     cache: &mut VmUpdateCache,
-    op: BitsetBinOp,
+    (op, made_for): (BitsetBinOp, SetUse),
     lhs: &Value,
     rhs: &Value,
     native: Native<'_>,
@@ -374,9 +376,32 @@ pub(super) fn eval_set_bin(
     if lhs.kind() != Kind::Set || rhs.kind() != Kind::Set {
         return None;
     }
-    let (left, right) = (lhs.origin(), rhs.origin());
-    if !left.converts() && !right.converts() {
+    if made_for != SetUse::Filter && lhs.origin().is_listed() && rhs.origin().is_listed() {
         return made_from_sets(cache, op, lhs, rhs, native);
+    }
+    combine_unlisted(cache, (op, made_for), lhs, rhs, native)
+}
+
+/// The same for sets that TLC does not list, and for a filter.
+#[inline(never)]
+fn combine_unlisted(
+    cache: &mut VmUpdateCache,
+    (op, made_for): (BitsetBinOp, SetUse),
+    lhs: &Value,
+    rhs: &Value,
+    native: Native<'_>,
+) -> Option<Value> {
+    let (left, right) = (lhs.origin(), rhs.origin());
+    if made_for == SetUse::Filter {
+        // Once it is stored, a filter over a set that TLC does not list is a
+        // plain set, but not a list.
+        let origin = right.filtered().stored();
+        return Some(lhs.clone().with_origin(origin));
+    }
+    // The interpreter tests an item against both sets. The elements that are
+    // left do not tell what TLC compares it with.
+    if made_for == SetUse::Test && (left.converts() || right.converts()) {
+        return None;
     }
     // The interpreter keeps sets that convert an item in different ways.
     if left.converts() && right.converts() && !left.converts_as(right) {
@@ -428,6 +453,12 @@ fn union_of_unlisted(
     is_plain.then(|| made.with_origin(origin))
 }
 
+#[cold]
+#[inline(never)]
+fn sets_compare(left: &[Value], right: &[Value]) -> bool {
+    Shape::accepts_all(left.iter().chain(right))
+}
+
 /// The elements of a union, intersection or difference.
 fn made_from_sets(
     cache: &mut VmUpdateCache,
@@ -457,14 +488,24 @@ fn made_from_sets(
                 return fast_union_batch(cache, rhs, &mut buf, native);
             }
             // TLC compares an element of one set with those of the other.
-            if !lraw[0].kind_compares_with(&rraw[0]) {
+            if !lraw[0].kind_compares_with(&rraw[0])
+                || lraw[0].kind() == Kind::Set && !sets_compare(lraw, rraw)
+            {
                 return None;
             }
             return lhs.set_union(rhs);
         }
+        if is_long_interval(lhs) || is_long_interval(rhs) {
+            return None;
+        }
         let mut vals: Vec<Value> = native.enumerate(lhs, Enumeration::Stored).ok()?.collect();
-        for item in native.enumerate(rhs, Enumeration::Stored).ok()? {
-            vals.push(item);
+        let own = vals.len();
+        vals.extend(native.enumerate(rhs, Enumeration::Stored).ok()?);
+        // TLC compares an element of one set with those of the other.
+        if let (Some(first), Some(other)) = (vals.first(), vals.get(own))
+            && !first.kind_compares_with(other)
+        {
+            return None;
         }
         return Some(Value::set(vals));
     }

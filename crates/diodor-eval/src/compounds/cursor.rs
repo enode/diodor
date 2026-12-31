@@ -54,16 +54,13 @@ impl PowerSetCursor {
         min_card: u32,
     ) -> Result<Self> {
         let domain = run.enumerable(domain.clone(), span, depth)?;
-        let elements: Vec<Value> = run
-            .elements(&domain, Enumeration::Normalized, span)?
-            .collect();
-        let len = elements.len();
-        let limit = u32::try_from(len)
+        let elements = run.elements(&domain, Enumeration::Normalized, span)?;
+        let limit = u32::try_from(elements.len())
             .ok()
             .and_then(|n| 1_usize.checked_shl(n))
             .ok_or_else(|| EvalError::new(span, ErrorKind::WorkLimit))?;
         Ok(Self {
-            elements: Arc::from(elements),
+            elements: elements.collect(),
             next_mask: 0,
             limit,
             min_card,

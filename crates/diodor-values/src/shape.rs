@@ -36,9 +36,9 @@ impl Shape {
 
     /// Whether any two of the values can be compared because of their types.
     #[must_use]
-    pub fn accepts_all(values: &[Value]) -> bool {
+    pub fn accepts_all<'v>(values: impl IntoIterator<Item = &'v Value>) -> bool {
         let mut shape = Self::default();
-        values.iter().all(|value| shape.accept(value))
+        values.into_iter().all(|value| shape.accept(value))
     }
 }
 

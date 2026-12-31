@@ -139,6 +139,13 @@ impl Origin {
         self.kinds() == other.kinds()
     }
 
+    /// Whether an item is converted to a tuple or not at all.
+    #[must_use]
+    #[inline]
+    pub const fn is_list_or_product(self) -> bool {
+        self.kinds() & !(1 << 3) == 0
+    }
+
     /// Some of the elements of the set, without listing them.
     #[must_use]
     pub const fn part(self) -> Self {
@@ -148,10 +155,10 @@ impl Origin {
     /// The set with more elements, which TLC lists.
     #[must_use]
     pub const fn grown(self) -> Self {
-        if self.converts() {
-            self.with(Self::LISTED)
-        } else {
+        if self.is_listed() {
             Self::LISTED
+        } else {
+            self.with(Self::LISTED)
         }
     }
 
@@ -238,7 +245,7 @@ impl Value {
             Repr::Set(set) => set.origin.converts() || any(&set.elements.raw),
             Repr::Tuple(tuple) => any(&tuple.elements),
             Repr::Record(map) => any(&map.values),
-            Repr::Function(map) => any(&map.values) || any(&map.domain.keys),
+            Repr::Function(map) => map.domain.keys_convert || any(&map.values),
             Repr::IntervalFunction(function) => any(&function.values),
             _ => false,
         }
@@ -285,10 +292,10 @@ impl Value {
     #[inline]
     pub fn grown_from(self, set: &Self) -> Self {
         let origin = set.origin();
-        if origin.converts() {
-            self.with_origin(origin.grown())
-        } else {
+        if origin.is_listed() {
             self
+        } else {
+            self.with_origin(origin.grown())
         }
     }
 
@@ -297,10 +304,10 @@ impl Value {
     #[inline]
     pub fn shrunk_from(self, set: &Self) -> Self {
         let origin = set.origin();
-        if origin.converts() {
-            self.with_origin(origin.part())
-        } else {
+        if origin.is_listed() {
             self
+        } else {
+            self.with_origin(origin.part())
         }
     }
 

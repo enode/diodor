@@ -19,7 +19,7 @@ fn exits(init: &str, condition: &str) -> [Option<i32>; 4] {
 /// The same when `x` gets its value in one step and the next step tests it.
 fn exits_after_a_step(value: &str, condition: &str) -> [Option<i32>; 4] {
     run(&format!(
-        "---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLES n, x\nInit == n = 0 /\\ x = {{}}\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {value}\n        \\/ n > 0 /\\ (({condition}) \\in BOOLEAN) /\\ n' = 2 /\\ x' = x\nInv == TRUE\n====\n"
+        "---- MODULE Spec ----\nEXTENDS Integers, FiniteSets\nCONSTANT m\nVARIABLES n, x\nInit == n = 0 /\\ x = {{}}\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {value}\n        \\/ n > 0 /\\ (({condition}) \\in BOOLEAN) /\\ n' = 2 /\\ x' = x\nInv == TRUE\n====\n"
     ))
 }
 
@@ -386,5 +386,128 @@ fn a_view_does_not_change_a_set() {
             "---- MODULE Spec ----\nCONSTANT m\nVARIABLE x\nInit == x = {value}\nNext == x' = x\nInv == TRUE\nV == IF 1 \\in x THEN 1 ELSE 0\n====\n"
         );
         assert_eq!(run_with(&spec, "VIEW V\n"), [Some(expected); 4], "{value}");
+    }
+}
+
+/// TLC sorts the sets of a `UNION` when it reads an element, not before.
+#[test]
+fn a_union_that_nobody_reads_does_not_stop() {
+    let records = r#"UNION {x, {[a |-> "q"]}}"#;
+    for (value, condition, expected) in [
+        ("[a : {1}]", format!(r"{{}} \subseteq {records}"), 0),
+        (
+            "[a : {1}]",
+            format!(r"LET u == {records} IN {{}} \subseteq u"),
+            0,
+        ),
+        ("[a : {1}]", format!(r"TRUE \/ [a |-> 1] \in {records}"), 0),
+        ("[a : {1}]", format!(r"[a |-> 1] \in {records}"), 75),
+        (
+            r"{1} \X {1}",
+            r#"{} \subseteq UNION {x, {<<"q", 1>>}}"#.to_owned(),
+            0,
+        ),
+        (
+            "[1..2 -> {1}]",
+            r#"{} \subseteq UNION {x, {<<"q", 1>>}}"#.to_owned(),
+            0,
+        ),
+        ("{1}", r#"{} \subseteq UNION {x, {"q"}}"#.to_owned(), 75),
+    ] {
+        assert_exits(value, &condition, expected);
+    }
+}
+
+#[test]
+fn a_union_compares_sets_of_the_same_size() {
+    for (sets, item, expected) in [
+        (r#"[a : {1}], [a : {"q"}]"#, "[a |-> 1]", 75),
+        (r#"[a : {1, 2}], [a : {"q"}]"#, r#"[a |-> "q"]"#, 0),
+        (r#"SUBSET {1}, SUBSET {"q"}"#, "{}", 75),
+        (r"[a : 1..3000], [a : 2..3001]", "[a |-> 1]", 0),
+        ("[1..2 -> {1}], [2..3 -> {1}]", "<<1, 1>>", 0),
+    ] {
+        assert_exits("0", &format!(r"{item} \in UNION {{{sets}}}"), expected);
+    }
+}
+
+/// TLC tests an item against the domain first if it does not list the domain.
+#[test]
+fn a_filter_over_an_unlisted_set_is_evaluated_for_its_items() {
+    let fails = r"1 \div (i - x) = 0";
+    for (domain, expected) in [
+        ("UNION {1..2}", 0),
+        (r"(1..2) \cup (1..1)", 75),
+        ("UNION {{1, 2}}", 75),
+        ("1..2", 75),
+    ] {
+        let condition = format!(r"3 \in {{i \in {domain} : {fails}}}");
+        assert_exits("2", &condition, expected);
+    }
+}
+
+#[test]
+fn an_integer_in_a_range_is_converted_too() {
+    let spec = "---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLE x\nInit == x = 1\nNext == x' = 2\nInv == x = 1 \\/ x \\notin UNION {{1}, [a : {}]}\n====\n";
+    assert_eq!(run(spec), [Some(75); 4]);
+    let kept = r#"LET u == {r \in [a : {"q"}] : x = 1} IN x = 1 \/ [a |-> 2] \in u"#;
+    assert_exits("2", kept, 75);
+}
+
+/// A set keeps how TLC holds it when a state or the VM makes it from others.
+#[test]
+fn a_set_made_from_unlisted_ones_is_not_listed() {
+    for (value, condition, expected) in [
+        // `UNION` of intervals and a stored filter are kept as they are.
+        (
+            "UNION {1..2, 1..2}",
+            r#"((UNION {{v \in x : TRUE}, {"q"}}) \cap {}) = {}"#,
+            0,
+        ),
+        (
+            r"{v \in [1..2 -> {1}] : v # <<1, 1>>}",
+            r#"DOMAIN [z \in {1} |-> (UNION {x, {"q"} \X {1}}) \cap (x \cup {<<1, 1>>})] = {1}"#,
+            0,
+        ),
+        (
+            r#"{v \in SUBSET {"q"} : n = 0}"#,
+            r#"DOMAIN [z \in {1} |-> (UNION {x, {{"q"}}}) \cup {{}, {1}}] = {1}"#,
+            0,
+        ),
+        (
+            r#"{v \in SUBSET {"q"} : TRUE}"#,
+            r"{} \subseteq ((x \cup {{1}}) \cup {{2}})",
+            0,
+        ),
+        // `UNION` lists a filter to compare it.
+        (
+            r#"{"q"} \X {1}"#,
+            r#"<<1, 1>> \in UNION {{1} \X {1}, {v \in [1..2 -> {"q"}] : v = <<1>>}}"#,
+            0,
+        ),
+        (
+            "{1}",
+            r#"IsFiniteSet((SUBSET {1}) \cup UNION {[1..2 -> {1}], {"q"} \X {1}})"#,
+            75,
+        ),
+        // Sets of different sizes are not compared further.
+        (
+            r"[1..2 -> {1}]",
+            r"<<1>> \in UNION {UNION {(1..2) \X {1}, {<<1, 1>>}}, x}",
+            0,
+        ),
+        // An item is tested against each set that another was made from.
+        (r#"[a : {"q"}]"#, r"[a |-> 2] \in (x \cap (x \ x))", 75),
+        (r#"[a : {"q"}]"#, r"[a |-> 2] \in (x \ x)", 75),
+        // Listed sets are compared although nothing reads them.
+        ("{1}", r#"({} \cap UNION {{{}, {1}}, {{"q"}}}) = {}"#, 75),
+        ("{1}", r#"{} \subseteq {v \in {"q", "r"} : v = 1}"#, 75),
+        ("{{1}}", r#"[z |-> {{"q"}} \cup x].z # {}"#, 75),
+    ] {
+        assert_eq!(
+            exits_after_a_step(value, condition),
+            [Some(expected); 4],
+            "{value}: {condition}"
+        );
     }
 }

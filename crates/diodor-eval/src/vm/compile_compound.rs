@@ -161,7 +161,8 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
                 self.compile_set_map(bounds, element, None, scope, primed)
             }
             ExprKind::SetFilter { bound, predicate } => {
-                self.compile_set_filter_value(bound, predicate, scope, primed)
+                let filter = self.compile_set_filter_value(bound, predicate, scope, primed)?;
+                self.compile_filter_of(filter, &bound.domain, scope, primed)
             }
             ExprKind::Quantifier {
                 kind: kind @ (QuantifierKind::ForAll | QuantifierKind::Exists),

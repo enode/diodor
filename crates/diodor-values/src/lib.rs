@@ -242,6 +242,8 @@ pub(crate) struct MapDomain {
     pub(crate) int_range: Option<IntRange>,
     pub(crate) atom_pos: Option<Box<AtomPos>>,
     pub(crate) sym_flags: u8,
+    /// Whether a key is or holds a set for which TLC can fail to convert an item.
+    pub(crate) keys_convert: bool,
 }
 
 impl MapDomain {
@@ -287,6 +289,7 @@ impl MapDomain {
         } else {
             slice_sym_flags(&raw)
         };
+        let keys_convert = kind != Kind::Record && raw.iter().any(Value::holds_converting);
         Ok(Self {
             keys: raw,
             canonical,
@@ -295,6 +298,7 @@ impl MapDomain {
             int_range,
             atom_pos,
             sym_flags,
+            keys_convert,
         })
     }
 
@@ -334,6 +338,7 @@ impl MapDomain {
             int_range: self.int_range,
             atom_pos: self.atom_pos.clone(),
             sym_flags: self.sym_flags,
+            keys_convert: self.keys_convert,
         }
     }
 }

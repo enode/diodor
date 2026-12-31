@@ -832,7 +832,7 @@ fn try_fuse_unbox_pair(
             },
             Instr::SetBin {
                 dst,
-                op: super::ir::BitsetBinOp::Union,
+                op: (super::ir::BitsetBinOp::Union, _),
                 lhs,
                 rhs,
             },

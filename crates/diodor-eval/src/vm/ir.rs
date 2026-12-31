@@ -9,7 +9,7 @@ use quorum::validate_quorum_cover_spec;
 pub(crate) use quorum::{DeoptCircuitBreaker, QuorumFieldArg, QuorumRecordCoverSpec};
 
 use super::value::{
-    ConstId, FieldId, LayoutId, MAX_CODE_LEN, MAX_REFS, MAX_VEC_BUFS, RefSlot, Reg, UnivId,
+    ConstId, FieldId, LayoutId, MAX_CODE_LEN, MAX_REFS, MAX_VEC_BUFS, RefSlot, Reg, SetUse, UnivId,
     VmShared,
 };
 
@@ -529,7 +529,7 @@ pub enum Instr {
     /// General set union, intersection, or difference.
     SetBin {
         dst: Reg,
-        op: BitsetBinOp,
+        op: (BitsetBinOp, SetUse),
         lhs: Reg,
         rhs: Reg,
     },

@@ -5,24 +5,26 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use diodor_syntax::{Expr, ExprKind, OperatorKind, QuantifierBindings};
-use diodor_values::{Enumeration, FunctionLayout, Kind, Members, RecordLayout, Value};
+use diodor_values::{Enumeration, FunctionLayout, Kind, Origin, RecordLayout, Value};
 
 use crate::environment::{Binding, Parameter, Scope, Target};
 use crate::operators::Lookup;
 use crate::{Context, Evaluator, ValueFrame};
 
-use super::super::ir::{ConstDomainTable, Instr};
+use super::super::ir::{BitsetBinOp, ConstDomainTable, Instr};
+use super::super::value::SetUse;
 use super::super::value::{
     ConstId, FieldId, LayoutId, MAX_CODE_LEN, MAX_REFS, MAX_SET_ITERS, MAX_VEC_BUFS, RefSlot, Reg,
     UnivId, Universe,
 };
 use super::analysis::{is_pure_vm_builtin, strip_group};
-use super::{ConstUse, ElemShape, LocalVal, MAX_CONST_DOMAIN_ELEMS, RegTy, VmCompiler};
+use super::{ElemShape, LocalVal, MAX_CONST_DOMAIN_ELEMS, RegTy, VmCompiler};
 
 /// Whether a set can become a bit mask, which does not hold what TLC converts
 /// an item to. `S \X T`, such as the positions of a grid, always can.
+#[inline]
 pub(in crate::vm) fn fits_mask(set: &Value) -> bool {
-    !set.origin().converts() || set.origin().converts_as(Members::Tuples.into())
+    set.origin().is_list_or_product()
 }
 
 impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
@@ -214,7 +216,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     pub(in crate::vm) fn intern_const(&mut self, val: Value) -> Option<ConstId> {
         // A filter becomes a plain set where it is stored, which the interpreter
         // does.
-        if self.const_use == ConstUse::Kept && val.origin().stored() != val.origin() {
+        if self.set_use != SetUse::Test && val.origin().stored() != val.origin() {
             return None;
         }
         if let Some(pos) = self.consts.iter().position(|c| c.same_representation(&val)) {
@@ -363,6 +365,63 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             return Some((dst, RegTy::Bitset(univ)));
         }
         let id = self.intern_const(val.clone())?;
+        self.emit(Instr::LoadConstBox { dst, id })?;
+        Some((dst, RegTy::Boxed))
+    }
+
+    /// A set operation for what is compiled now.
+    pub(in crate::vm) fn emit_set_bin(
+        &mut self,
+        dst: Reg,
+        op: BitsetBinOp,
+        lhs: Reg,
+        rhs: Reg,
+    ) -> Option<()> {
+        let op = (op, self.set_use);
+        self.emit(Instr::SetBin { dst, op, lhs, rhs }).map(drop)
+    }
+
+    /// Remember that a set is a filter over one that TLC may not list.
+    pub(in crate::vm) fn compile_filter_of(
+        &mut self,
+        (filter, ty): (Reg, RegTy),
+        domain: &'ast Expr<'src>,
+        scope: &Scope<'ast, 'src>,
+        primed: bool,
+    ) -> Option<(Reg, RegTy)> {
+        if ty != RegTy::Boxed || self.set_use == SetUse::Elements {
+            return Some((filter, ty));
+        }
+        let domain = strip_group(domain);
+        let (of, _) = match &domain.kind {
+            ExprKind::FunctionSet { .. }
+            | ExprKind::RecordSet(_)
+            | ExprKind::CartesianProduct { .. } => self.emit_unlisted()?,
+            ExprKind::Prefix { operator, .. } if operator.kind == OperatorKind::PowerSet => {
+                self.emit_unlisted()?
+            }
+            ExprKind::StateRead { .. } => self.compile_expr(domain, scope, primed)?,
+            ExprKind::ConstSlot { slot, .. }
+                if !self.env.const_slot(*slot)?.origin().is_listed() =>
+            {
+                self.emit_unlisted()?
+            }
+            _ => return Some((filter, ty)),
+        };
+        let dst = self.alloc_reg()?;
+        self.emit(Instr::SetBin {
+            dst,
+            op: (BitsetBinOp::Inter, SetUse::Filter),
+            lhs: filter,
+            rhs: of,
+        })?;
+        Some((dst, RegTy::Boxed))
+    }
+
+    fn emit_unlisted(&mut self) -> Option<(Reg, RegTy)> {
+        let set = Value::empty_set().with_origin(Origin::LAZY);
+        let id = self.intern_const(set)?;
+        let dst = self.alloc_reg()?;
         self.emit(Instr::LoadConstBox { dst, id })?;
         Some((dst, RegTy::Boxed))
     }

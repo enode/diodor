@@ -11,6 +11,9 @@ use crate::{
     arity,
 };
 
+/// The most work for something that TLC might not evaluate.
+pub(crate) const AHEAD_WORK: usize = 1 << 16;
+
 /// An operation over one finite domain supplied by a caller.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Bounded {
@@ -516,9 +519,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         for item in items {
             self.spend(1, span)?;
             let inner = self.enumerable(item.clone(), span, depth)?;
-            let elements: Vec<Value> = self
-                .elements(&inner, Enumeration::Bindings, span)?
-                .collect();
+            // Pay for the elements before they take memory.
+            let elements = self.elements(&inner, Enumeration::Bindings, span)?;
             self.spend(elements.len(), span)?;
             output.extend(elements);
         }
@@ -740,36 +742,35 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         item: Value,
         span: Span,
         depth: usize,
-    ) -> Result<Value> {
+    ) -> Result<Datum<'ast, 'src>> {
         if !left.is_listed() {
-            let made = self.cup(left, &Value::set([item]).into(), span, depth)?;
-            return self.force(made, span, depth);
+            return self.cup(left, &Value::set([item]).into(), span, depth);
         }
         let left = self.enumerable(left.clone(), span, depth)?;
         let mut elements = self.elements(&left, Enumeration::Stored, span)?;
         let Some(first) = elements.next() else {
-            return Ok(Value::set([item]));
+            return Ok(Value::set([item]).into());
         };
         self.spend(elements.len() + 2, span)?;
         if self.lists(&left, &item, span)? {
             if let Datum::Finite(value) = &left
                 && value.interval_bounds().is_none()
             {
-                return Ok(value.clone());
+                return Ok(value.clone().into());
             }
             let output: Vec<_> = std::iter::once(first).chain(elements).collect();
-            return Ok(Value::set(output));
+            return Ok(Value::set(output).into());
         }
         if let Datum::Finite(value) = &left
             && let Some(inserted) = value.set_insert(item.clone())
         {
-            return Ok(inserted);
+            return Ok(inserted.into());
         }
         let mut output = Vec::with_capacity(elements.len() + 2);
         output.push(first);
         output.extend(elements);
         output.push(item);
-        Ok(Value::set(output))
+        Ok(Value::set(output).into())
     }
 
     pub(crate) fn big_union(

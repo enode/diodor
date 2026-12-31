@@ -1676,7 +1676,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             self.emit(Instr::BitsetBin { dst, op, lhs, rhs })?;
             Some((dst, RegTy::Bitset(u)))
         } else {
-            self.emit(Instr::SetBin { dst, op, lhs, rhs })?;
+            self.emit_set_bin(dst, op, lhs, rhs)?;
             Some((dst, RegTy::Boxed))
         }
     }

@@ -272,7 +272,8 @@ pub(super) fn run_direct_union_singleton<'ast, 'src>(
     ) {
         u
     } else {
-        run.union_singleton(&set.clone().into(), item, elem.span, view.depth)?
+        let made = run.union_singleton(&set.clone().into(), item, elem.span, view.depth)?;
+        run.stored_value(made, elem.span, view.depth)?
     };
     updates.push((slot, next_set));
     Ok(())

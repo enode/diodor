@@ -1,7 +1,7 @@
 //! Big-union, unique-owner `CHOOSE`, and set-disjointness evaluation helpers
 //! for the Tier 2 register VM executor.
 
-use diodor_values::{Enumeration, Kind, Native, SetBindingOrder, Shape, Value};
+use diodor_values::{Enumeration, Kind, Native, Origin, SetBindingOrder, Shape, Value};
 
 use super::super::super::value::{ScalarReg, VmUpdateCache};
 use super::super::borrow_or_mat;
@@ -247,11 +247,30 @@ pub(super) fn eval_big_union_to_bitset(
     Some(bits)
 }
 
+/// Whether an interval has so many elements that they should not be listed
+/// before they are needed. The interpreter pays for each of them.
+pub(super) fn is_long_interval(set: &Value) -> bool {
+    set.interval_bounds()
+        .is_some_and(|(low, high)| i64::from(high) - i64::from(low) > 1 << 16)
+}
+
 pub(super) fn eval_big_union(
     cache: &mut VmUpdateCache,
     outer: &Value,
     native: Native<'_>,
 ) -> Option<Value> {
+    let made = list_big_union(cache, outer, native)?;
+    // TLC lists the result only if it lists all of the sets, and an interval is
+    // not a list.
+    let is_list = |set: &Value| set.origin().is_listed() && set.interval_bounds().is_none();
+    let raw = outer.explicit_set_raw().unwrap_or_default();
+    if is_list(outer) && raw.iter().all(is_list) {
+        return Some(made);
+    }
+    Some(made.with_origin(Origin::LAZY))
+}
+
+fn list_big_union(cache: &mut VmUpdateCache, outer: &Value, native: Native<'_>) -> Option<Value> {
     if outer.kind() != Kind::Set {
         return None;
     }
@@ -281,12 +300,10 @@ pub(super) fn eval_big_union(
     }
     let mut out = Vec::new();
     for inner in native.enumerate(outer, Enumeration::Bindings).ok()? {
-        if inner.kind() != Kind::Set {
+        if inner.kind() != Kind::Set || is_long_interval(&inner) {
             return None;
         }
-        for elem in native.enumerate(&inner, Enumeration::Bindings).ok()? {
-            out.push(elem);
-        }
+        out.extend(native.enumerate(&inner, Enumeration::Bindings).ok()?);
     }
     merged(out)
 }
@@ -471,7 +488,8 @@ pub(super) fn eval_set_disjoint_big_union(
     family: &Value,
     native: Native<'_>,
 ) -> Option<bool> {
-    if set.kind() != Kind::Set || family.kind() != Kind::Set {
+    // The interpreter still compares the elements of the union.
+    if set.kind() != Kind::Set || family.kind() != Kind::Set || set.is_empty_set() {
         return None;
     }
     if let Some(fam_raw) = family.explicit_set_raw()
