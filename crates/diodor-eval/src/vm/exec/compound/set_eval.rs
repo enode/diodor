@@ -416,7 +416,11 @@ fn combine_unlisted(
         return eval_set_inter_diff(cache, want, (rhs, rhs.explicit_set_raw()), lhs, native);
     }
     let made = eval_set_inter_diff(cache, want, (lhs, lhs.explicit_set_raw()), rhs, native)?;
-    Some(made.with_origin(if left.is_listed() { left } else { left.part() }))
+    Some(made.with_origin(if left.is_listed() {
+        left
+    } else {
+        lhs.part_origin().stored()
+    }))
 }
 
 /// A union of which TLC does not list both sets. The interpreter keeps the sets

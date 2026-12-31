@@ -101,17 +101,20 @@ impl Members {
 ///
 /// The default is a listed set or an interval.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Origin(u8);
+pub struct Origin(u16);
 
 impl Origin {
     /// A set that TLC lists.
     pub const LISTED: Self = Self(0);
     /// A set that TLC does not list, such as `SUBSET S`.
     pub const LAZY: Self = Self(1);
-    const FILTERED: u8 = 1 << 6;
+    const FILTERED: u16 = 1 << 6;
     /// Every element comes from one such set, not from a union.
-    const WHOLE: u8 = 1 << 7;
-    const KINDS: [(u8, Members); 5] = [
+    const WHOLE: u16 = 1 << 7;
+    /// Some elements of a union were removed. TLC can still find them in one of
+    /// its sets, and then does not test them against the others.
+    const REMOVED: u16 = 1 << 8;
+    const KINDS: [(u16, Members); 5] = [
         (1 << 1, Members::Functions),
         (1 << 2, Members::Records),
         (1 << 3, Members::Tuples),
@@ -149,7 +152,12 @@ impl Origin {
     /// Some of the elements of the set, without listing them.
     #[must_use]
     pub const fn part(self) -> Self {
-        Self((self.0 | Self::LAZY.0) & !Self::FILTERED)
+        let made_of = (self.0 | Self::LAZY.0) & !Self::FILTERED;
+        if self.0 & Self::WHOLE == 0 {
+            Self(made_of | Self::REMOVED)
+        } else {
+            Self(made_of)
+        }
     }
 
     /// The set with more elements, which TLC lists.
@@ -162,7 +170,13 @@ impl Origin {
         }
     }
 
-    const fn kinds(self) -> u8 {
+    /// Whether elements were removed from a union.
+    #[must_use]
+    pub const fn is_reduced(self) -> bool {
+        self.0 & Self::REMOVED != 0
+    }
+
+    const fn kinds(self) -> u16 {
         self.0 & 0b11_1110
     }
 
@@ -184,10 +198,11 @@ impl Origin {
 
     /// The same set once it is part of another value or of a state. TLC then
     /// replaces a filter with a list of its elements, but still does not treat
-    /// it as a listed set.
+    /// it as a listed set. The sets of a union are not kept here, so if some of
+    /// its elements were removed, nothing tells which items TLC converts.
     #[must_use]
     pub const fn stored(self) -> Self {
-        if self.0 & Self::FILTERED == 0 {
+        if self.0 & (Self::FILTERED | Self::REMOVED) == 0 {
             self
         } else {
             Self::LAZY
@@ -264,6 +279,20 @@ impl Value {
                 .contains(&Some(ModelType::Untyped))
     }
 
+    /// How TLC holds some of the elements of this set.
+    #[must_use]
+    pub fn part_origin(&self) -> Origin {
+        let (origin, part) = (self.origin(), self.origin().part());
+        // An item that TLC cannot convert is none of those that it can, so it
+        // was not removed.
+        let elements = self.explicit_set_raw().unwrap_or_default();
+        if part.is_reduced() && elements.iter().all(|item| origin.admit(item).is_ok()) {
+            Origin(part.0 & !Origin::REMOVED)
+        } else {
+            part
+        }
+    }
+
     /// Remember how TLC holds a set.
     #[must_use]
     pub fn with_origin(mut self, origin: Origin) -> Self {
@@ -307,7 +336,7 @@ impl Value {
         if origin.is_listed() {
             self
         } else {
-            self.with_origin(origin.part())
+            self.with_origin(set.part_origin().stored())
         }
     }
 

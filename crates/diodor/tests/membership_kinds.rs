@@ -517,6 +517,76 @@ fn a_set_with_an_empty_part_is_finite() {
     }
 }
 
+/// TLC evaluates a constant once, and lists it when a variable holds it.
+#[test]
+fn a_constant_that_a_variable_holds_is_listed() {
+    let definitions = r"C == {p \in (1..3) \X (1..3) : p[1] < p[2]}
+Large == {p \in (1..100) \X (1..100) : p[1] < p[2]}
+Same(s) == s
+Alias == C
+Part == [a |-> C]";
+    for (value, condition, expected) in [
+        ("C", r"[a |-> 1] \in C", 0),
+        ("Same(C)", r"[a |-> 1] \in C", 0),
+        ("IF TRUE THEN C ELSE {}", r"[a |-> 1] \in C", 0),
+        ("LET s == C IN s", r"[a |-> 1] \in C", 0),
+        ("Part", r"[a |-> 1] \in C", 0),
+        (r"CHOOSE s \in {C} : TRUE", r"[a |-> 1] \in C", 0),
+        ("Alias", r"[a |-> 1] \in C", 0),
+        ("C", r"[a |-> 1] \in Alias", 0),
+        ("Large", r"[a |-> 1] \in Large", 0),
+        ("C", r"[a |-> 1] \in (x \cup C)", 0),
+        (r"CHOOSE s \in SUBSET C : TRUE", r"[a |-> 1] \in C", 0),
+        ("{}", r"[a |-> 1] \in C", 75),
+        (r"C \ {<<1, 2>>}", r"[a |-> 1] \in C", 75),
+    ] {
+        let spec = format!(
+            "---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLE x\n{definitions}\nInit == x = {value}\nNext == x' = x\nInv == ({condition}) \\/ TRUE\n====\n"
+        );
+        assert_eq!(run(&spec), [Some(expected); 4], "{value}: {condition}");
+    }
+}
+
+/// An item can be in one of the sets of a union and not in the others. TLC
+/// finds it, and then sees that it was removed.
+#[test]
+fn a_removed_element_does_not_stop() {
+    for (value, item, expected) in [
+        (r"({<<1, 1>>} \cup [a : {1}]) \ {<<1, 1>>}", "<<1, 1>>", 0),
+        (
+            r"({<<1, 1>>} \cup {r \in [a : 1..2] : r.a = 1}) \ {<<1, 1>>}",
+            "<<1, 1>>",
+            0,
+        ),
+        (
+            r"([1..2 -> {1}] \cup [a : {1}]) \ {<<1, 1>>}",
+            "<<1, 1>>",
+            0,
+        ),
+        (r"[a : {1, 2}] \ {[a |-> 1]}", "<<1, 1>>", 75),
+    ] {
+        assert_exits(value, &format!(r"{item} \in x"), expected);
+        let inline = format!(r"{item} \in ({value})");
+        assert_exits("0", &inline, expected);
+    }
+}
+
+/// The same after the union was stored. An item that TLC cannot convert is not
+/// one of the removed elements if it could convert all of those.
+#[test]
+fn a_removed_element_of_the_same_kind_changes_nothing() {
+    for (added, expected) in [("[a |-> 3]", 75), ("<<1, 1>>", 0)] {
+        let spec = format!(
+            "---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLES n, x\nInit == n = 0 /\\ x = [a : {{1, 2}}]\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = x \\cup {{{added}}}\n        \\/ n = 1 /\\ n' = 2 /\\ x' = x \\ {{{added}}}\n        \\/ n = 2 /\\ <<1, 1>> \\notin x /\\ n' = 3 /\\ x' = x\nInv == TRUE\n====\n"
+        );
+        assert_eq!(
+            run_with(&spec, "CHECK_DEADLOCK FALSE\n"),
+            [Some(expected); 4],
+            "{added}"
+        );
+    }
+}
+
 /// TLC compares an item with what the domain of a filter is made of.
 #[test]
 fn a_filter_in_a_union_keeps_its_domain() {

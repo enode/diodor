@@ -195,7 +195,10 @@ impl<'ast, 'src> Deferred<'ast, 'src> {
                 .iter()
                 .fold(Origin::LAZY, |all, item| all.with(item.origin())),
             // An item outside the first set is not tested against the second.
-            Self::Intersection(left, _) | Self::Difference(left, _) => left.origin().part(),
+            Self::Intersection(left, _) | Self::Difference(left, _) => match left {
+                Datum::Finite(value) => value.part_origin(),
+                _ => left.origin().part(),
+            },
             _ => Origin::LAZY,
         }
     }
@@ -236,7 +239,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         let origin = value.origin();
         let value = self.force(value, expression.span, 0)?;
         // A definition is still a filter if TLC does not list what it filters.
-        Ok(if origin.stored() == origin {
+        Ok(if origin.stored() == origin || origin.is_reduced() {
             value
         } else {
             value.with_origin(origin)
