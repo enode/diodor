@@ -131,7 +131,7 @@ pub(super) fn fast_replace_elem(
     Some(if origin.is_listed() {
         made
     } else {
-        made.with_origin(set.part_origin().stored().grown())
+        made.with_origin(set.origin_without(remove).stored().grown())
     })
 }
 

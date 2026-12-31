@@ -293,6 +293,18 @@ impl Value {
         }
     }
 
+    /// The same if only `item` was removed. If TLC can convert it, the other
+    /// elements do not matter.
+    #[must_use]
+    pub fn origin_without(&self, item: &Self) -> Origin {
+        let origin = self.origin();
+        if origin.admit(item).is_ok() {
+            Origin(origin.part().0 & !Origin::REMOVED)
+        } else {
+            self.part_origin()
+        }
+    }
+
     /// Remember how TLC holds a set.
     #[must_use]
     pub fn with_origin(mut self, origin: Origin) -> Self {
