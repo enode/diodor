@@ -169,7 +169,17 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     }
 }
 
-impl Deferred<'_, '_> {
+impl<'ast, 'src> Deferred<'ast, 'src> {
+    /// The sets that a product, a set of records or a set of functions is made of.
+    pub(crate) fn parts(&self) -> Vec<&Datum<'ast, 'src>> {
+        match self {
+            Self::Product(sets) => sets.iter().collect(),
+            Self::RecordSet(fields) => fields.iter().map(|(_, set)| set).collect(),
+            Self::FunctionSet { domain, range } => vec![domain, range],
+            _ => Vec::new(),
+        }
+    }
+
     /// How TLC holds the set, seen through filters and unions.
     pub(crate) fn origin(&self) -> Origin {
         match self {
@@ -214,8 +224,11 @@ impl Datum<'_, '_> {
 
 impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     /// The value of a definition or of another whole expression.
-    pub(crate) fn definition_value(&mut self, expression: &'ast Expr<'src>) -> Result<Value> {
-        let view = View::default();
+    pub(crate) fn definition_value(
+        &mut self,
+        expression: &'ast Expr<'src>,
+        view: View<'_, 'ast, 'src>,
+    ) -> Result<Value> {
         if matches!(expression.kind, ExprKind::SetMap { .. }) {
             return self.finite(expression, view);
         }
@@ -356,6 +369,10 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         Ok(match set {
             Datum::Finite(_) => false,
             Datum::Symbolic { .. } => true,
+            // TLC compares an item with what the domain of a filter is made of.
+            Datum::Deferred(filter) if matches!(filter.as_ref(), Deferred::Filter { domain, .. } if domain.origin().converts()) => {
+                true
+            }
             Datum::Deferred(_) => {
                 Self::is_pure_deferred_set(set) || !self.is_finite(set, span, depth)?
             }
@@ -387,14 +404,13 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         Ok(as_written)
     }
 
-    /// Do some work that TLC does later or never, within a small part of the
-    /// allowance.
+    /// Do some work that TLC does later or never, with an allowance of its own.
     fn ahead<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let allowance = self.remaining.min(AHEAD_WORK);
-        let rest = self.remaining - allowance;
-        self.remaining = allowance;
+        let allowance = self.evaluator.ahead_limit.min(AHEAD_WORK);
+        let own = std::mem::replace(&mut self.remaining, allowance);
         let done = work(self);
-        self.remaining += rest;
+        self.evaluator.ahead_limit -= allowance - self.remaining;
+        self.remaining = own;
         done
     }
 
@@ -492,6 +508,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             return Err(EvalError::new(span, ErrorKind::DepthLimit));
         }
         let depth = depth + 1;
+        let unknown = Err(EvalError::new(span, ErrorKind::UnknownFiniteness));
         let every = |run: &mut Self, sets: &[&Datum<'ast, 'src>]| {
             sets.iter().try_fold(true, |all, set| {
                 Ok(all && run.is_finite_set(set, span, depth)?)
@@ -502,30 +519,25 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 let sorted = self.sorted_sets(sets, span, depth)?;
                 every(self, &sorted.iter().collect::<Vec<_>>())
             }
-            Deferred::Union(sets) | Deferred::Product(sets) => {
-                every(self, &sets.iter().collect::<Vec<_>>())
+            Deferred::Union(sets) => every(self, &sets.iter().collect::<Vec<_>>()),
+            Deferred::Product(_) | Deferred::RecordSet(_) | Deferred::FunctionSet { .. } => {
+                let parts = combined.parts();
+                Ok(every(self, &parts)? || self.has_empty(&parts, span, depth)?)
             }
-            Deferred::RecordSet(fields) => {
-                every(self, &fields.iter().map(|(_, set)| set).collect::<Vec<_>>())
-            }
-            Deferred::FunctionSet { domain, range }
-                if !self.known_empty(domain, span)? && !self.known_empty(range, span)? =>
-            {
-                every(self, &[domain, range])
-            }
-            // TLC stops at a filter over an infinite set, and listing it fails.
+            // TLC stops at a filter over an infinite set.
             Deferred::Filter { domain, .. } => {
-                if !self.is_finite_set(domain, span, depth)? {
-                    self.force(domain.clone(), span, depth)?;
+                if self.is_finite_set(domain, span, depth)? {
+                    Ok(true)
+                } else {
+                    unknown
                 }
-                Ok(true)
             }
             Deferred::PowerSet(of) => self.is_finite_set(of, span, depth),
             // It also stops if neither set is finite.
             Deferred::Difference(left, right) => {
                 let finite = self.is_finite_set(left, span, depth)?;
                 if !finite && !self.is_finite_set(right, span, depth)? {
-                    self.force(right.clone(), span, depth)?;
+                    return unknown;
                 }
                 Ok(finite)
             }
@@ -533,7 +545,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 if !self.is_finite_set(left, span, depth)?
                     && !self.is_finite_set(right, span, depth)?
                 {
-                    self.force(set.clone(), span, depth)?;
+                    return unknown;
                 }
                 Ok(true)
             }
@@ -636,7 +648,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         if let (Datum::Finite(left), Datum::Finite(right)) = (left, right) {
             return native.compare(left, right).at(span);
         }
-        let sizes = [left, right].map(|set| self.set_size(set, span, depth));
+        let sizes = [left, right].map(|set| self.known_size(set, span, depth));
         let [left_size, right_size] = sizes;
         let (Some(left_size), Some(right_size)) = (left_size?, right_size?) else {
             let left = self.force(left.clone(), span, depth)?;
@@ -666,16 +678,24 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     }
 
     /// The size of a finite set, if it is known without listing it.
-    fn set_size(
+    fn known_size(
         &mut self,
         set: &Datum<'ast, 'src>,
         span: Span,
         depth: usize,
     ) -> Result<Option<i32>> {
-        if matches!(set, Datum::Finite(_)) {
-            return self.cardinality(set, span, depth).map(Some);
+        if let Datum::Deferred(set) = set
+            && !matches!(
+                set.as_ref(),
+                Deferred::PowerSet(_)
+                    | Deferred::FunctionSet { .. }
+                    | Deferred::RecordSet(_)
+                    | Deferred::Product(_)
+            )
+        {
+            return Ok(None);
         }
-        self.known_size(set, span, depth)
+        self.cardinality(set, span, depth).map(Some)
     }
 
     pub(crate) fn big_union_member(
@@ -685,17 +705,27 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<bool> {
-        match self.ahead(|run| run.sorted_sets(sets, span, depth)) {
+        let own = self.remaining;
+        self.remaining = own.min(AHEAD_WORK);
+        let allowance = self.remaining;
+        let sorted = self.sorted_sets(sets, span, depth);
+        let used = allowance - self.remaining;
+        self.remaining = own - used;
+        match sorted {
             Ok(sorted) => return self.any_has(&sorted, item, span, depth),
             Err(error) if !matches!(error.kind, ErrorKind::WorkLimit) => return Err(error),
-            Err(_) => {}
+            Err(_) => {
+                let returned = used.min(self.evaluator.ahead_limit);
+                self.evaluator.ahead_limit -= returned;
+                self.remaining += returned;
+            }
         }
         // Large sets that begin with the same elements stay in the order in
         // which they are written.
         let mut sizes = Vec::with_capacity(sets.len());
         for set in sets {
             let size = if self.is_finite(set, span, depth)? {
-                self.set_size(set, span, depth)?
+                self.known_size(set, span, depth)?
             } else {
                 None
             };
@@ -712,30 +742,6 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             }
         }
         Ok(false)
-    }
-
-    /// The size of a set that is not listed here, if the sizes of its parts
-    /// decide it.
-    fn known_size(
-        &mut self,
-        set: &Datum<'ast, 'src>,
-        span: Span,
-        depth: usize,
-    ) -> Result<Option<i32>> {
-        let Datum::Deferred(deferred) = set else {
-            return Ok(None);
-        };
-        let size = match deferred.as_ref() {
-            Deferred::PowerSet(of) => {
-                let size = self.cardinality(of, span, depth)?;
-                return Ok(1_i32.checked_shl(size.cast_unsigned()));
-            }
-            Deferred::FunctionSet { .. } | Deferred::RecordSet(_) | Deferred::Product(_) => {
-                self.cardinality(set, span, depth)
-            }
-            _ => return Ok(None),
-        };
-        Ok(size.ok())
     }
 
     pub(crate) fn any_has(

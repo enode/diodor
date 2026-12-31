@@ -158,6 +158,7 @@ impl Builder<'_> {
                 return self.within(item, i64::from(bounds.0), i64::from(bounds.1));
             }
             let Some((values, index)) = self.cases(item, MAX_CASES) else {
+                self.mixes |= set.is_empty_set();
                 return self.member_by_element(item, &Val::Const(set.clone()));
             };
             let single = Value::set(values.iter().cloned());
@@ -211,7 +212,32 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// Decline an item with many values if TLC cannot convert one of them.
+    fn admits_any(item: &Val, origin: Origin) -> Result<()> {
+        if !origin.converts() {
+            return Ok(());
+        }
+        let any = match item {
+            Val::Atom(universe, _) => universe.values.clone(),
+            Val::Truth(_) => vec![Value::bool(false)],
+            Val::Int(..) => vec![Value::int(0)],
+            Val::Set(..) => vec![Value::set([])],
+            Val::Const(value) => vec![value.clone()],
+            // Only the keys count.
+            Val::Map(fields) => {
+                let entries = fields.keys.iter().map(|key| (key.clone(), Value::int(0)));
+                Value::function(entries).into_iter().collect()
+            }
+            Val::Fail => return Ok(()),
+        };
+        if any.is_empty() || any.iter().any(|item| origin.admit(item).is_err()) {
+            return Err(Decline("item that TLC cannot convert"));
+        }
+        Ok(())
+    }
+
     fn member_by_element(&mut self, item: &Val, set: &Val) -> Result<Node> {
+        Self::admits_any(item, set.origin())?;
         let mut parts = Vec::new();
         let fields = Self::fields(item);
         for (present, element) in self.each(set)? {

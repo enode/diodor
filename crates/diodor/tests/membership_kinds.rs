@@ -465,8 +465,7 @@ fn a_union_keeps_a_filter_that_comes_first() {
     }
 }
 
-/// `IsFiniteSet` asks each part, which sorts a `UNION` in it. 3 means that the
-/// set cannot be listed, where TLC stops with 75.
+/// `IsFiniteSet` asks each part, which sorts a `UNION` in it.
 #[test]
 fn is_finite_set_asks_the_parts_of_a_set() {
     let union = r#"UNION {{<<"q", 1>>}, [1..2 -> {1}]}"#;
@@ -479,9 +478,9 @@ fn is_finite_set_asks_the_parts_of_a_set() {
         (format!(r"({union}) \cap (SUBSET {{1}})"), 75),
         (format!(r"(SUBSET {{1}}) \cap ({union})"), 0),
         (r"(SUBSET {1}) \cap Nat".to_owned(), 0),
-        (r"{v \in Nat : v < 2}".to_owned(), 3),
-        (r"Nat \cap Int".to_owned(), 3),
-        (r"Int \ Nat".to_owned(), 3),
+        (r"{v \in Nat : v < 2}".to_owned(), 75),
+        (r"Nat \cap Int".to_owned(), 75),
+        (r"Int \ Nat".to_owned(), 75),
         (r"Int \ {1}".to_owned(), 0),
     ] {
         let condition = format!(r"IsFiniteSet({set}) \in BOOLEAN");
@@ -489,6 +488,44 @@ fn is_finite_set_asks_the_parts_of_a_set() {
             exits_after_a_step("{}", &condition),
             [Some(expected); 4],
             "{set}"
+        );
+    }
+}
+
+/// A product or a set of records with an empty part is finite.
+#[test]
+fn a_set_with_an_empty_part_is_finite() {
+    for (set, expected) in [
+        (r"{} \X Nat", 0),
+        (r"Nat \X {}", 0),
+        (r"{1} \X Nat \X {}", 0),
+        (r"Nat \X (1..0)", 0),
+        (r"Nat \X {v \in SUBSET {1} : FALSE}", 0),
+        (r"(Nat \X {}) \X Nat", 0),
+        ("[a : {}, b : Nat]", 0),
+        ("[a : Nat, b : {}]", 0),
+        (r"({} \X Nat) \ ({} \X Nat)", 0),
+        (r"(Nat \X {}) \cap Nat", 0),
+        (r"UNION {{} \X Nat, {1}}", 0),
+        (r"(SUBSET {}) \X Nat", 12),
+        (r"{1} \X Nat", 12),
+    ] {
+        let spec = format!(
+            "---- MODULE Spec ----\nEXTENDS Integers, FiniteSets\nCONSTANT m\nVARIABLE x\nInit == x = 0\nNext == x' = 1\nInv == x = 0 \\/ IsFiniteSet({set})\n====\n"
+        );
+        assert_eq!(run(&spec), [Some(expected); 4], "{set}");
+    }
+}
+
+/// TLC compares an item with what the domain of a filter is made of.
+#[test]
+fn a_filter_in_a_union_keeps_its_domain() {
+    for (item, expected) in [(r#"<<"q", x>>"#, 75), ("<<1, x>>", 0)] {
+        let filter = r"{p \in {0} \X {0} : FALSE}";
+        assert_exits(
+            "0",
+            &format!(r"{item} \in ({filter} \cup {{<<0>>}})"),
+            expected,
         );
     }
 }

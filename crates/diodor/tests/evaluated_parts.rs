@@ -262,6 +262,53 @@ fn a_domain_of_many_elements() {
     }
 }
 
+/// Each element is still taken apart.
+#[test]
+fn a_domain_of_many_elements_fits_its_pattern() {
+    assert_exits(&[
+        (r"DOMAIN [<<a, b>> \in 1..70000 |-> a] # {}", 75),
+        (r"DOMAIN [<<a, b>> \in 1..70000 |-> 0] # {}", 75),
+        (
+            r"DOMAIN [<<a, b>> \in ({<<i, j>> : i, j \in 1..256} \cup {<<1>>}) |-> 0] # {}",
+            75,
+        ),
+        (
+            r"DOMAIN [<<a, b>> \in {<<i, j>> : i, j \in 1..257} |-> a] # {}",
+            0,
+        ),
+    ]);
+}
+
+/// TLC compares the sizes of sets that it sorts, as 32-bit integers.
+#[test]
+fn a_size_that_overflows_stops() {
+    assert_exits(&[
+        (r"{} \in UNION {{x}, SUBSET (1..31)}", 75),
+        (r"IsFiniteSet(UNION {{x}, SUBSET (1..31)})", 75),
+        (r"{} \in UNION {{{x}}, SUBSET (1..40)}", 75),
+        (r"\E t \in UNION {{{x}}, SUBSET (1..31)} : TRUE", 75),
+        (r"Cardinality(SUBSET (1..31)) > 0", 75),
+        (r"Cardinality(SUBSET (1..30)) > 0", 0),
+        (r"1 \notin UNION {{x}, [1..100 -> 0..1]}", 75),
+        (
+            r"<<1, 1, 1>> \in UNION {{<<x>>}, (1..2000) \X (1..2000) \X (1..2000)}",
+            75,
+        ),
+        (
+            r"[a |-> 1, b |-> 1] \in UNION {{[a |-> x]}, [a : 1..70000, b : 1..70000]}",
+            75,
+        ),
+    ]);
+}
+
+/// Work that TLC does not do is not charged to the evaluation.
+#[test]
+fn a_set_that_is_not_needed_can_be_made_many_times() {
+    let large = r"{p \in (1..1000) \X (1..1000) : TRUE}";
+    let test = format!(r"\A i \in 1..200 : <<1, 1>> \in ({{<<1, 1>>}} \cup {large})");
+    assert_exits(&[(&test, 0)]);
+}
+
 /// TLC tests the first set, which has the item, and does not list the other.
 #[test]
 fn a_set_that_is_not_needed_takes_little_work() {

@@ -356,14 +356,15 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                         .checked_pow(domain.cast_unsigned())
                         .ok_or_else(overflow);
                 }
-                Deferred::RecordSet(fields) => {
-                    return product(
-                        self,
-                        &fields.iter().map(|(_, domain)| domain).collect::<Vec<_>>(),
-                    );
+                Deferred::RecordSet(_) | Deferred::Product(_) => {
+                    return product(self, &set.parts());
                 }
-                Deferred::Product(factors) => {
-                    return product(self, &factors.iter().collect::<Vec<_>>());
+                Deferred::PowerSet(of) => {
+                    let size = self.cardinality(of, span, depth)?;
+                    return 1_i32
+                        .checked_shl(size.cast_unsigned())
+                        .filter(|size| *size > 0)
+                        .ok_or_else(overflow);
                 }
                 Deferred::Filter { materialized, .. } => {
                     return self.filter_cardinality(set, materialized, span, depth);
@@ -418,18 +419,15 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             Datum::Deferred(set) => {
                 let depth = depth + 1;
                 match set.as_ref() {
-                    Deferred::Product(sets) | Deferred::Union(sets) | Deferred::BigUnion(sets) => {
+                    Deferred::Union(sets) | Deferred::BigUnion(sets) => {
                         self.all_finite(sets.iter(), span, depth)
                     }
-                    Deferred::RecordSet(fields) => {
-                        self.all_finite(fields.iter().map(|(_, set)| set), span, depth)
-                    }
-                    Deferred::FunctionSet { domain, range } => {
-                        if self.known_empty(domain, span)? || self.known_empty(range, span)? {
-                            return Ok(true);
-                        }
-                        Ok(self.is_finite(domain, span, depth)?
-                            && self.is_finite(range, span, depth)?)
+                    Deferred::Product(_)
+                    | Deferred::RecordSet(_)
+                    | Deferred::FunctionSet { .. } => {
+                        let parts = set.parts();
+                        Ok(self.all_finite(parts.iter().copied(), span, depth)?
+                            || self.has_empty(&parts, span, depth)?)
                     }
                     Deferred::Filter { domain, .. } | Deferred::PowerSet(domain) => {
                         self.is_finite(domain, span, depth)
@@ -442,7 +440,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                         }
                         Ok(true)
                     }
-                    Deferred::SequenceSet(domain) => self.known_empty(domain, span),
+                    Deferred::SequenceSet(domain) => self.is_empty(domain, span, depth),
                     Deferred::Intersection(left, right) => {
                         Ok(self.is_finite(left, span, depth)?
                             || self.is_finite(right, span, depth)?)
@@ -457,6 +455,37 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 span,
                 ValueError::ExpectedSet { actual: set.kind() },
             )),
+        }
+    }
+
+    /// Whether one of the parts of a product, a set of records or a set of
+    /// functions is empty, which makes the set finite.
+    pub(crate) fn has_empty(
+        &mut self,
+        parts: &[&Datum<'ast, 'src>],
+        span: Span,
+        depth: usize,
+    ) -> Result<bool> {
+        parts.iter().try_fold(false, |any, part| {
+            Ok(any || self.is_empty(part, span, depth)?)
+        })
+    }
+
+    fn is_empty(&mut self, set: &Datum<'ast, 'src>, span: Span, depth: usize) -> Result<bool> {
+        match set {
+            Datum::Symbolic { .. } => Ok(false),
+            Datum::Deferred(combined) => match combined.as_ref() {
+                Deferred::Product(_) | Deferred::RecordSet(_) => {
+                    self.has_empty(&combined.parts(), span, depth)
+                }
+                _ if self.is_finite(set, span, depth)? => {
+                    let order = Enumeration::Stored;
+                    let mut cursor = SetCursor::new(self, set, order, span, depth)?;
+                    Ok(cursor.next(self)?.is_none())
+                }
+                _ => Ok(false),
+            },
+            Datum::Finite(_) => self.known_empty(set, span),
         }
     }
 

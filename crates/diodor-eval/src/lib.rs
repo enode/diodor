@@ -107,6 +107,7 @@ pub struct TlcStats {
 pub struct Evaluator<'order> {
     native: Native<'order>,
     work_limit: usize,
+    ahead_limit: usize, // Steps left for work that TLC does later or never.
     deadline: Option<Instant>,
     effects: Vec<String>,
     startup: Option<Startup>,
@@ -285,6 +286,7 @@ impl<'order> Evaluator<'order> {
         Self {
             native,
             work_limit: DEFAULT_WORK,
+            ahead_limit: sets::AHEAD_TOTAL,
             deadline: None,
             effects: Vec::new(),
             startup: None,
@@ -340,7 +342,8 @@ impl<'order> Evaluator<'order> {
         expression: &'ast Expr<'src>,
         context: Context<'_, 'ast, 'src>,
     ) -> Result<Value> {
-        self.run(context).definition_value(expression)
+        self.run(context)
+            .definition_value(expression, View::default())
     }
 
     /// Evaluate a finite expression with additional lexical value bindings.
@@ -355,16 +358,13 @@ impl<'order> Evaluator<'order> {
         context: Context<'_, 'ast, 'src>,
         bindings: &[(&'src str, Value)],
     ) -> Result<Value> {
-        if bindings.is_empty() {
-            return self.run(context).finite(expression, View::default());
-        }
         let scope = Scope::default().extend(
             bindings
                 .iter()
                 .map(|(name, value)| (*name, Binding::Value(value.clone()))),
         );
         self.run(context)
-            .finite(expression, View::default().in_scope(&scope))
+            .definition_value(expression, View::default().in_scope(&scope))
     }
 
     /// Deeply normalize a finite result at the point TLC installs or observes it.
@@ -530,6 +530,7 @@ impl<'order> Evaluator<'order> {
         self.primed_state_op_cache.clear();
         self.state_call_cache.clear();
         self.in_pure_call = false;
+        self.ahead_limit = sets::AHEAD_TOTAL;
         let remaining = self.work_limit;
         Run {
             evaluator: self,

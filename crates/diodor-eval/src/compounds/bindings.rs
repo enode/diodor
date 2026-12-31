@@ -67,6 +67,11 @@ impl<'ast, 'src> Dimension<'ast, 'src> {
         }
     }
 
+    /// Whether it takes each element apart, as in `<<a, b>> \in S`.
+    pub(super) const fn is_tuple(&self) -> bool {
+        matches!(self.pattern, Pattern::Tuple(..))
+    }
+
     pub(super) const fn from_single_name(
         name: &'src str,
         domain: Datum<'ast, 'src>,

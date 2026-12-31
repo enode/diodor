@@ -257,7 +257,16 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<()> {
-        if self.domain_len(function, span, depth)? > AHEAD_WORK {
+        if self.domain_len(function, span, depth)? > AHEAD_WORK
+            && (function.has_plain_body() || function.has_constant_body())
+        {
+            for dimension in function.dimensions.iter().filter(|dim| dim.is_tuple()) {
+                let dimension = std::slice::from_ref(dimension);
+                let _done = self.each_dimension(dimension, depth, &mut |_, items| {
+                    bind_dimensions(&function.scope, dimension, items)?;
+                    Ok(Continue(()))
+                })?;
+            }
             if function.has_plain_body() {
                 return Ok(());
             }

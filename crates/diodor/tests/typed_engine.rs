@@ -571,3 +571,28 @@ Act == x' \in P"#,
     let supported = format!("{constants}SPECIFICATION Spec\nINVARIANT Inv\n");
     Spec::new(&spec, &supported).assert_counts("specification", 6, 2);
 }
+
+/// The ordinary engine stops where TLC cannot convert an item.
+#[test]
+fn an_item_that_cannot_be_converted_is_declined() {
+    let wide = "VARIABLE x\nInit == x = 0\nNext == x < 5000 /\\ x' = x + 1\nInv == ";
+    let few = wide.replace("5000", "1");
+    let filter = r"x \notin {y \in {0} \cup [a : {}] : y = 0} \/ x = 0";
+    let convert = "cannot convert";
+    for (start, condition, reason) in [
+        (wide, filter, convert),
+        (
+            wide,
+            r"x \notin {y \in {0} \cup [a : {}] : y = x} \/ x = 0",
+            convert,
+        ),
+        (wide, r"x \notin UNION {{0}, [a : {}]} \/ x = 0", convert),
+        (&few, filter, STOPPED),
+    ] {
+        let spec = Spec::new(
+            &module(&format!("{start}{condition}")),
+            &format!("{CFG}INVARIANT Inv\n"),
+        );
+        spec.assert_declined(condition, reason, 75);
+    }
+}

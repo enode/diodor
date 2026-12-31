@@ -61,6 +61,8 @@ pub enum ErrorKind {
     Value(ValueError),
     /// An operation requested enumeration of an infinite domain.
     NonEnumerable(SymbolicSet),
+    /// `IsFiniteSet` was asked about a set for which TLC has no answer.
+    UnknownFiniteness,
     /// A symbolic domain was required to produce a concrete value.
     SymbolicValue(SymbolicSet),
     /// A membership test received an incompatible value kind.
@@ -138,6 +140,7 @@ impl fmt::Display for EvalError {
             ErrorKind::Arithmetic(error) => error.fmt(f),
             ErrorKind::Value(error) => error.fmt(f),
             ErrorKind::NonEnumerable(set) => write!(f, "cannot enumerate {set:?}"),
+            ErrorKind::UnknownFiniteness => f.write_str("cannot tell whether the set is finite"),
             ErrorKind::SymbolicValue(set) => {
                 write!(f, "{set:?} cannot be used as a concrete value")
             }

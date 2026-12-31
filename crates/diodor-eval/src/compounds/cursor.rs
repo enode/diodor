@@ -393,8 +393,18 @@ impl<'ast, 'src> SetCursor<'ast, 'src> {
             Deferred::BigUnion(sets) => {
                 // Sets that TLC cannot sort hold elements that it cannot sort
                 // either, so whatever reads the elements in order still fails.
-                let sorted = run.sorted_sets(sets, span, depth);
-                let sets = sorted.unwrap_or_else(|_| sets.clone());
+                let sets = match run.sorted_sets(sets, span, depth) {
+                    Err(error)
+                        if matches!(
+                            error.kind,
+                            ErrorKind::DeadlineExceeded
+                                | ErrorKind::Value(ValueError::SizeOverflow { .. })
+                        ) =>
+                    {
+                        return Err(error);
+                    }
+                    sorted => sorted.unwrap_or_else(|_| sets.clone()),
+                };
                 Ok(run.union_evaluated_items(&sets, span, depth)?.into())
             }
             Deferred::Intersection(left, right) => {

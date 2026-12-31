@@ -13,6 +13,8 @@ use crate::{
 
 /// The most work for something that TLC might not evaluate.
 pub(crate) const AHEAD_WORK: usize = 1 << 16;
+/// The same for all such work of an evaluation.
+pub(crate) const AHEAD_TOTAL: usize = 16 * AHEAD_WORK;
 
 /// An operation over one finite domain supplied by a caller.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
