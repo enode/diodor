@@ -12,7 +12,9 @@ use crate::invariant_plan::InvariantPlan;
 
 use super::super::super::State;
 use super::ast::{ReadWalkCtx, WalkOut, collect_and_conjuncts, unroll_top_level_or, walk_expr};
-use super::decompose::{intern_guard, make_guard_spec, mask_to_slots, try_decompose_leaf};
+use super::decompose::{
+    intern_guard, make_guard_spec, mask_to_slots, try_decompose_leaf, witnesses,
+};
 use super::{
     ActionBody, BitmaskGuardIndex, GlobalOpEntry, GlobalOpMap, GuardItem, GuardSpec,
     IndexedSlotActions, MAX_PACKED_DIRECT_ACTIONS, MAX_READ_SLOTS, NEXT_PLAN_ID,
@@ -424,6 +426,15 @@ fn compile_guard_vms<'r, 'a>(
     interned_guards
         .iter()
         .map(|(_, expr)| {
+            if let Some(witnesses) = witnesses(expr.as_expr()) {
+                return diodor_eval::vm::compile_expr(
+                    &witnesses,
+                    flat_env,
+                    &empty_scope,
+                    native,
+                    false,
+                );
+            }
             diodor_eval::vm::compile_predicate(
                 expr.as_expr(),
                 flat_env,

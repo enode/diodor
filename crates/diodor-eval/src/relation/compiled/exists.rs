@@ -9,8 +9,8 @@ use crate::{Context, Environment, Evaluator, Parameter, ValueFrame};
 use super::super::compiled_fast::{CompiledGuard, FastRhs};
 use super::super::solve::Goal;
 use super::analysis::{
-    domain_is_pure_static, expr_avoids_names, expr_is_unprimed, is_scope_independent,
-    is_trivial_exists_arg, peel_primed_slot,
+    domain_is_pure_static, expr_avoids_names, expr_is_unprimed, has_several_ways,
+    is_scope_independent, is_trivial_exists_arg, peel_primed_slot,
 };
 use super::direct::{
     BoundDomain, DirectCtx, Kept, collect_direct_ops, compile_direct, local_definition_names,
@@ -1243,9 +1243,13 @@ pub(super) fn compile_solver_prefix_vm<'ast, 'src>(
     }
     let mut prefix: Vec<&'ast Expr<'src>> = Vec::new();
     for c in conjuncts {
-        if expr_is_unprimed(c, environment, &let_scope, 0) {
-            prefix.push(c);
-        } else {
+        if !expr_is_unprimed(c, environment, &let_scope, 0) {
+            break;
+        }
+        prefix.push(c);
+        // A false condition after a disjunction must not hide the error of a
+        // disjunct that the program does not test.
+        if has_several_ways(c, environment, &let_scope, 0) {
             break;
         }
     }

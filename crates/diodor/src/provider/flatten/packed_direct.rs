@@ -136,16 +136,41 @@ enum GuardSpec {
     Multi(Vec<u8>),
 }
 
+impl GuardSpec {
+    /// The slots that are read.
+    fn slots(&self) -> &[u8] {
+        match self {
+            Self::Const => &[],
+            Self::Single(slot) => std::slice::from_ref(slot),
+            Self::Multi(slots) => slots,
+        }
+    }
+}
+
 struct GuardItem<'r, 'a> {
     cache_idx: usize,
     spec: GuardSpec,
     expr: PlanExpr<'r, 'a>,
+    /// TLC makes a successor for each witness. The expression is an action that
+    /// leaves the variables unchanged, to count them.
+    is_counted: bool,
 }
 
 enum WriteSpec {
     Const,
     Single(u8),
     Multi(Vec<u8>),
+}
+
+impl WriteSpec {
+    /// The slots that are read.
+    fn slots(&self) -> &[u8] {
+        match self {
+            Self::Const => &[],
+            Self::Single(slot) => std::slice::from_ref(slot),
+            Self::Multi(slots) => slots,
+        }
+    }
 }
 
 struct WriteItem<'r, 'a> {
@@ -303,6 +328,9 @@ impl<'r, 'a> PackedDirectPlan<'r, 'a> {
         'p: 'a,
         'a: 'r,
     {
+        if tls.gave_up {
+            return None;
+        }
         let parent_row = if let Some(r) = packer.row_u8_slice(parent_id) {
             ParentRow::U8(r)
         } else {

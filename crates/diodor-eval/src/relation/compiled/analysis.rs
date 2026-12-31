@@ -360,6 +360,70 @@ fn primes_any(
     expr.any_child(&mut |child| primes_any(child, of, primed, seen, depth + 1))
 }
 
+/// Whether TLC follows several ways in which a condition can hold.
+pub(super) fn has_several_ways(
+    expr: &Expr<'_>,
+    environment: &Environment<'_, '_>,
+    scope: &Scope<'_, '_>,
+    depth: usize,
+) -> bool {
+    if depth > 64 {
+        return true;
+    }
+    let any = |expr: &Expr<'_>| has_several_ways(expr, environment, scope, depth + 1);
+    match &expr.kind {
+        ExprKind::Group(inner) => any(inner),
+        ExprKind::Junction { kind, items } => {
+            *kind == OperatorKind::Or || items.iter().any(|item| any(&item.operand))
+        }
+        ExprKind::Binary {
+            left,
+            operator,
+            right,
+        } => match operator.kind {
+            OperatorKind::Or => true,
+            OperatorKind::And => any(left) || any(right),
+            OperatorKind::Implies => any(right),
+            _ => false,
+        },
+        ExprKind::Quantifier { kind, .. } => *kind == QuantifierKind::Exists,
+        ExprKind::Case { .. } | ExprKind::Action { .. } => true,
+        ExprKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => any(then_branch) || any(else_branch),
+        ExprKind::Let { definitions, body } => {
+            let scope = scope.with_definitions(definitions);
+            has_several_ways(body, environment, &scope, depth + 1)
+        }
+        ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => {
+            is_operator_with_ways(name, environment, scope, depth)
+        }
+        ExprKind::Call { name, .. } | ExprKind::GlobalCall { name, .. } => {
+            is_operator_with_ways(name.text, environment, scope, depth)
+        }
+        _ => false,
+    }
+}
+
+fn is_operator_with_ways(
+    name: &str,
+    environment: &Environment<'_, '_>,
+    scope: &Scope<'_, '_>,
+    depth: usize,
+) -> bool {
+    let Some(Lookup::Operator(closure)) = environment.lookup(Some(scope), name) else {
+        return false;
+    };
+    match closure.target {
+        Target::Definition { body, .. } => {
+            has_several_ways(body, environment, &closure.scope, depth + 1)
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn expr_is_unprimed(
     expr: &Expr<'_>,
     environment: &Environment<'_, '_>,

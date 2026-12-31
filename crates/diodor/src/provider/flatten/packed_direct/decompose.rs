@@ -2,8 +2,12 @@
 
 use std::collections::HashSet;
 
-use diodor_syntax::{Expr, ExprKind, LocalDefinition, LocalDefinitionKind, OperatorKind};
+use diodor_syntax::{
+    Binder, Expr, ExprKind, LocalDefinition, LocalDefinitionKind, Operator, OperatorKind,
+    QuantifierBindings, QuantifierKind,
+};
 
+use super::super::rewrite::make_unchanged;
 use super::ast::{
     ReadWalkCtx, WalkOut, collect_and_conjuncts, collect_unchanged_slots, op_name_str,
     primed_state_var_slot, strip_groups, walk_expr,
@@ -60,6 +64,7 @@ pub(super) fn intern_guard<'r, 'a>(
             cache_idx: pos,
             spec,
             expr,
+            is_counted: false,
         };
     }
     let cache_idx = interned.len();
@@ -68,6 +73,95 @@ pub(super) fn intern_guard<'r, 'a>(
         cache_idx,
         spec,
         expr,
+        is_counted: false,
+    }
+}
+
+/// `condition /\ UNCHANGED vars`, which has a successor for each way in which
+/// the condition holds.
+fn counted<'a>(condition: Expr<'a>, ctx: &ReadWalkCtx<'_, '_, 'a>) -> Expr<'a> {
+    let span = condition.span;
+    let names = ctx.var_index.keys().map(|name| Expr {
+        kind: ExprKind::Identifier(name),
+        span,
+    });
+    let variables = Expr {
+        kind: ExprKind::Tuple(names.collect()),
+        span,
+    };
+    Expr {
+        kind: ExprKind::Binary {
+            left: Box::new(condition),
+            operator: Operator {
+                kind: OperatorKind::And,
+                text: "/\\",
+                span,
+            },
+            right: Box::new(make_unchanged(variables, span)),
+        },
+        span,
+    }
+}
+
+/// The set of witnesses of a counted guard, if each is one element for which
+/// the body holds in one way.
+pub(super) fn witnesses<'a>(guard: &Expr<'a>) -> Option<Expr<'a>> {
+    match &guard.kind {
+        ExprKind::Binary { left, right, .. } if is_unchanged(right) => witness_set(left),
+        _ => None,
+    }
+}
+
+fn is_unchanged(expr: &Expr<'_>) -> bool {
+    matches!(&expr.kind, ExprKind::Prefix { operator, .. } if operator.kind == OperatorKind::Unchanged)
+}
+
+fn witness_set<'a>(condition: &Expr<'a>) -> Option<Expr<'a>> {
+    let condition = strip_groups(condition);
+    let kind = match &condition.kind {
+        ExprKind::Let { definitions, body } => ExprKind::Let {
+            definitions: definitions.clone(),
+            body: Box::new(witness_set(body)?),
+        },
+        ExprKind::Quantifier {
+            kind: QuantifierKind::Exists,
+            bindings: QuantifierBindings::Bounded(bounds),
+            body,
+        } if let [bound] = bounds.as_slice()
+            && matches!(&bound.binder, Binder::Names(names) if names.len() == 1)
+            && is_comparison(body) =>
+        {
+            ExprKind::SetFilter {
+                bound: Box::new(bound.clone()),
+                predicate: body.clone(),
+            }
+        }
+        _ => return None,
+    };
+    let span = condition.span;
+    Some(Expr { kind, span })
+}
+
+/// Whether an expression is a comparison, or several joined by `/\`.
+fn is_comparison(expr: &Expr<'_>) -> bool {
+    use OperatorKind::{
+        And, Equal, Greater, GreaterEqual, In, Less, LessEqual, NotEqual, NotIn, SubsetEqual,
+    };
+    match &strip_groups(expr).kind {
+        ExprKind::Junction { kind: And, items } => {
+            items.iter().all(|item| is_comparison(&item.operand))
+        }
+        ExprKind::Binary {
+            left,
+            operator,
+            right,
+        } => match operator.kind {
+            And => is_comparison(left) && is_comparison(right),
+            Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual | In | NotIn
+            | SubsetEqual => true,
+            _ => false,
+        },
+        _ => false,
     }
 }
 
@@ -189,46 +283,61 @@ struct DecomposeAcc<'r, 'a> {
     writes_can_fail: bool,
 }
 
-/// Whether a condition can hold in several ways.
-fn has_alternatives(expr: &Expr<'_>, ctx: &ReadWalkCtx<'_, '_, '_>, depth: usize) -> bool {
+/// The ways in which a condition can hold.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Ways {
+    One,
+    /// One for each witness of `\E`. Many conditions have at most one.
+    Witnesses,
+    /// Those of `\/` or `[A]_v`.
+    Disjuncts,
+}
+
+fn ways(expr: &Expr<'_>, ctx: &ReadWalkCtx<'_, '_, '_>, depth: usize) -> Ways {
     if depth > MAX_AST_DEPTH {
-        return true;
+        return Ways::Disjuncts;
     }
-    let any = |expr: &Expr<'_>| has_alternatives(expr, ctx, depth + 1);
+    let of = |expr: &Expr<'_>| ways(expr, ctx, depth + 1);
+    let of_operator = |name: &str| match ctx.global_ops.get(name) {
+        Some((_, body)) => of(body),
+        None => Ways::One,
+    };
+    let most = |ways: &mut dyn Iterator<Item = Ways>| ways.max().unwrap_or(Ways::One);
     match &strip_groups(expr).kind {
         ExprKind::Action { .. }
         | ExprKind::Junction {
             kind: OperatorKind::Or,
             ..
-        } => true,
-        ExprKind::Junction { items, .. } => items.iter().any(|item| any(&item.operand)),
+        } => Ways::Disjuncts,
+        ExprKind::Junction { items, .. } => most(&mut items.iter().map(|item| of(&item.operand))),
+        ExprKind::Quantifier {
+            kind: QuantifierKind::Exists,
+            body,
+            ..
+        } => of(body).max(Ways::Witnesses),
         ExprKind::Binary {
             left,
             operator,
             right,
         } => match operator.kind {
-            OperatorKind::Or => true,
-            OperatorKind::And => any(left) || any(right),
-            OperatorKind::Implies => any(right),
-            _ => false,
+            OperatorKind::Or => Ways::Disjuncts,
+            OperatorKind::And => of(left).max(of(right)),
+            OperatorKind::Implies => of(right),
+            _ => Ways::One,
         },
         ExprKind::If {
             then_branch,
             else_branch,
             ..
-        } => any(then_branch) || any(else_branch),
+        } => of(then_branch).max(of(else_branch)),
         ExprKind::Case { arms, other } => {
-            arms.iter().any(|arm| any(&arm.value)) || other.as_deref().is_some_and(any)
+            let values = arms.iter().map(|arm| &arm.value).chain(other.as_deref());
+            most(&mut values.map(of))
         }
-        ExprKind::Let { body, .. } => any(body),
-        ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => {
-            ctx.global_ops.get(name).is_some_and(|(_, body)| any(body))
-        }
-        ExprKind::Call { name, .. } | ExprKind::GlobalCall { name, .. } => ctx
-            .global_ops
-            .get(name.text)
-            .is_some_and(|(_, body)| any(body)),
-        _ => false,
+        ExprKind::Let { body, .. } => of(body),
+        ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => of_operator(name),
+        ExprKind::Call { name, .. } | ExprKind::GlobalCall { name, .. } => of_operator(name.text),
+        _ => Ways::One,
     }
 }
 
@@ -306,7 +415,12 @@ impl<'r, 'a> DecomposeAcc<'r, 'a> {
         }
         // TLC makes a successor for each way in which a condition holds, unless
         // every variable already has its value.
-        if !self.is_complete() && has_alternatives(c, pure_ctx, 0) {
+        let ways = if self.is_complete() {
+            Ways::One
+        } else {
+            ways(c, pure_ctx, 0)
+        };
+        if ways == Ways::Disjuncts {
             return false;
         }
         let ctx = match let_scope {
@@ -328,7 +442,16 @@ impl<'r, 'a> DecomposeAcc<'r, 'a> {
         let Some(spec) = make_guard_spec(g_mask) else {
             return false;
         };
-        self.guards.push(intern_guard(spec, expr, interned_guards));
+        let is_counted = ways == Ways::Witnesses;
+        let expr = if is_counted {
+            PlanExpr::Owned(Box::new(counted(expr.as_expr().clone(), pure_ctx)))
+        } else {
+            expr
+        };
+        self.guards.push(GuardItem {
+            is_counted,
+            ..intern_guard(spec, expr, interned_guards)
+        });
         true
     }
 

@@ -211,6 +211,8 @@ impl ProjBlockCache {
 pub(crate) struct PackedDirectTls {
     pub(super) plan_id: u64,
     pub(super) packer_id: u64,
+    /// Whether the ordinary search does better with this plan's actions.
+    pub(super) gave_up: bool,
     pub(super) guards: Vec<GuardCache>,
     pub(super) slot_masks: Vec<Vec<SlotMaskEntry>>,
     pub(super) slot_masks_wide: Vec<Vec<SlotMaskWideEntry>>,
@@ -233,6 +235,7 @@ impl PackedDirectTls {
         Self {
             plan_id: 0,
             packer_id: 0,
+            gave_up: false,
             guards: Vec::new(),
             slot_masks: Vec::new(),
             slot_masks_wide: Vec::new(),
@@ -271,6 +274,7 @@ impl PackedDirectTls {
         ) = counts;
         self.plan_id = plan_id;
         self.packer_id = packer_id;
+        self.gave_up = false;
         self.guards.clear();
         self.guards.resize_with(guard_count, || GuardCache::Empty);
         self.slot_masks.clear();

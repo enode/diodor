@@ -230,3 +230,40 @@ fn columns(next: &str) -> String {
         "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y, f\nInit == x \\in 0..1 /\\ y = 0 /\\ f = [i \\in 0..1 |-> i]\nNext == {next}\n====\n"
     )
 }
+
+/// TLC makes a successor for each witness of `\E`, and tests them all.
+#[test]
+fn a_quantifier_as_a_guard_counts_its_witnesses() {
+    let rest = r"x' = 1 - x /\ UNCHANGED <<y, f>>";
+    for (guard, generated) in [
+        (r"\E i \in 0..2 : i > 0", 6),
+        (r"\E i \in 0..2 : i > 1", 4),
+        (r"\E i \in 0..2 : i > 2", 2),
+        (r"\E i \in 0..1 : i = 0 \/ f[1] = 1", 8),
+        (r"LET k == y IN \E i \in 0..2 : i > k", 6),
+    ] {
+        let spec = columns(&format!(r"({guard}) /\ {rest}"));
+        for (code, text) in runs(&spec) {
+            assert_eq!(code, Some(0), "{guard}\n{text}");
+            let expected = format!("{generated} states generated, ");
+            assert!(text.contains(&expected), "{guard}: {expected}\n{text}");
+        }
+    }
+    let fails = r"\E i \in 0..2 : IF i = 0 THEN TRUE ELSE 1 \div (i - 1) = 0";
+    assert_exits(&columns(&format!(r"({fails}) /\ {rest}")), 75);
+}
+
+/// A disjunct after one that holds can fail, also if a later condition is false.
+#[test]
+fn a_false_condition_does_not_hide_a_later_disjunct() {
+    for action in [
+        r"(y = 0 \/ 1 \div y = 1) /\ x = 2 /\ Set(x', 0) /\ UNCHANGED y",
+        r"(\E k \in 0..1 : k = 0 \/ 1 \div y = 1) /\ x = 2 /\ x' = 0 /\ UNCHANGED y",
+        r"(\E k \in 0..1 : k = 0 \/ 1 \div y = 1) /\ x = 2 /\ Set(x', 0) /\ UNCHANGED y",
+    ] {
+        let spec = pair(action).replacen("Init", "Set(v, w) == v = w\nInit", 1);
+        assert_exits(&spec, 75);
+    }
+    let first = r"x = 2 /\ (y = 0 \/ 1 \div y = 1) /\ x' = 0 /\ UNCHANGED y";
+    assert_exits(&pair(first), 0);
+}

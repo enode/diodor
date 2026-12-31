@@ -1,8 +1,10 @@
 //! Cached guard/write/constraint evaluation and sparse VM execution environment.
 
+use std::ops::ControlFlow;
+
+use diodor_eval::relation::{Event, Invocation, Relation};
 use diodor_eval::{Context, Evaluator};
 use diodor_search::{StateId, StatePacker as _};
-use diodor_syntax::Expr;
 use diodor_values::Value;
 
 use crate::packed::FramePacker;
@@ -105,10 +107,14 @@ where
 
     fn eval_guard_bool(
         &mut self,
-        g_expr: &Expr<'a>,
+        guard: &GuardItem<'_, 'a>,
         vm: Option<&diodor_eval::vm::VmProgram>,
         tls: &mut PackedDirectTls,
     ) -> Result<bool, ()> {
+        let g_expr = guard.expr.as_expr();
+        if guard.is_counted {
+            return self.has_one_way(guard, vm, tls);
+        }
         if let Some(prog) = vm
             && diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::On
             && let Some(holds) = diodor_eval::vm::eval_bool_by(
@@ -132,49 +138,73 @@ where
         val.as_bool().ok_or(())
     }
 
-    fn eval_write_vm_sparse(
+    /// Whether a counted guard holds in one way. The ordinary search makes the
+    /// successors if there are more, from now on.
+    fn has_one_way(
+        &mut self,
+        guard: &GuardItem<'_, 'a>,
+        vm: Option<&diodor_eval::vm::VmProgram>,
+        tls: &mut PackedDirectTls,
+    ) -> Result<bool, ()> {
+        // The program lists the witnesses.
+        if let Some(prog) = vm
+            && diodor_eval::vm::vm_mode() == diodor_eval::vm::VmMode::On
+            && let Some(set) = self.eval_vm_sparse(prog, guard.spec.slots(), &mut tls.vm_slots)
+            && let Some(witnesses) = set.explicit_set_raw()
+        {
+            tls.gave_up = witnesses.len() > 1;
+            return if tls.gave_up {
+                Err(())
+            } else {
+                Ok(!witnesses.is_empty())
+            };
+        }
+        let parent = self.ensure_decoded(tls).ok_or(())?;
+        let relation = Relation::new(self.provider.base.native);
+        let context = Context::new(self.provider.flat_env, parent);
+        let call = Invocation::Expression {
+            name: "Guard",
+            expression: guard.expr.as_expr(),
+        };
+        let mut found = false;
+        let flow = relation.next(call, context, |event| match event {
+            Event::Candidate(_) if !found => {
+                found = true;
+                ControlFlow::Continue(())
+            }
+            _ => ControlFlow::Break(()),
+        });
+        match flow {
+            Ok(ControlFlow::Continue(())) => Ok(found),
+            Ok(ControlFlow::Break(())) => {
+                tls.gave_up = true;
+                Err(())
+            }
+            Err(_) => Err(()),
+        }
+    }
+
+    /// Run a program that reads only the given slots.
+    fn eval_vm_sparse(
         &self,
         prog: &diodor_eval::vm::VmProgram,
-        spec: &WriteSpec,
+        slots: &[u8],
         vm_slots: &mut [Option<Value>],
     ) -> Option<Value> {
-        match spec {
-            WriteSpec::Const => {
-                diodor_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native)
-            }
-            WriteSpec::Single(slot_u8) => {
-                let slot = usize::from(*slot_u8);
-                let val = self
-                    .packer
-                    .slot_value(slot, u32::from(self.parent_row.get_u16(slot)))?;
-                vm_slots[slot] = Some(val.clone());
-                let out =
-                    diodor_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native);
-                vm_slots[slot] = None;
-                out
-            }
-            WriteSpec::Multi(slots) => {
-                for (i, &slot_u8) in slots.iter().enumerate() {
-                    let slot = usize::from(slot_u8);
-                    let Some(val) = self
-                        .packer
-                        .slot_value(slot, u32::from(self.parent_row.get_u16(slot)))
-                    else {
-                        for &prev in &slots[..i] {
-                            vm_slots[usize::from(prev)] = None;
-                        }
-                        return None;
-                    };
-                    vm_slots[slot] = Some(val.clone());
-                }
-                let out =
-                    diodor_eval::vm::eval_value(prog, vm_slots, None, self.provider.base.native);
-                for &slot_u8 in slots {
-                    vm_slots[usize::from(slot_u8)] = None;
-                }
-                out
-            }
+        let known = slots.iter().all(|&slot| {
+            let slot = usize::from(slot);
+            let id = u32::from(self.parent_row.get_u16(slot));
+            vm_slots[slot] = self.packer.slot_value(slot, id).cloned();
+            vm_slots[slot].is_some()
+        });
+        let native = self.provider.base.native;
+        let value = known
+            .then(|| diodor_eval::vm::eval_value(prog, vm_slots, None, native))
+            .flatten();
+        for &slot in slots {
+            vm_slots[usize::from(slot)] = None;
         }
+        value
     }
 
     fn eval_write_val(
@@ -195,7 +225,7 @@ where
                         diodor_eval::vm::eval_value(prog, slots, None, self.provider.base.native)
                     })
             } else {
-                self.eval_write_vm_sparse(prog, &write.spec, &mut tls.vm_slots)
+                self.eval_vm_sparse(prog, write.spec.slots(), &mut tls.vm_slots)
             };
             if let Some(val) = val_opt {
                 return Ok(
@@ -328,7 +358,7 @@ where
             return Ok(set[0].verdict == 2);
         }
     }
-    let holds = env.eval_guard_bool(guard.expr.as_expr(), vm, tls)?;
+    let holds = env.eval_guard_bool(guard, vm, tls)?;
     if !matches!(tls.guards[guard.cache_idx], GuardCache::Multi(_)) {
         tls.guards[guard.cache_idx] =
             GuardCache::Multi(vec![[MultiGuardEntry::EMPTY; 2]; MULTI_GUARD_SIZE]);
@@ -362,7 +392,7 @@ where
             if let GuardCache::Const(v) = tls.guards[guard.cache_idx] {
                 return Ok(v == 2);
             }
-            let holds = env.eval_guard_bool(guard.expr.as_expr(), vm, tls)?;
+            let holds = env.eval_guard_bool(guard, vm, tls)?;
             tls.guards[guard.cache_idx] = GuardCache::Const(if holds { 2 } else { 1 });
             Ok(holds)
         }
@@ -376,7 +406,7 @@ where
                     return Ok(v == 2);
                 }
             }
-            let holds = env.eval_guard_bool(guard.expr.as_expr(), vm, tls)?;
+            let holds = env.eval_guard_bool(guard, vm, tls)?;
             if !matches!(tls.guards[guard.cache_idx], GuardCache::Single(_)) {
                 tls.guards[guard.cache_idx] = GuardCache::Single(Vec::new());
             }
