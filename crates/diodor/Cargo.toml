@@ -77,7 +77,7 @@ name = "symmetry_stabilizer_pruning"
 required-features = ["cli"]
 
 [dependencies]
-mimalloc = { version = "0.1.52", default-features = false, features = ["no_thp"], optional = true }
+mimalloc = { version = "3.7.3", default-features = false, features = ["no_thp"], optional = true }
 rayon = { version = "1.12", default-features = false }
 serde = { version = "1.0.230", features = ["derive"], optional = true }
 serde_json = { version = "1.0.157", optional = true }
