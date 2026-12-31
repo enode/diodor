@@ -292,7 +292,17 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         if let Deferred::Union(sets) | Deferred::BigUnion(sets) = set.as_ref() {
             // The elements are compared only by what reads them in order.
             let value = self.union_evaluated_items(sets, span, depth)?;
-            return Ok(value.with_origin(set.origin().stored()));
+            let mut origin = set.origin();
+            if origin.converts() && matches!(set.as_ref(), Deferred::BigUnion(_)) {
+                // TLC drops a set that equals an earlier one, whatever their
+                // kinds. What the sets print was printed above.
+                let printed = self.evaluator.effects.len();
+                if let Ok(distinct) = self.sorted_sets(sets, span, depth) {
+                    origin = Deferred::BigUnion(distinct).origin();
+                }
+                self.evaluator.effects.truncate(printed);
+            }
+            return Ok(value.with_origin(origin.stored()));
         }
         let mut cursor = SetCursor::new(
             self,

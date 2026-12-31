@@ -607,6 +607,20 @@ fn a_removed_element_of_the_same_kind_changes_nothing() {
     }
 }
 
+/// A `UNION` in a variable drops a set that equals an earlier one.
+#[test]
+fn a_stored_union_drops_equal_sets() {
+    for (union, expected) in [
+        ("UNION {{}, [a : {}]}", 0),
+        ("UNION {[a : {}], {}}", 75),
+        (r"UNION {{}, {} \X {1}, {5}}", 0),
+        (r"{} \cup [a : {}]", 75),
+        ("UNION {{}, [a : {1}]}", 75),
+    ] {
+        assert_exits(union, r"7 \in x", expected);
+    }
+}
+
 /// The VM replaces an element in one step.
 #[test]
 fn a_replaced_element_does_not_stop() {

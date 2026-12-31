@@ -1042,6 +1042,7 @@ def stored_part_cases() -> list[SpecCase]:
         ("empty_domain", "{}", r"Cardinality([({} \X {1}) -> {}]) = 1"),
         ("finite_filter", "{}", r"IsFiniteSet({i \in Int : i < 3})"),
         ("constant_filter", "Filtered", r"<<0, 0>> \in Filtered"),
+        ("union_equal", "UNION {{}, [a : {}]}", r"1 \in x"),
         ("union_reduced", r"({1} \cup [a : {1}]) \ {1}", r"1 \in x"),
         ("listed_and_empty", r"{1} \cup [a : {}]", r"2 \in x"),
         ("product_and_empty", r"((1 .. 8) \X (1 .. 6)) \cup [a : {}]", r"<<1, 9>> \in x"),
