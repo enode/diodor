@@ -117,6 +117,15 @@ impl Val {
         }
     }
 
+    /// How TLC holds a set.
+    pub(super) fn origin(&self) -> Origin {
+        match self {
+            Self::Const(value) => value.origin(),
+            Self::Set(universe, _) => universe.origin,
+            _ => Origin::LISTED,
+        }
+    }
+
     pub(super) const fn is_fail(&self) -> bool {
         matches!(self, Self::Fail)
     }

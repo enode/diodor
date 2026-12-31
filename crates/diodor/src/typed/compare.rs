@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use diodor_values::{Kind, ModelType, Value};
+use diodor_values::{Kind, ModelType, Origin, Value};
 
 use super::graph::{Node, Word};
 use super::value::{Builder, Fields, MAX_CASES, Shape, Universe, Val};
@@ -152,6 +152,7 @@ impl Builder<'_> {
     fn member_parts(&mut self, item: &Val, set: &Val) -> Result<Node> {
         if let Val::Const(set) = set {
             if let Val::Int(..) = item
+                && !set.origin().converts()
                 && let Some(bounds) = set.contiguous_int_bounds()
             {
                 return self.within(item, i64::from(bounds.0), i64::from(bounds.1));
@@ -349,6 +350,31 @@ impl Builder<'_> {
             bits = self.graph.join(bits, present);
         }
         self.guarded(failure, Val::Set(universe, bits))
+    }
+
+    /// The constants whose conditions hold, as part of a set that TLC does not
+    /// list. TLC still tests an item against all of that set.
+    pub(super) fn part_of(&mut self, parts: &[(Node, Val)], origin: Origin) -> Result<Val> {
+        let mut elements = Vec::with_capacity(parts.len());
+        for (_, value) in parts {
+            if let Val::Const(value) = value {
+                elements.push(value.clone());
+            }
+        }
+        let universe = self.universe_of(elements, origin)?;
+        super::value::full_mask(universe.len())?;
+        let none = self.graph.constant(0);
+        let mut bits = none;
+        for (condition, value) in parts {
+            if let Val::Const(value) = value
+                && let Some(at) = universe.position(value)
+            {
+                let single = self.graph.constant(1 << at);
+                let present = self.graph.select(*condition, single, none);
+                bits = self.graph.join(bits, present);
+            }
+        }
+        Ok(Val::Set(universe, bits))
     }
 
     /// The union of the sets whose conditions hold.

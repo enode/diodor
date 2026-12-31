@@ -9,7 +9,7 @@ use diodor_syntax::{CaseArm, Expr, ExprKind, OperatorKind, QuantifierBindings, Q
 
 use super::compile::{Compiler, Place, Successor};
 use super::distinct::Form;
-use super::expr::Rows;
+use super::expr::Joined;
 use super::graph::Node;
 use super::scope::{Binding, Callee, Flags, declaration, define, find, ungroup};
 use super::value::Val;
@@ -313,7 +313,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
     fn elements<L>(
         &mut self,
         kind: QuantifierKind,
-        Rows { rows, failure }: Rows<'m, 'p>,
+        Joined { rows, failure, .. }: Joined<'m, 'p>,
         body: &'m Expr<'p>,
         place: &Place<'m, 'p>,
         then: Then<'_, 'm, 'p, 'n, L>,
