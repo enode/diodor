@@ -57,7 +57,7 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 ## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 311 cases in CI — 247 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 322 cases in CI — 258 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 
@@ -89,10 +89,10 @@ See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
 
 - TLC stops with an evaluation error when a reachable state holds a set it cannot sort, such as `{1, TRUE}`. `diodor` accepts the state unless something compares the elements.
 - TLC cannot compare a function over an integer interval such as `1..2` with a function of the same size that has a non-integer domain element. `diodor` finds them unequal when that element is a model value.
-- TLC sorts the sets of a `UNION` that it does not list, such as `UNION {[a : {1}], [a : {"q"}]}`, and stops if it cannot compare them. `diodor` compares only their sizes, unless one is infinite.
+- TLC compares the sets of a `UNION` that have the same size when it reads an element, as in `[a |-> 1] \in UNION {[a : {1}], [a : {"q"}]}`, and stops if it cannot. `diodor` does the same, but gives up after about 65,000 equal elements and tests the sets as they are written.
 - TLC keeps sets such as `[S -> T]`, `[a : S]` and `S \X T`, and unions, intersections and differences of them, as they are written, also in a variable. `diodor` has only the elements of such a set in a variable. It stops if the item that it tests cannot be converted, or if the elements show that TLC stops, and otherwise the item is not in the set. With `x = {"a"} \X {}`, TLC stops at `<<1, 2>> \in x` and `diodor` does not.
-- In an action that gives a variable its value through an operator, such as `Set(x', 0)`, a condition that is false can hide an error in a later part of a disjunction before it. TLC stops at `(y = 0 \/ 1 \div y = 1) /\ x = 2 /\ Set(x', 0)` when `y` is `0` and `x` is never `2`, and `diodor` does not.
-- An action may test an item against `{y \in S : P}` without evaluating `P` for the other elements of `S`. TLC evaluates `P` for all of them, and stops if one fails.
+- `diodor` may test an item against `{y \in S : P}`, or the elements of `T` in `T \subseteq {y \in S : P}`, without evaluating `P` for the other elements of `S`. TLC evaluates `P` for all of them if it lists `S`, and stops if one fails.
+- `DOMAIN f` evaluates `f` for each element of a listed domain, as TLC does. If the domain has more elements than the work limit allows, `diodor` stops with exit code `4`, unless the value of `f` is the same for each element or is the element.
 - If a quantifier ranges over a set that holds two equal sets, such as `[a : {0}]` and `{[a |-> 0]}`, TLC keeps the first. The engine for safety checks may keep the other, and then does not stop where TLC cannot convert an item.
 - An infinite set cannot be stored in another value. `UNION {s \in {Nat, Int} : TRUE}` stops with an error, and TLC evaluates it.
 - `diodor` tests `\A i \in S : P` as one condition in `Init` and in an action. TLC follows each disjunct of `P` until every variable has a value, so it can generate more states, or stop at an error in a disjunct that does not decide `P`. An assignment inside `\A` can stop with an error in `diodor`.

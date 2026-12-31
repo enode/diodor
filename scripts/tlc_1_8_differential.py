@@ -1029,6 +1029,10 @@ def stored_part_cases() -> list[SpecCase]:
         ("model_power_set", "SUBSET {1}", r"m \in x"),
         ("difference", "[a : {0, 1}]", r"<<0>> \in (x \ x)"),
         ("empty_difference", r"[a : {0}] \ [a : {0}]", r"<<0>> \in x"),
+        ("union_unread", "[a : {1}]", r'{} \subseteq UNION {x, {[a |-> "q"]}}'),
+        ("union_same_size", "{}", r'[a |-> 1] \in UNION {[a : {1}], [a : {"q"}]}'),
+        ("union_large", "{}", r"1 \in UNION ({1 .. 1000000000})"),
+        ("filter_unlisted", "{}", r"3 \in {i \in UNION {1 .. 2} : 1 \div (i - n - 1) = 0}"),
         ("listed_and_empty", r"{1} \cup [a : {}]", r"2 \in x"),
         ("product_and_empty", r"((1 .. 8) \X (1 .. 6)) \cup [a : {}]", r"<<1, 9>> \in x"),
         ("equal_listed_first", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {{[a |-> 0]}, x}"),
@@ -1042,6 +1046,11 @@ def stored_part_cases() -> list[SpecCase]:
         )
         for name, value, test in tests
     ] + [
+        SpecCase(
+            "stored_part_range",
+            "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 1\nNext == x' = 2 /\\ (x = 1 \\/ x \\notin UNION {{1}, [a : {}]})\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        ),
         SpecCase(
             "stored_part_view",
             "---- MODULE Spec ----\nVARIABLE x\nInit == x = [a : {}]\nNext == x' = x\nV == IF 1 \\in x THEN 1 ELSE 0\n====\n",
@@ -1075,6 +1084,8 @@ def action_order_cases() -> list[SpecCase]:
         ("not_counted_box", r"x' = 0 /\ UNCHANGED <<y, f>> /\ [x' = 0]_x"),
         ("member_before_false", r"y \in 3 /\ x = 2 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
         ("type_before_false", r'''x' = 0 /\ y = "a" /\ x > 1 /\ UNCHANGED <<y, f>>'''),
+        ("exists_counted", r"(\E i \in 0 .. 2 : i > 0) /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("exists_error", r"(\E i \in 0 .. 1 : i = 0 \/ i \in 3) /\ x' = 0 /\ UNCHANGED <<y, f>>"),
         ("guard_error_first", r"f[x + 3] = 0 /\ x = 9 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
     ]
     return [
@@ -1085,6 +1096,11 @@ def action_order_cases() -> list[SpecCase]:
         )
         for name, action in actions
     ] + [
+        SpecCase(
+            "action_order_operator_assigns",
+            '---- MODULE Spec ----\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nSet(v, w) == v = w\nNext == (y = 0 \\/ y = "a") /\\ x = 2 /\\ Set(x\', 0) /\\ UNCHANGED y\n====\n',
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        ),
         SpecCase(
             "action_order_parameter_unchanged",
             '---- MODULE Spec ----\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nSet(v, w) == v\' = w\nNext == ((x\' = 1 /\\ x = 0) \\/ (Set(y, "a") /\\ x\' = 2 /\\ FALSE)) /\\ UNCHANGED y\n====\n',
@@ -1119,6 +1135,9 @@ def evaluated_part_cases() -> list[SpecCase]:
         ("domain_large", r"<<1, 1>> \in DOMAIN [p \in (1 .. 50000) \X (1 .. 50000) |-> 0]"),
         ("choose_filtered", r"(CHOOSE t \in {u \in SUBSET {1, 2, 3} : x = 0} : t = {1, 2} \/ t = {3}) = {3}"),
         ("choose_constant", r"(CHOOSE t \in {u \in SUBSET {1, 2, 3} : u = {1, 2} \/ u = {3}} : x = x) = {3}"),
+        ("domain_record", r'DOMAIN [a |-> [i \in {1} |-> 1 \div x]] = {"a"}'),
+        ("domain_except", r"DOMAIN [[i \in 1 .. 2 |-> 1 \div (x + i - 2)] EXCEPT ![1] = 5] = 1 .. 2"),
+        ("domain_same_value", r"1 \in DOMAIN [i \in 1 .. 20000000 |-> 1 \div (x + 1)]"),
         ("domain_recursive", r"LET f[i \in 1 .. 3] == IF i = 1 THEN 1 ELSE f[1] + 1 \div x IN DOMAIN f = 1 .. 3"),
     ]
     return [
