@@ -23,6 +23,8 @@ pub enum SetUse {
     Value,
     /// Only to test an item.
     Test,
+    /// A definition in `LET`, which can be used to test an item.
+    Named,
     /// Only to read its elements.
     Elements,
     /// `lhs` is a filter over `rhs`, and the result is `lhs`, held as TLC holds

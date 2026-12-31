@@ -587,6 +587,24 @@ fn a_removed_element_of_the_same_kind_changes_nothing() {
     }
 }
 
+/// The set in a `LET` keeps the sets that it was made of.
+#[test]
+fn a_named_set_keeps_its_parts() {
+    let both = r#"([a : {1, 2}] \cup {[a |-> "q"]})"#;
+    for (set, expected) in [
+        (format!(r"{both} \cap [a : {{}}]"), 75),
+        (format!(r"{both} \ {both}"), 75),
+        (r#"{[a |-> "q"]} \cap [a : {}]"#.to_owned(), 0),
+    ] {
+        let test = format!(r"LET u == {set} IN [a |-> 1] \in u");
+        assert_eq!(
+            exits_after_a_step("{}", &test),
+            [Some(expected); 4],
+            "{set}"
+        );
+    }
+}
+
 /// TLC compares an item with what the domain of a filter is made of.
 #[test]
 fn a_filter_in_a_union_keeps_its_domain() {

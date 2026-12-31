@@ -7,7 +7,7 @@ use std::sync::Arc;
 use diodor_syntax::{Expr, ExprKind, OperatorKind, QuantifierBindings};
 use diodor_values::{Enumeration, FunctionLayout, Kind, Origin, RecordLayout, Value};
 
-use crate::environment::{Binding, Parameter, Scope, Target};
+use crate::environment::{Binding, Datum, Parameter, Scope, Target};
 use crate::operators::Lookup;
 use crate::{Context, Evaluator, ValueFrame};
 
@@ -457,10 +457,18 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         let empty = ValueFrame::new();
         let ctx = Context::new(self.env, &empty);
         let mut evaluator = Evaluator::new(self.native).with_work_limit(4096);
-        let val = evaluator
-            .run(ctx)
-            .finite(expr, crate::View::default().in_scope(&eval_scope))
-            .ok()?;
+        let mut run = evaluator.run(ctx);
+        let view = crate::View::default().in_scope(&eval_scope);
+        // The interpreter tests an item against the sets that `S \cap T` is made
+        // of.
+        if matches!(self.set_use, SetUse::Test | SetUse::Named)
+            && is_part_of_set(expr)
+            && let made @ Datum::Deferred(_) = run.eval(expr, view).ok()?
+            && made.origin().converts()
+        {
+            return None;
+        }
+        let val = run.finite(expr, view).ok()?;
         evaluator.take_effects().is_empty().then_some(val)
     }
 
@@ -783,4 +791,9 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             _ => false,
         }
     }
+}
+
+fn is_part_of_set(expr: &Expr<'_>) -> bool {
+    matches!(&strip_group(expr).kind, ExprKind::Binary { operator, .. }
+        if matches!(operator.kind, OperatorKind::Intersect | OperatorKind::SetDifference))
 }

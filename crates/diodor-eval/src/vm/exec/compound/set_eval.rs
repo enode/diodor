@@ -400,7 +400,9 @@ fn combine_unlisted(
     }
     // The interpreter tests an item against both sets. The elements that are
     // left do not tell what TLC compares it with.
-    if made_for == SetUse::Test && (left.converts() || right.converts()) {
+    let is_tested =
+        made_for == SetUse::Test || (made_for == SetUse::Named && op != BitsetBinOp::Union);
+    if is_tested && (left.converts() || right.converts()) {
         return None;
     }
     // The interpreter keeps sets that convert an item in different ways.
