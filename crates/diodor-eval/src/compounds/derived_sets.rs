@@ -341,7 +341,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             };
             match set.as_ref() {
                 Deferred::FunctionSet { domain, range } => {
-                    if self.known_empty(domain, span)? {
+                    if self.is_empty(domain, span, depth)? {
                         return Ok(1);
                     }
                     if self.known_empty(range, span)? {
@@ -472,14 +472,27 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     }
 
     fn is_empty(&mut self, set: &Datum<'ast, 'src>, span: Span, depth: usize) -> Result<bool> {
+        if depth >= MAX_DEPTH {
+            return Err(EvalError::new(span, ErrorKind::DepthLimit));
+        }
+        let depth = depth + 1;
         match set {
             Datum::Symbolic { .. } => Ok(false),
             Datum::Deferred(combined) => match combined.as_ref() {
                 Deferred::Product(_) | Deferred::RecordSet(_) => {
                     self.has_empty(&combined.parts(), span, depth)
                 }
+                // Each has the empty set or the empty sequence.
+                Deferred::PowerSet(_) | Deferred::SequenceSet(_) => Ok(false),
+                Deferred::FunctionSet { domain, range } => Ok(!self
+                    .is_empty(domain, span, depth)?
+                    && self.is_empty(range, span, depth)?),
+                Deferred::Union(sets) | Deferred::BigUnion(sets) => sets
+                    .iter()
+                    .try_fold(true, |all, set| Ok(all && self.is_empty(set, span, depth)?)),
                 _ if self.is_finite(set, span, depth)? => {
-                    let order = Enumeration::Stored;
+                    // This order needs only the first element.
+                    let order = Enumeration::Bindings;
                     let mut cursor = SetCursor::new(self, set, order, span, depth)?;
                     Ok(cursor.next(self)?.is_none())
                 }

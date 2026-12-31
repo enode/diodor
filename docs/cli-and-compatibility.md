@@ -57,7 +57,7 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 ## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 341 cases in CI — 277 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 344 cases in CI — 280 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 

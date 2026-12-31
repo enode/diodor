@@ -507,11 +507,17 @@ fn a_set_with_an_empty_part_is_finite() {
         (r"({} \X Nat) \ ({} \X Nat)", 0),
         (r"(Nat \X {}) \cap Nat", 0),
         (r"UNION {{} \X Nat, {1}}", 0),
+        (r"[Int -> {}] \X Nat", 0),
+        (r"Seq([Int -> {}])", 0),
         (r"(SUBSET {}) \X Nat", 12),
+        (r"(SUBSET (1..65)) \X Nat", 12),
+        (r"(UNION {SUBSET (1..40)}) \X Nat", 12),
+        (r"{s \in SUBSET (1..30) : TRUE} \X Nat", 12),
+        (r"[1..10000000 -> {1}] \X Nat", 12),
         (r"{1} \X Nat", 12),
     ] {
         let spec = format!(
-            "---- MODULE Spec ----\nEXTENDS Integers, FiniteSets\nCONSTANT m\nVARIABLE x\nInit == x = 0\nNext == x' = 1\nInv == x = 0 \\/ IsFiniteSet({set})\n====\n"
+            "---- MODULE Spec ----\nEXTENDS Integers, Sequences, FiniteSets\nCONSTANT m\nVARIABLE x\nInit == x = 0\nNext == x' = 1\nInv == x = 0 \\/ IsFiniteSet({set})\n====\n"
         );
         assert_eq!(run(&spec), [Some(expected); 4], "{set}");
     }
@@ -583,6 +589,25 @@ fn a_removed_element_of_the_same_kind_changes_nothing() {
             run_with(&spec, "CHECK_DEADLOCK FALSE\n"),
             [Some(expected); 4],
             "{added}"
+        );
+    }
+}
+
+/// The VM replaces an element in one step.
+#[test]
+fn a_replaced_element_does_not_stop() {
+    for (value, expected) in [
+        (r"{1} \cup [a : {}]", 0),
+        (r"{1, 7} \cup [a : {}]", 0),
+        (r"{1} \cup [a : {5}]", 75),
+    ] {
+        let spec = format!(
+            "---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLES n, x\nInit == n = 0 /\\ x = {value}\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = (x \\ {{1}}) \\cup {{2}}\n        \\/ n = 1 /\\ ~(1 \\in x) /\\ UNCHANGED <<n, x>>\nInv == TRUE\n====\n"
+        );
+        assert_eq!(
+            run_with(&spec, "CHECK_DEADLOCK FALSE\n"),
+            [Some(expected); 4],
+            "{value}"
         );
     }
 }

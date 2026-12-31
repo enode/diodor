@@ -126,7 +126,13 @@ pub(super) fn fast_replace_elem(
     add: Value,
     native: Native<'_>,
 ) -> Option<Value> {
-    Some(replace(set, remove, add, native)?.grown_from(set))
+    let made = replace(set, remove, add, native)?;
+    let origin = set.origin();
+    Some(if origin.is_listed() {
+        made
+    } else {
+        made.with_origin(set.part_origin().stored().grown())
+    })
 }
 
 fn replace(set: &Value, remove: &Value, add: Value, native: Native<'_>) -> Option<Value> {

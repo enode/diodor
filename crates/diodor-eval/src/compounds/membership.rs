@@ -412,7 +412,9 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         let allowance = self.evaluator.ahead_limit.min(AHEAD_WORK);
         let own = std::mem::replace(&mut self.remaining, allowance);
         let done = work(self);
-        self.evaluator.ahead_limit -= allowance - self.remaining;
+        // Such work inside this work has already used some of it.
+        let used = allowance - self.remaining;
+        self.evaluator.ahead_limit = self.evaluator.ahead_limit.saturating_sub(used);
         self.remaining = own;
         done
     }

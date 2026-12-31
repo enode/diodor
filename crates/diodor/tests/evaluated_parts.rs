@@ -320,7 +320,23 @@ fn a_set_that_is_not_needed_takes_little_work() {
     ]);
 }
 
-/// The same in an action, which the VM runs.
+/// Each element of the first set makes another set that nobody reads.
+#[test]
+fn a_set_that_is_not_needed_can_hold_others() {
+    let inner = r"LET u == {p} \cup {q \in UNION {1..30000} : q # x} IN p \in u";
+    let outer = format!(r"{{1}} \cup {{p \in UNION {{1..60}} : ({inner}) /\ x < 1}}");
+    assert_exits(&[(&format!(r"LET w == {outer} IN 1 \in w"), 0)]);
+}
+
+#[test]
+fn an_empty_product_is_an_empty_domain() {
+    assert_exits(&[
+        (r"1 \div Cardinality([({} \X {1}) -> {}]) = 1", 0),
+        (r"1 \div Cardinality([({1} \X {1}) -> {}]) = 1", 75),
+    ]);
+}
+
+/// An action does not list a set that it does not need either.
 #[test]
 fn an_action_does_not_list_a_long_interval() {
     let spec = "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 1\nNext == x \\in UNION {1..1000000000, {5}} /\\ x' = 3 - x\n====\n";
