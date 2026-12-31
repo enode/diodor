@@ -120,7 +120,7 @@ mod tests {
             ErrorKind::WorkLimit
         );
 
-        let domain = parse_expression(r"DOMAIN [i \in D |-> 1 \div 0]").unwrap();
+        let domain = parse_expression(r"DOMAIN [i \in D |-> i]").unwrap();
         let body = parse_expression("i = 1").unwrap();
         let parameters = [Parameter::Value("i")];
         let closure = OperatorClosure::new(&parameters, &body);

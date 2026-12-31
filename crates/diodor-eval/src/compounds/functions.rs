@@ -6,7 +6,7 @@ use diodor_values::{Enumeration, Kind, Value, ValueError};
 use crate::builtins::tuple_items;
 use crate::environment::{Datum, Scope};
 use crate::error::{At as _, Result};
-use crate::sets::interval_len;
+use crate::sets::{AHEAD_WORK, interval_len};
 use crate::{EvalError, Lookup, Run, Startup, Target, View};
 
 use super::Deferred;
@@ -43,6 +43,30 @@ impl<'ast, 'src> Function<'ast, 'src> {
                 Deferred::Product(dimensions.iter().map(|dim| dim.domain.clone()).collect()).into()
             }
         }
+    }
+
+    fn binds(&self, name: &str) -> bool {
+        self.dimensions
+            .iter()
+            .any(|dimension| dimension.binds(name))
+    }
+
+    /// Whether the function has the same value for each element of its domain.
+    fn has_constant_body(&self) -> bool {
+        !mentions(self.body, &|name| self.binds(name))
+    }
+
+    /// Whether the value is an argument, or a tuple of them, which always
+    /// exists.
+    fn has_plain_body(&self) -> bool {
+        match &strip_groups(self.body).kind {
+            ExprKind::Tuple(items) => items.iter().all(|item| self.is_argument(item)),
+            _ => self.is_argument(self.body),
+        }
+    }
+
+    fn is_argument(&self, expr: &Expr<'_>) -> bool {
+        matches!(&strip_groups(expr).kind, ExprKind::Identifier(name) if self.binds(name))
     }
 
     /// Return the exact/upper-bound finite domain cardinality if every dimension
@@ -185,26 +209,34 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                     .iter()
                     .all(|dimension| dimension.domain.is_listed())
                     && !self.is_recursive(function)
-                    && self.may_evaluate(function, span, depth)?
                 {
                     self.evaluate_all(value, function, span, depth)?;
                 }
                 Ok(())
             }
-            Deferred::Aggregate(_) | Deferred::Patched(_) => Ok(()),
+            Deferred::Aggregate(aggregate) => aggregate
+                .values
+                .iter()
+                .try_for_each(|value| self.evaluate_as_written(value, span, depth)),
+            Deferred::Patched(patch) => {
+                self.evaluate_as_written(&patch.base, span, depth)?;
+                patch
+                    .updates
+                    .iter()
+                    .try_for_each(|(_, value)| self.evaluate_as_written(value, span, depth))
+            }
             _ if value.is_listed() => self.force(value.clone(), span, depth).map(drop),
             _ => Ok(()),
         }
     }
 
-    /// Whether the work limit allows one step for each element. TLC runs out of
-    /// memory for a larger domain, or takes the time that the limit prevents.
-    fn may_evaluate(
+    /// The number of elements in the domain of a function.
+    fn domain_len(
         &mut self,
         function: &Function<'ast, 'src>,
         span: Span,
         depth: usize,
-    ) -> Result<bool> {
+    ) -> Result<usize> {
         let mut len = 1_usize;
         for dimension in &function.dimensions {
             let part = match &dimension.domain {
@@ -215,7 +247,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             };
             len = len.saturating_mul(part);
         }
-        Ok(len <= self.remaining)
+        Ok(len)
     }
 
     fn evaluate_all(
@@ -225,6 +257,19 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<()> {
+        if self.domain_len(function, span, depth)? > AHEAD_WORK {
+            if function.has_plain_body() {
+                return Ok(());
+            }
+            if function.has_constant_body() {
+                let first = self.each_dimension(&function.dimensions, depth, &mut |run, items| {
+                    let value = run.function_body(function, items, depth)?;
+                    run.evaluate_as_written(&value, function.body.span, depth)?;
+                    Ok(Break(Value::bool(true)))
+                });
+                return first.map(drop);
+            }
+        }
         // Bindings to an interval that ends at the largest integer never end.
         if let [dimension] = function.dimensions.as_slice()
             && let Datum::Finite(keys) = &dimension.domain

@@ -11,13 +11,18 @@ use tempfile::TempDir;
 /// Exit codes with the typed engine, without it, with checked VM programs, and
 /// without VM programs.
 fn exits(condition: &str) -> [Option<i32>; 4] {
-    let dir = TempDir::new().expect("tempdir");
     let spec = format!(
         "---- MODULE Spec ----\nEXTENDS Integers, Sequences, FiniteSets\nCONSTANTS m, a_1, a_2, b_2\nVARIABLES x, s\nOwn[i \\in 1..2] == IF i = 0 THEN Own[i] ELSE 1 \\div 0\nInit == x = 0 /\\ s = {{}}\nNext == UNCHANGED <<x, s>>\nInv == ({condition}) \\/ TRUE\n====\n"
     );
+    run(
+        &spec,
+        "CONSTANTS m = m a_1 = a_1 a_2 = a_2 b_2 = b_2\nINIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )
+}
+
+fn run(spec: &str, cfg: &str) -> [Option<i32>; 4] {
+    let dir = TempDir::new().expect("tempdir");
     fs::write(dir.path().join("Spec.tla"), spec).expect("write tla");
-    let cfg =
-        "CONSTANTS m = m a_1 = a_1 a_2 = a_2 b_2 = b_2\nINIT Init\nNEXT Next\nINVARIANT Inv\n";
     fs::write(dir.path().join("Spec.cfg"), cfg).expect("write cfg");
     [("", ""), ("off", ""), ("off", "check"), ("off", "off")].map(|(typed, vm)| {
         let output = Command::new(env!("CARGO_BIN_EXE_diodor"))
@@ -221,4 +226,56 @@ fn definitions_that_share_earlier_ones_are_analyzed_once() {
     }
     condition.push_str("\n    IN s40 = {0}");
     assert_eq!(exits(&condition), [Some(0); 4]);
+}
+
+#[test]
+fn a_domain_evaluates_the_functions_inside_a_value() {
+    assert_exits(&[
+        (r#"DOMAIN [a |-> [i \in {1} |-> 1 \div x]] = {"a"}"#, 75),
+        (r"DOMAIN <<[i \in {1} |-> 1 \div x]>> = {1}", 75),
+        (
+            r"DOMAIN [[i \in {1, 2} |-> 1 \div (x + i - 2)] EXCEPT ![1] = 5] = {1, 2}",
+            75,
+        ),
+        (
+            r#"DOMAIN [a |-> [i \in SUBSET {1} |-> 1 \div x]] = {"a"}"#,
+            0,
+        ),
+        (r#"DOMAIN [a |-> [i \in {1} |-> x]] = {"a"}"#, 0),
+    ]);
+}
+
+/// A function over more elements than the work limit allows is evaluated once
+/// if its body does not depend on them. TLC evaluates it for each of them.
+#[test]
+fn a_domain_of_many_elements() {
+    let test = |body: &str| format!(r"1 \in DOMAIN [i \in 1..20000000 |-> {body}]");
+    for (body, expected) in [
+        (r"1 \div x", 75),
+        (r"1 \div (x + 1)", 0),
+        ("i", 0),
+        ("<<i, i>>", 0),
+        // TLC passes after 20 million steps.
+        ("i + 1", 4),
+    ] {
+        assert_eq!(exits(&test(body)), [Some(expected); 4], "{body}");
+    }
+}
+
+/// TLC tests the first set, which has the item, and does not list the other.
+#[test]
+fn a_set_that_is_not_needed_takes_little_work() {
+    assert_exits(&[
+        (r"x \in UNION ({0..1000000000})", 0),
+        (r"x \in UNION {0..1000000000, 5..6}", 0),
+        (r"s \in ({{}} \cup {t \in SUBSET (1..25) : TRUE})", 0),
+        (r"s \in ({{}} \cup {t \in SUBSET {1} : 1 \div 0 = 1})", 0),
+    ]);
+}
+
+/// The same in an action, which the VM runs.
+#[test]
+fn an_action_does_not_list_a_long_interval() {
+    let spec = "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 1\nNext == x \\in UNION {1..1000000000, {5}} /\\ x' = 3 - x\n====\n";
+    assert_eq!(run(spec, "INIT Init\nNEXT Next\n"), [Some(0); 4]);
 }

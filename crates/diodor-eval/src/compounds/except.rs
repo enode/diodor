@@ -155,7 +155,7 @@ use super::Deferred;
 #[derive(Clone, Debug)]
 pub(crate) struct Patch<'ast, 'src> {
     pub(super) base: Datum<'ast, 'src>,
-    updates: Vec<(Value, Datum<'ast, 'src>)>,
+    pub(super) updates: Vec<(Value, Datum<'ast, 'src>)>,
 }
 
 impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {

@@ -60,6 +60,13 @@ pub(crate) struct Dimension<'ast, 'src> {
 }
 
 impl<'ast, 'src> Dimension<'ast, 'src> {
+    pub(super) fn binds(&self, name: &str) -> bool {
+        match &self.pattern {
+            Pattern::Name(own) => *own == name,
+            Pattern::Tuple(names, _) => names.iter().any(|own| own.text == name),
+        }
+    }
+
     pub(super) const fn from_single_name(
         name: &'src str,
         domain: Datum<'ast, 'src>,
