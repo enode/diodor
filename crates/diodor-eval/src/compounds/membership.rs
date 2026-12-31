@@ -344,7 +344,9 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         // before it reads the elements.
         let origin = lazy_pair(left, right);
         self.list_or(as_written, |run| {
-            Ok((run.union(left, right, span, depth)?, origin))
+            let value = run.union(left, right, span, depth)?;
+            run.check_comparable(value.explicit_set_raw().unwrap_or_default(), span)?;
+            Ok((value, origin))
         })
     }
 

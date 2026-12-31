@@ -488,6 +488,22 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 _ => {}
             }
         }
+        // TLC reads the sets of a union in turn and does not sort the elements.
+        if let Datum::Deferred(union) = left
+            && let Deferred::Union(sets) | Deferred::BigUnion(sets) = union.as_ref()
+            && self.all_finite(sets.iter(), span, depth)?
+        {
+            let sorted = match union.as_ref() {
+                Deferred::BigUnion(_) => self.sorted_sets(sets, span, depth)?,
+                _ => sets.clone(),
+            };
+            for set in &sorted {
+                if !self.subset(set, right, span, depth)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
         let left = self.enumerable(left.clone(), span, depth)?;
         for item in self.elements(&left, Enumeration::Bindings, span)? {
             self.spend(1, span)?;

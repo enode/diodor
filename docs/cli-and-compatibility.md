@@ -57,7 +57,7 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 ## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 325 cases in CI — 261 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 326 cases in CI — 262 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 
@@ -93,6 +93,7 @@ See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
 - TLC keeps sets such as `[S -> T]`, `[a : S]` and `S \X T`, and unions, intersections and differences of them, as they are written, also in a variable. `diodor` has only the elements of such a set in a variable. It stops if the item that it tests cannot be converted, or if the elements show that TLC stops, and otherwise the item is not in the set. With `x = {"a"} \X {}`, TLC stops at `<<1, 2>> \in x` and `diodor` does not.
 - `diodor` may test an item against `{y \in S : P}`, or the elements of `T` in `T \subseteq {y \in S : P}`, without evaluating `P` for the other elements of `S`. TLC evaluates `P` for all of them if it lists `S`, and stops if one fails.
 - TLC lists a constant set such as `C == {p \in S \X T : P}` when a variable takes it as its value. `diodor` still treats `C` as it is written, so if `x = C`, testing a record against `x \cup C` can stop. In TLC the record is not in the set.
+- `diodor` compares the elements of `S \cup T` with each other when it uses the union in another set, as in `((S \cup T) \cap U) \subseteq V`, and stops if it cannot. TLC may find the answer from the elements of `S`.
 - `DOMAIN f` evaluates `f` for each element of a listed domain, as TLC does. If the domain has more elements than the work limit allows, `diodor` stops with exit code `4`, unless the value of `f` is the same for each element or is the element.
 - If a quantifier ranges over a set that holds two equal sets, such as `[a : {0}]` and `{[a |-> 0]}`, TLC keeps the first. The engine for safety checks may keep the other, and then does not stop where TLC cannot convert an item.
 - An infinite set cannot be stored in another value. `UNION {s \in {Nat, Int} : TRUE}` stops with an error, and TLC evaluates it.

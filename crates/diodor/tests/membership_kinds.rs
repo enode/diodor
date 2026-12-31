@@ -431,6 +431,24 @@ fn a_union_compares_sets_of_the_same_size() {
     }
 }
 
+/// `S \cup T \subseteq U` reads one set after the other.
+#[test]
+fn a_subset_test_reads_the_parts_of_a_union_in_turn() {
+    for (left, right, expected) in [
+        (r#"[a : {1}] \cup [a : {"q"}]"#, "{}", 0),
+        (r#"{{1}} \cup SUBSET {"q"}"#, "{{1}}", 0),
+        (r#"[a : 1..2] \cup [a : {"q"}]"#, "{[a |-> 1]}", 0),
+        (r#"[a : 1..2] \cup {[a |-> "q"]}"#, "{[a |-> 1]}", 75),
+        (r#"[a : {1}] \cup [a : {"q"}]"#, "[a : {1}]", 75),
+        (r"[a : {1}] \cup Nat", "{}", 3),
+        (r#"UNION {[a : {"q"}], [a : 1..2]}"#, "{}", 0),
+        (r#"UNION {[a : {"q"}], [a : 1..2]}"#, r#"{[a |-> "q"]}"#, 75),
+        (r#"UNION {[a : {"q"}], [a : {1}]}"#, "{}", 75),
+    ] {
+        assert_exits("0", &format!(r"({left}) \subseteq {right}"), expected);
+    }
+}
+
 /// TLC lists a filter when it sorts it after another set, and keeps the first.
 #[test]
 fn a_union_keeps_a_filter_that_comes_first() {

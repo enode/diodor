@@ -1035,6 +1035,7 @@ def stored_part_cases() -> list[SpecCase]:
         ("filter_unlisted", "{}", r"3 \in {i \in UNION {1 .. 2} : 1 \div (i - n - 1) = 0}"),
         ("filter_first", "Filtered", r"<<0, 0>> \in UNION {Filtered, {[a |-> 0]}}"),
         ("filter_second", "Filtered", r"<<0, 0>> \in UNION {{[a |-> 1]}, Filtered}"),
+        ("subset_union", "{}", r'([a : {1}] \cup [a : {"q"}]) \subseteq x'),
         ("finite_union", "[a : {1}]", r'IsFiniteSet(SUBSET UNION {x, {[a |-> "q"]}})'),
         ("listed_and_empty", r"{1} \cup [a : {}]", r"2 \in x"),
         ("product_and_empty", r"((1 .. 8) \X (1 .. 6)) \cup [a : {}]", r"<<1, 9>> \in x"),
