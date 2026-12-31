@@ -68,7 +68,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             return Ok(false);
         }
         // Any order finds that all fields fit. If one does not, TLC's order
-        // decides whether it meets an error first.
+        // decides whether it meets an error first, and what it prints.
+        let printed = self.evaluator.effects.len();
         let mut fits = item.entries().at(span)?.len() == fields.len();
         for (name, domain) in fields {
             if !fits {
@@ -82,6 +83,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         if fits {
             return Ok(true);
         }
+        self.evaluator.effects.truncate(printed);
         self.ordered_record_contains(fields, item, span, &mut |run, domain, value| {
             run.member_at(domain, value, span, depth)
         })
@@ -142,6 +144,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         if !self.domain_matches(domain, &actual, span, depth)? {
             return Ok(false);
         }
+        let printed = self.evaluator.effects.len();
         let mut fits = Ok(true);
         for (_, value) in item.entries().at(span)? {
             self.spend(1, span)?;
@@ -154,7 +157,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             return fits;
         }
         // The entries can be stored in another order than TLC's, which decides
-        // whether an error comes first.
+        // whether an error comes first, and what TLC prints.
+        self.evaluator.effects.truncate(printed);
         for key in native
             .enumerate(&actual, Enumeration::Normalized)
             .at(span)?

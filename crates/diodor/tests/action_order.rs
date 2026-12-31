@@ -316,3 +316,53 @@ fn a_false_condition_does_not_hide_a_disjunct_in_a_definition() {
     let solved = r"f[1] >= 0 /\ Same(f[1] = 0 \/ 1 \div 0 = 0) /\ f[1] = 1 /\ (f' = f \/ f' = [f EXCEPT ![1] = 1]) /\ tag' = tag";
     assert_exits(&hidden(solved), 75);
 }
+
+/// `Init` walks the sets of a `UNION` one after another, also through a name.
+/// It evaluates the expression once.
+#[test]
+fn a_union_in_init_is_walked_and_printed_once() {
+    let first = |set: &str| {
+        format!(
+            "---- MODULE Spec ----\nEXTENDS Integers, TLC\nVARIABLES y, x\nNamed == UNION {{y..1, 1..2}}\nInit == y = 0 /\\ {set}\nNext == UNCHANGED <<x, y>>\n====\n"
+        )
+    };
+    for (init, generated, printed) in [
+        (r"x \in UNION {y..1, 1..2}", 7, 0),
+        (r"LET u == UNION {y..1, 1..2} IN x \in u", 7, 0),
+        (r"x \in Named", 7, 0),
+        (r"x \in UNION {{y, 1}, {1, 2}}", 6, 0),
+        (r#"x \in UNION {Print("once", {0})}"#, 2, 1),
+        (r#"x \in UNION {Print("once", 0..1)}"#, 4, 1),
+        (
+            r#"x = 0 /\ [a |-> {}, b |-> {1}] \notin [a : {s \in SUBSET {1} : PrintT("once")}, b : {s \in SUBSET {1} : FALSE}]"#,
+            2,
+            1,
+        ),
+        (
+            r#"x = 0 /\ [i \in {1, 3} |-> {}] \notin [{1, 3} -> {s \in SUBSET {1} : PrintT("once") /\ FALSE}]"#,
+            2,
+            1,
+        ),
+    ] {
+        for (code, text) in runs(&first(init)) {
+            assert_eq!(code, Some(0), "{init}\n{text}");
+            let states = format!("{generated} states generated");
+            assert!(text.contains(&states), "{init}\n{text}");
+            assert_eq!(text.matches("once").count(), printed, "{init}\n{text}");
+        }
+    }
+}
+
+/// An integer is not a set. The interval is not listed to find that.
+#[test]
+fn a_union_of_a_long_interval_stops_at_once() {
+    let spec = "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x \\in UNION (1..100000000)\nNext == x' = x\n====\n";
+    assert_exits(spec, 75);
+}
+
+/// TLC runs out of stack for a function that never ends.
+#[test]
+fn a_domain_of_a_function_without_end_stops() {
+    let spec = "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nRECURSIVE F(_)\nF(n) == IF n = 0 THEN [i \\in {1} |-> F(0)] ELSE 0\nInit == x = 0\nNext == DOMAIN F(x) = {1} /\\ x' = x\n====\n";
+    assert_exits(spec, 4);
+}

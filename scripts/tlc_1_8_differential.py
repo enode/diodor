@@ -1194,6 +1194,8 @@ def initial_count_cases() -> list[SpecCase]:
         ("complete_exists", r"x \in 0 .. 1 /\ (\E i \in 0 .. 3 : i < 2)"),
         ("union_intervals", r"x \in UNION {0 .. 1, 1 .. 2}"),
         ("union_listed", r"x \in UNION {{0, 1}, {1, 2}}"),
+        ("union_named", r"LET n == 0 u == UNION {n .. 1, 1 .. 2} IN x \in u"),
+        ("union_long", r"x \in UNION (1 .. 100000000)"),
     ]
     return [
         SpecCase(

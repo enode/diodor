@@ -7,7 +7,7 @@ use crate::builtins::tuple_items;
 use crate::environment::{Datum, Scope};
 use crate::error::{At as _, Result};
 use crate::sets::{AHEAD_WORK, interval_len};
-use crate::{EvalError, Lookup, Run, Startup, Target, View};
+use crate::{ErrorKind, EvalError, Lookup, MAX_DEPTH, Run, Startup, Target, View};
 
 use super::Deferred;
 use super::bindings::{Dimension, bind_dimensions, concrete_startup_domain};
@@ -202,6 +202,10 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         let Datum::Deferred(deferred) = value else {
             return Ok(());
         };
+        if depth >= MAX_DEPTH {
+            return Err(EvalError::new(span, ErrorKind::DepthLimit));
+        }
+        let depth = depth + 1;
         match deferred.as_ref() {
             Deferred::Function(function) => {
                 if function
@@ -534,8 +538,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<bool> {
-        if depth >= crate::MAX_DEPTH {
-            return Err(EvalError::new(span, crate::ErrorKind::DepthLimit));
+        if depth >= MAX_DEPTH {
+            return Err(EvalError::new(span, ErrorKind::DepthLimit));
         }
         if [expected, actual]
             .into_iter()

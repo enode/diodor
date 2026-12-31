@@ -184,21 +184,30 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
     fn bind_union(
         &mut self,
         name: &'src str,
-        mut right: &'ast Expr<'src>,
+        right: &'ast Expr<'src>,
         site: &Site<'ast, 'src>,
         walk: &Walk<'ast, 'src>,
     ) -> Result<bool, Halt<B>> {
-        while let ExprKind::Group(inner) = &right.kind {
-            right = inner;
-        }
-        let ExprKind::Prefix { operator, operand } = &right.kind else {
+        let peeled = self.peel(right, &site.scope, site.depth, None)?;
+        let ExprKind::Prefix { operator, operand } = &peeled.expr.kind else {
             return Ok(false);
         };
-        if operator.kind != OperatorKind::BigUnion {
+        if operator.kind != OperatorKind::BigUnion || peeled.primed {
             return Ok(false);
         }
-        let sets: Option<Vec<Value>> = self.scalar(walk, site, |run, view| {
+        let inner = Site {
+            scope: peeled.scope,
+            depth: peeled.depth,
+            ..*site
+        };
+        let sets: Option<Vec<Value>> = self.scalar(walk, &inner, |run, view| {
+            let printed = run.evaluator.effects.len();
             let outer = run.finite(operand, view)?;
+            // The ordinary evaluation stops at the first integer.
+            if outer.interval_bounds().is_some() {
+                run.evaluator.effects.truncate(printed);
+                return Ok(None);
+            }
             let native = run.evaluator.native;
             let sets = native
                 .enumerate(&outer, Enumeration::Normalized)
@@ -207,6 +216,10 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             let walked = sets
                 .iter()
                 .any(|set| set.interval_bounds().is_some() || !set.origin().is_listed());
+            if !walked {
+                // The ordinary evaluation prints it again.
+                run.evaluator.effects.truncate(printed);
+            }
             Ok(walked.then_some(sets))
         })?;
         let Some(sets) = sets else {
