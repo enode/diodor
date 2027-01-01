@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A second engine for safety checks. It infers the variables' types, packs each state into a few machine words and evaluates 64 states at a time. Specifications with only `INIT`/`NEXT` or `SPECIFICATION` without fairness, invariants and state constraints use it when it supports their operators; `KVSSmall` checks about 40 times as fast on one worker. Everything else, and every error and trace, still comes from the ordinary engine. `DIODOR_TYPED=off` turns it off.
 
 ### Changed
-- The default allocator is `mimalloc` 3.7.3, which is now published by Microsoft.
+- The default allocator is `mimalloc` 3.7.3, which is now published by Microsoft. It is 2% faster and uses 5% less memory on the README benchmarks.
+- The README benchmarks are measured again, with `sTLA+` 1.55.0, `tla-ts` 0.0.37 and the TLC `v1.8.0` build of 2026-12-31.
 
 ### Fixed
 - `CHOOSE` over strings takes the same element as TLC v1.8.0, which puts names that it uses itself, such as `"d"`, `"level"` and `"state"`, before other strings. `-noGenerateSpecTE` changes that order as it does in TLC.
