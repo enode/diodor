@@ -13,14 +13,13 @@ Prebuilt `diodor` release binaries statically link the following open-source lib
 | `rayon`, `rayon-core` | MIT OR Apache-2.0 | Copyright (c) 2010 The Rust Project Developers | <https://github.com/rayon-rs/rayon> |
 | `crossbeam-deque`, `crossbeam-epoch`, `crossbeam-utils` | MIT OR Apache-2.0 | Copyright (c) 2019 The Crossbeam Project Developers | <https://github.com/crossbeam-rs/crossbeam> |
 | `either` | MIT OR Apache-2.0 | Copyright (c) 2015 | <https://github.com/rayon-rs/either> |
-| `mimalloc`, `libmimalloc-sys` (Rust bindings) | MIT | Copyright 2019 Octavian Oncescu | <https://github.com/purpleprotocol/mimalloc_rust> |
-| Microsoft `mimalloc` (bundled C library in `libmimalloc-sys`) | MIT | Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen | <https://github.com/microsoft/mimalloc> |
+| `mimalloc`, `libmimalloc-sys` (Rust bindings and the bundled C library) | MIT | Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen | <https://github.com/microsoft/mimalloc> |
 | `serde`, `serde_core`, `serde_json` | MIT OR Apache-2.0 | The Serde Contributors (Erick Tryzelaar, David Tolnay) | <https://github.com/serde-rs/serde> |
 | `itoa` | MIT OR Apache-2.0 | David Tolnay | <https://github.com/dtolnay/itoa> |
 | `memchr` | Unlicense OR MIT | Copyright (c) 2015 Andrew Gallant | <https://github.com/BurntSushi/memchr> |
 | `zmij` | MIT | David Tolnay | <https://github.com/dtolnay/zmij> |
 
-*(Proc-macro build-time dependencies `serde_derive`, `proc-macro2`, `quote`, `syn`, and `unicode-ident` run at compile time only and are not linked into shipped binaries.)*
+*(Proc-macro build-time dependencies `serde_derive`, `proc-macro2`, `quote`, `syn`, `unicode-ident`, and `rustversion` run at compile time only and are not linked into shipped binaries.)*
 
 ## TLA+ Tools, TLC, and SANY (MIT)
 
