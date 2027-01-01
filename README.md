@@ -28,7 +28,7 @@ diodor check --fingerprint -workers auto -config Model.cfg Model.tla
 Existing CI scripts can switch to `diodor` without editing `verify.sh` via the `java` shim, which intercepts `tlc2.TLC` invocations on `PATH` and forwards all other `java` calls to the real JVM:
 `export PATH="/path/to/diodor/scripts/drop-in:$PATH"` (optional fallback on unsupported TLC flags: `export DIODOR_FALLBACK_TLC=1`).
 
-Embed directly as a Rust library (`diodor = { version = "0.2", default-features = false }` in `Cargo.toml`):
+Embed directly as a Rust library (`diodor = { version = "0.3", default-features = false }` in `Cargo.toml`):
 
 ```rust
 use diodor::{CheckOptions, CheckStatus, Sources, StateIdentity, Workers, check};

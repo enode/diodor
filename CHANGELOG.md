@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
 ### Added
 - A second engine for safety checks. It infers the variables' types, packs each state into a few machine words and evaluates 64 states at a time. Specifications with only `INIT`/`NEXT` or `SPECIFICATION` without fairness, invariants and state constraints use it when it supports their operators; `KVSSmall` checks about 40 times as fast on one worker. Everything else, and every error and trace, still comes from the ordinary engine. `DIODOR_TYPED=off` turns it off.
 
