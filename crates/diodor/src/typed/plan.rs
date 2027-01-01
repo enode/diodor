@@ -91,8 +91,11 @@ fn initial_types(compiler: &mut Compiler<'_, '_, '_>, states: &[Vec<Value>]) -> 
         let mut leaves = scratch(compiler, known);
         for state in states {
             let value = state.get(slot).ok_or(Decline("incomplete initial state"))?;
+            let converts = value.holds_converting();
+            compiler.build.converts |= converts;
             let mut row = [0; MAX_WORDS];
-            if leaves.words() <= MAX_WORDS
+            if !converts
+                && leaves.words() <= MAX_WORDS
                 && encode(known, value, &mut leaves.leaves.iter(), &mut row).is_some()
             {
                 continue;
@@ -135,6 +138,7 @@ fn compile_round<'m, 'p>(
         scope: compiler.term_scope(next)?,
         successor: Rc::new(vec![None; types.len()]),
         primed: false,
+        splits: true,
     };
     let mut grown = types.to_vec();
     let mut branches = 0;
@@ -212,6 +216,9 @@ fn finish<'m, 'p>(
         .map(|selection| &selection.predicate);
     let invariants = conditions(&mut compiler, invariants)?;
     compiler.within_limits()?;
+    if compiler.build.converts && compiler.build.mixes {
+        return Err(Decline("test against a set that TLC does not list"));
+    }
     if compiler.printed() {
         return Err(Decline("constant that prints"));
     }
@@ -253,6 +260,7 @@ fn conditions<'m, 'p: 'm>(
             scope,
             successor: Rc::new(Vec::new()),
             primed: false,
+            splits: false,
         };
         let expression: &'m Expr<'p> = term.expression;
         let node = compiler.condition(expression, &place)?;

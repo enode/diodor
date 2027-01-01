@@ -214,7 +214,7 @@ pub(super) fn eval_direct_assign<'ast, 'src>(
     {
         return Ok(val);
     }
-    run.finite(rhs, view)
+    run.variable_value(rhs, view)
 }
 
 pub(super) fn eval_direct_primed_rhs<'ast, 'src>(
@@ -238,7 +238,7 @@ pub(super) fn eval_direct_primed_rhs<'ast, 'src>(
         cache_policy: run.cache_policy,
         values: BindingCacheSlot::Borrowed(run.values.as_mut()),
     };
-    let result = primed_run.finite(rhs, view);
+    let result = primed_run.variable_value(rhs, view);
     run.remaining = primed_run.remaining;
     result
 }
@@ -272,7 +272,8 @@ pub(super) fn run_direct_union_singleton<'ast, 'src>(
     ) {
         u
     } else {
-        run.union_singleton(&set.clone().into(), item, elem.span, view.depth)?
+        let made = run.union_singleton(&set.clone().into(), item, elem.span, view.depth)?;
+        run.stored_value(made, elem.span, view.depth)?
     };
     updates.push((slot, next_set));
     Ok(())

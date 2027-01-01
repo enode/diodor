@@ -6,10 +6,26 @@ use diodor_values::{Enumeration, Kind, Value, ValueError};
 use crate::builtins::tuple_items;
 use crate::environment::{Datum, Scope};
 use crate::error::{At as _, Result};
-use crate::{EvalError, Run, Startup, View};
+use crate::sets::{AHEAD_WORK, interval_len};
+use crate::{ErrorKind, EvalError, Lookup, MAX_DEPTH, Run, Startup, Target, View};
 
 use super::Deferred;
 use super::bindings::{Dimension, bind_dimensions, concrete_startup_domain};
+
+/// Whether an expression reads a name that passes the test.
+fn mentions(expr: &Expr<'_>, is_own: &dyn Fn(&str) -> bool) -> bool {
+    match &expr.kind {
+        ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => is_own(name),
+        _ => expr.any_child(&mut |child| mentions(child, is_own)),
+    }
+}
+
+fn strip_groups<'a, 'src>(mut expr: &'a Expr<'src>) -> &'a Expr<'src> {
+    while let ExprKind::Group(inner) = &expr.kind {
+        expr = inner;
+    }
+    expr
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct Function<'ast, 'src> {
@@ -27,6 +43,30 @@ impl<'ast, 'src> Function<'ast, 'src> {
                 Deferred::Product(dimensions.iter().map(|dim| dim.domain.clone()).collect()).into()
             }
         }
+    }
+
+    fn binds(&self, name: &str) -> bool {
+        self.dimensions
+            .iter()
+            .any(|dimension| dimension.binds(name))
+    }
+
+    /// Whether the function has the same value for each element of its domain.
+    fn has_constant_body(&self) -> bool {
+        !mentions(self.body, &|name| self.binds(name))
+    }
+
+    /// Whether the value is an argument, or a tuple of them, which always
+    /// exists.
+    fn has_plain_body(&self) -> bool {
+        match &strip_groups(self.body).kind {
+            ExprKind::Tuple(items) => items.iter().all(|item| self.is_argument(item)),
+            _ => self.is_argument(self.body),
+        }
+    }
+
+    fn is_argument(&self, expr: &Expr<'_>) -> bool {
+        matches!(&strip_groups(expr).kind, ExprKind::Identifier(name) if self.binds(name))
     }
 
     /// Return the exact/upper-bound finite domain cardinality if every dimension
@@ -112,6 +152,161 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 .map(Datum::Finite);
         }
         Ok(Deferred::Function(function).into())
+    }
+
+    /// Whether a function definition applies itself. TLC evaluates such a
+    /// function only where it is applied.
+    fn is_recursive(&self, function: &Function<'ast, 'src>) -> bool {
+        let environment = self.context.environment;
+        let is_own = |name: &str| {
+            let Some(Lookup::Operator(closure)) = environment.lookup(Some(&function.scope), name)
+            else {
+                return false;
+            };
+            let body = match closure.target {
+                Target::Function { body, .. } => body,
+                // A definition of the module holds the function as a whole.
+                Target::Definition { body, .. } => match &strip_groups(body).kind {
+                    ExprKind::Function { body, .. } => body,
+                    _ => return false,
+                },
+                Target::Builtin(_) => return false,
+            };
+            std::ptr::eq(body, function.body)
+        };
+        mentions(function.body, &is_own)
+    }
+
+    /// `DOMAIN f`. TLC evaluates the function for every element first, if it
+    /// lists the domain or the domain is an interval. For another domain, such
+    /// as `SUBSET S`, it evaluates the function only where it is applied.
+    pub(crate) fn evaluated_domain(
+        &mut self,
+        target: &Datum<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<Datum<'ast, 'src>> {
+        let domain = self.domain(target, span)?;
+        self.evaluate_as_written(target, span, depth)?;
+        Ok(domain)
+    }
+
+    /// Evaluate what TLC evaluates when it evaluates the expression: a function
+    /// over sets that it lists, but no body of another function or filter.
+    fn evaluate_as_written(
+        &mut self,
+        value: &Datum<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<()> {
+        let Datum::Deferred(deferred) = value else {
+            return Ok(());
+        };
+        if depth >= MAX_DEPTH {
+            return Err(EvalError::new(span, ErrorKind::DepthLimit));
+        }
+        let depth = depth + 1;
+        match deferred.as_ref() {
+            Deferred::Function(function) => {
+                if function
+                    .dimensions
+                    .iter()
+                    .all(|dimension| dimension.domain.is_listed())
+                    && !self.is_recursive(function)
+                {
+                    self.evaluate_all(value, function, span, depth)?;
+                }
+                Ok(())
+            }
+            Deferred::Aggregate(aggregate) => aggregate
+                .values
+                .iter()
+                .try_for_each(|value| self.evaluate_as_written(value, span, depth)),
+            Deferred::Patched(patch) => {
+                self.evaluate_as_written(&patch.base, span, depth)?;
+                patch
+                    .updates
+                    .iter()
+                    .try_for_each(|(_, value)| self.evaluate_as_written(value, span, depth))
+            }
+            _ if value.is_listed() => self.force(value.clone(), span, depth).map(drop),
+            _ => Ok(()),
+        }
+    }
+
+    /// The number of elements in the domain of a function.
+    fn domain_len(
+        &mut self,
+        function: &Function<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<usize> {
+        let mut len = 1_usize;
+        for dimension in &function.dimensions {
+            let part = match &dimension.domain {
+                Datum::Finite(value) if let Some((low, high)) = value.interval_bounds() => {
+                    usize::try_from(interval_len(low, high)).unwrap_or(usize::MAX)
+                }
+                domain => usize::try_from(self.cardinality(domain, span, depth)?).unwrap_or(0),
+            };
+            len = len.saturating_mul(part);
+        }
+        Ok(len)
+    }
+
+    fn evaluate_all(
+        &mut self,
+        value: &Datum<'ast, 'src>,
+        function: &Function<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<()> {
+        if self.domain_len(function, span, depth)? > AHEAD_WORK
+            && (function.has_plain_body() || function.has_constant_body())
+        {
+            for dimension in function.dimensions.iter().filter(|dim| dim.is_tuple()) {
+                let dimension = std::slice::from_ref(dimension);
+                let _done = self.each_dimension(dimension, depth, &mut |_, items| {
+                    bind_dimensions(&function.scope, dimension, items)?;
+                    Ok(Continue(()))
+                })?;
+            }
+            if function.has_plain_body() {
+                return Ok(());
+            }
+            if function.has_constant_body() {
+                let printed = self.evaluator.effects.len();
+                let first = self.each_dimension(&function.dimensions, depth, &mut |run, items| {
+                    let value = run.function_body(function, items, depth)?;
+                    run.evaluate_as_written(&value, function.body.span, depth)?;
+                    // TLC prints for each element.
+                    Ok(if run.evaluator.effects.len() == printed {
+                        Break(Value::bool(true))
+                    } else {
+                        Continue(())
+                    })
+                });
+                return first.map(drop);
+            }
+        }
+        // Bindings to an interval that ends at the largest integer never end.
+        if let [dimension] = function.dimensions.as_slice()
+            && let Datum::Finite(keys) = &dimension.domain
+        {
+            let native = self.evaluator.native;
+            for key in native.enumerate(keys, Enumeration::Normalized).at(span)? {
+                if let Some(value) = self.select(value, &key, span, depth)? {
+                    self.evaluate_as_written(&value, span, depth)?;
+                }
+            }
+            return Ok(());
+        }
+        let _flow = self.each_dimension(&function.dimensions, depth, &mut |run, items| {
+            let value = run.function_body(function, items, depth)?;
+            run.evaluate_as_written(&value, function.body.span, depth)?;
+            Ok(Continue(()))
+        })?;
+        Ok(())
     }
 
     pub(crate) fn domain(
@@ -349,8 +544,8 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<bool> {
-        if depth >= crate::MAX_DEPTH {
-            return Err(EvalError::new(span, crate::ErrorKind::DepthLimit));
+        if depth >= MAX_DEPTH {
+            return Err(EvalError::new(span, ErrorKind::DepthLimit));
         }
         if [expected, actual]
             .into_iter()

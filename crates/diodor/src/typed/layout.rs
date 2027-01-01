@@ -188,6 +188,9 @@ fn reordered<'t>(like: &[Value], keys: &[Value], parts: &'t [Type]) -> Option<Ve
 
 impl Builder<'_> {
     pub(super) fn type_of(&mut self, value: &Val) -> Result<Type> {
+        if let Val::Const(value) = value {
+            self.converts = self.converts || value.holds_converting();
+        }
         match value {
             Val::Truth(_) => Ok(Type::Truth),
             Val::Int(..) => {
@@ -206,7 +209,7 @@ impl Builder<'_> {
                 Kind::Set => {
                     let elements = self.elements(constant)?;
                     full_mask(elements.len())?;
-                    Ok(Type::Set(self.universe(elements)?))
+                    Ok(Type::Set(self.universe_of(elements, constant.origin())?))
                 }
                 Kind::Function | Kind::Tuple | Kind::Record => {
                     let fields = Self::fields(value).ok_or(Decline("function value"))?;
@@ -224,6 +227,10 @@ impl Builder<'_> {
     fn type_of_fields(&mut self, fields: &Fields) -> Result<Type> {
         if fields.keys.len() > MAX_KEYS {
             return Err(Decline("function with many keys in a variable"));
+        }
+        // Equal keys can hold sets that TLC holds in different ways.
+        if fields.keys.iter().any(Value::holds_converting) {
+            return Err(Decline("function whose domain holds an unlisted set"));
         }
         let parts = fields
             .values

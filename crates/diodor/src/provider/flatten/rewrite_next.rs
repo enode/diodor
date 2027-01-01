@@ -15,18 +15,12 @@ use super::rewrite::{
     LexicalEntry, MAX_INLINE_DEPTH, RewriteError, RewriteResult, Rewriter, make_and_junction,
     make_eq, make_let_single, make_or_junction, make_prime, make_unchanged, strip_groups,
 };
+mod unchanged;
+
+use self::unchanged::{Around, distribute_unchanged};
 use super::sym_prune::{SymDisjunctGroup, expr_is_sym_equivariant};
 
 const MAX_NEXT_EXISTS_UNROLL: usize = 64;
-
-fn prepend_unchanged<'a>(prefix_unchanged: &[Expr<'a>], expr: Expr<'a>, span: Span) -> Expr<'a> {
-    if prefix_unchanged.is_empty() {
-        return expr;
-    }
-    let mut parts = prefix_unchanged.to_vec();
-    parts.push(expr);
-    make_and_junction(parts, span)
-}
 
 /// Tracks flattened variable assignments & `UNCHANGED` within a single conjunction branch
 /// so conflicts (`UNCHANGED v /\ v' = ...` or double writes to `v'`) fail closed.
@@ -34,6 +28,8 @@ fn prepend_unchanged<'a>(prefix_unchanged: &[Expr<'a>], expr: Expr<'a>, span: Sp
 struct BranchWrites {
     assigned_flat: HashSet<usize>,
     unchanged_flat: HashSet<usize>,
+    /// Every variable that has its next value.
+    given: HashSet<usize>,
 }
 
 impl BranchWrites {
@@ -179,7 +175,10 @@ where
                 body,
             } => self.collect_sym_exists_disjunct(
                 (bounds, body),
-                &[],
+                Around {
+                    before: &[],
+                    after: &[],
+                },
                 &BranchWrites::default(),
                 op_name,
                 span,
@@ -297,7 +296,10 @@ where
         {
             return self.collect_sym_exists_disjunct(
                 (bounds, body),
-                &unchanged_rw,
+                Around {
+                    before: &unchanged_rw[..e_idx],
+                    after: &unchanged_rw[e_idx..],
+                },
                 &base_branch,
                 op_name,
                 expr.span,
@@ -347,7 +349,7 @@ where
     fn collect_sym_exists_disjunct(
         &mut self,
         (bounds, body): (&'m [Bound<'p>], &'m Expr<'p>),
-        prefix_unchanged: &[Expr<'a>],
+        unchanged: Around<'_, 'a>,
         base_branch: &BranchWrites,
         op_name: Option<&'p str>,
         span: Span,
@@ -363,10 +365,10 @@ where
                 bounds,
                 body,
                 &mut branch,
-                prefix_unchanged.is_empty(),
+                unchanged.is_empty(),
                 span,
             )?;
-            let combined = prepend_unchanged(prefix_unchanged, ex, span);
+            let combined = unchanged.conjoin(ex, span);
             out.push(SymDisjunctGroup::Single(
                 self.wrap_spec_if_named(op_name, combined, span)?,
             ));
@@ -384,12 +386,12 @@ where
             }
             let mut sub_b = base_branch.clone();
             let item = if remaining.is_empty() {
-                self.rewrite_next_node(body, &mut sub_b, prefix_unchanged.is_empty())
+                self.rewrite_next_node(body, &mut sub_b, unchanged.is_empty())
             } else {
                 self.rewrite_next_exists(remaining, body, &mut sub_b, false, span)
             };
             self.locals.truncate(mark);
-            let combined = prepend_unchanged(prefix_unchanged, item?, span);
+            let combined = unchanged.conjoin(item?, span);
             members.push(self.wrap_spec_if_named(op_name, combined, span)?);
             bindings.push(vals);
         }
@@ -436,22 +438,36 @@ where
                 operator,
                 right,
             } if operator.kind == OperatorKind::And => {
-                let l = self.rewrite_next_node(left, branch, false)?;
-                let r = self.rewrite_next_node(right, branch, false)?;
-                Ok(make_and_distribute_unchanged(vec![l, r], span))
+                self.rewrite_conjuncts(&[left, right], branch, span)
             }
             ExprKind::Junction {
                 kind: OperatorKind::And,
                 items,
             } => {
-                let out = items
-                    .iter()
-                    .map(|i| self.rewrite_next_node(&i.operand, branch, false))
-                    .collect::<RewriteResult<Vec<_>>>()?;
-                Ok(make_and_distribute_unchanged(out, span))
+                let items: Vec<_> = items.iter().map(|item| &item.operand).collect();
+                self.rewrite_conjuncts(&items, branch, span)
             }
             _ => self.rewrite_next_dispatch(expr, branch, allow_spec_call),
         }
+    }
+
+    /// Rewrite conjuncts in order. TLC only tests those after the last
+    /// assignment, so a disjunction there stays one condition.
+    fn rewrite_conjuncts(
+        &mut self,
+        items: &[&'m Expr<'p>],
+        branch: &mut BranchWrites,
+        span: Span,
+    ) -> RewriteResult<Expr<'a>> {
+        let mut out = Vec::with_capacity(items.len());
+        let mut assigning = 0;
+        for item in items {
+            if branch.given.len() < self.plan.orig_to_phys.len() {
+                assigning += 1;
+            }
+            out.push(self.rewrite_next_node(item, branch, false)?);
+        }
+        Ok(distribute_unchanged(out, assigning, span))
     }
 
     fn rewrite_next_dispatch(
@@ -633,7 +649,10 @@ where
         {
             return Err(RewriteError::Abort);
         }
-        if let Some(const_args) = self.try_eval_const_args(arguments) {
+        // TLC evaluates the arguments first only while it splits the relation.
+        if (allow_spec_call || !arguments.iter().any(|argument| self.branches(argument)))
+            && let Some(const_args) = self.try_eval_const_args(arguments)
+        {
             return self.inline_next_const_call(
                 (name, params, body),
                 const_args,
@@ -746,6 +765,7 @@ where
             } if operator.kind == OperatorKind::In
                 && let Some(orig_slot) = self.peel_primed_orig_var(left) =>
             {
+                branch.given.insert(orig_slot);
                 self.rewrite_primed_membership(orig_slot, left.span, *operator, right, span)
             }
             ExprKind::Let { definitions, body } => {
@@ -963,6 +983,7 @@ where
         if self.plan.orig_to_phys[orig_slot].is_flattened() {
             branch.mark_unchanged(orig_slot)?;
         }
+        branch.given.insert(orig_slot);
         for ps in self.plan.orig_to_phys[orig_slot].all_phys_slots() {
             out.push(self.phys_state_read(ps, span));
         }
@@ -976,6 +997,7 @@ where
         branch: &mut BranchWrites,
         span: Span,
     ) -> RewriteResult<Expr<'a>> {
+        branch.given.insert(orig_slot);
         match self.plan.orig_to_phys[orig_slot].clone() {
             OrigVarMapping::Direct { phys_slot } => {
                 let lhs = make_prime(self.phys_state_read(phys_slot, span), span);
@@ -1564,74 +1586,6 @@ where
         self.eval_const_orig(dom_expr)
             .is_some_and(|val| self.native.eq(&val, &dom.domain_val).ok() == Some(true))
     }
-}
-
-fn is_pure_unchanged(expr: &Expr<'_>) -> bool {
-    match &strip_groups(expr).kind {
-        ExprKind::Prefix { operator, .. } => operator.kind == OperatorKind::Unchanged,
-        ExprKind::Binary {
-            left,
-            operator,
-            right,
-        } if operator.kind == OperatorKind::And => {
-            is_pure_unchanged(left) && is_pure_unchanged(right)
-        }
-        ExprKind::Junction {
-            kind: OperatorKind::And,
-            items,
-        } => items.iter().all(|i| is_pure_unchanged(&i.operand)),
-        _ => false,
-    }
-}
-
-/// Distributes leading/trailing `UNCHANGED` conjuncts over a single `Or`
-/// conjunct so `CompiledNext` can split every disjunct into a top-level
-/// `Direct` / `ExistsDirect` action instead of falling back to generic `Candidate`.
-fn make_and_distribute_unchanged<'a>(mut items: Vec<Expr<'a>>, span: Span) -> Expr<'a> {
-    let or_pos = items.iter().position(|e| {
-        matches!(
-            e.kind,
-            ExprKind::Junction {
-                kind: OperatorKind::Or,
-                ..
-            } | ExprKind::Binary {
-                operator: diodor_syntax::Operator {
-                    kind: OperatorKind::Or,
-                    ..
-                },
-                ..
-            }
-        )
-    });
-    let Some(pos) = or_pos else {
-        return make_and_junction(items, span);
-    };
-    let all_others_unchanged = items
-        .iter()
-        .enumerate()
-        .all(|(i, e)| i == pos || is_pure_unchanged(e));
-    if !all_others_unchanged {
-        return make_and_junction(items, span);
-    }
-    let or_expr = items.remove(pos);
-    let disjuncts: Vec<Expr<'a>> = match or_expr.kind {
-        ExprKind::Junction {
-            kind: OperatorKind::Or,
-            items: jitems,
-        } => jitems.into_iter().map(|ji| ji.operand).collect(),
-        ExprKind::Binary { left, right, .. } => vec![*left, *right],
-        _ => return make_and_junction(items, span),
-    };
-    let mut out = Vec::with_capacity(disjuncts.len());
-    for d in disjuncts {
-        let mut branch = Vec::with_capacity(items.len() + 1);
-        for u in &items {
-            branch.push(u.clone());
-        }
-        branch.push(d);
-        out.push(make_and_junction(branch, span));
-    }
-    make_or_junction(out, span)
 }
 
 fn call_target_name<'p>(expr: &Expr<'p>) -> Option<&'p str> {

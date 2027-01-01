@@ -10,7 +10,7 @@ use diodor_syntax::Expr;
 
 use crate::Parameter;
 use crate::environment::Scope;
-use crate::relation::compiled::{DirectCtx, DirectOp, compile_direct};
+use crate::relation::compiled::{DirectCtx, DirectOp, Kept, compile_direct};
 
 use super::super::compile::{RegTy, VmCompiler};
 use super::super::ir::Instr;
@@ -31,7 +31,8 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             bound_domains: &[],
             allow_exists_count: false,
         };
-        let (leading_guard, ops) = compile_direct(operand, dctx, scope, &[])?;
+        let kept = Kept::none(self.env.variables.len());
+        let (leading_guard, ops) = compile_direct(operand, dctx, scope, &kept)?;
         let cp = self.save_checkpoint();
         let prev_allow_primed = self.allow_primed;
         self.allow_primed = true;

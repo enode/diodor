@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use diodor_syntax::{Expr, ExprKind, OperatorKind, RecordField};
-use diodor_values::Value;
+use diodor_values::{Enumeration, Value};
 
 use crate::builtins::Builtin;
 use crate::environment::{OperatorClosure, Parameter, Parameters, Scope, Target};
@@ -372,7 +372,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             cond: dst,
             target: 0,
         })?];
-        for (i, f) in fields.iter().enumerate() {
+        for (i, f) in self.fields_in_order(fields)?.into_iter().enumerate() {
             let ref_mark = self.next_ref;
             let fid = self.intern_field(f.name.text)?;
             self.emit(Instr::RefHasField {
@@ -406,6 +406,26 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             self.patch_jump(j, end_pc)?;
         }
         Some(dst)
+    }
+
+    /// Fields in the order in which TLC compares them, which decides whether it
+    /// meets an error before a field that does not fit.
+    fn fields_in_order(
+        &self,
+        fields: &'ast [RecordField<'src>],
+    ) -> Option<Vec<&'ast RecordField<'src>>> {
+        let names = Value::set(fields.iter().map(|field| Value::string(field.name.text)));
+        let ordered = self
+            .native
+            .enumerate(&names, Enumeration::Normalized)
+            .ok()?;
+        ordered
+            .map(|name| {
+                fields
+                    .iter()
+                    .find(|field| Some(field.name.text) == name.as_str())
+            })
+            .collect()
     }
 
     fn compile_ref_in_seq_set(
@@ -466,7 +486,8 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         let dst = self.alloc_reg()?;
         let len_reg = self.alloc_reg()?;
         let zero_reg = self.alloc_reg()?;
-        self.emit(Instr::RefSeqLenOrNeg {
+        // The interpreter knows which items without a length are an error.
+        self.emit(Instr::RefLen {
             dst: len_reg,
             src: elem_ref,
         })?;

@@ -1,7 +1,7 @@
 //! Big-union, unique-owner `CHOOSE`, and set-disjointness evaluation helpers
 //! for the Tier 2 register VM executor.
 
-use diodor_values::{Enumeration, Kind, Native, SetBindingOrder, Value};
+use diodor_values::{Enumeration, Kind, Native, Origin, SetBindingOrder, Shape, Value};
 
 use super::super::super::value::{ScalarReg, VmUpdateCache};
 use super::super::borrow_or_mat;
@@ -247,15 +247,38 @@ pub(super) fn eval_big_union_to_bitset(
     Some(bits)
 }
 
+/// Whether an interval has so many elements that they should not be listed
+/// before they are needed. The interpreter pays for each of them.
+pub(super) fn is_long_interval(set: &Value) -> bool {
+    set.interval_bounds()
+        .is_some_and(|(low, high)| i64::from(high) - i64::from(low) > 1 << 16)
+}
+
 pub(super) fn eval_big_union(
     cache: &mut VmUpdateCache,
     outer: &Value,
     native: Native<'_>,
 ) -> Option<Value> {
+    let made = list_big_union(cache, outer, native)?;
+    // TLC lists the result only if it lists all of the sets, and an interval is
+    // not a list.
+    let is_list = |set: &Value| set.origin().is_listed() && set.interval_bounds().is_none();
+    let raw = outer.explicit_set_raw().unwrap_or_default();
+    if is_list(outer) && raw.iter().all(is_list) {
+        return Some(made);
+    }
+    Some(made.with_origin(Origin::LAZY))
+}
+
+fn list_big_union(cache: &mut VmUpdateCache, outer: &Value, native: Native<'_>) -> Option<Value> {
     if outer.kind() != Kind::Set {
         return None;
     }
     if let Some(raw) = outer.explicit_set_raw() {
+        // The interpreter keeps what TLC does not list.
+        if raw.iter().any(|inner| inner.origin().converts()) {
+            return None;
+        }
         if raw.len() >= 2
             && raw.len() <= 64
             && let Some(entry) = cache.get_or_build_family_cov_index(
@@ -265,26 +288,29 @@ pub(super) fn eval_big_union(
                 |a, b| super::super::scalar::fast_val_eq_inline(a, b, native),
             )
         {
-            return Some(Value::set(entry.atoms.iter().map(|(_, v)| v.clone())));
+            return merged(entry.atoms.iter().map(|(_, v)| v.clone()).collect());
         }
         if let Some(cap) = explicit_family_comparable_cap(raw) {
             let mut out = Vec::with_capacity(cap);
             for inner in raw {
                 out.extend_from_slice(inner.explicit_set_raw()?);
             }
-            return Some(Value::set(out));
+            return merged(out);
         }
     }
     let mut out = Vec::new();
     for inner in native.enumerate(outer, Enumeration::Bindings).ok()? {
-        if inner.kind() != Kind::Set {
+        if inner.kind() != Kind::Set || is_long_interval(&inner) {
             return None;
         }
-        for elem in native.enumerate(&inner, Enumeration::Bindings).ok()? {
-            out.push(elem);
-        }
+        out.extend(native.enumerate(&inner, Enumeration::Bindings).ok()?);
     }
-    Some(Value::set(out))
+    merged(out)
+}
+
+/// The union, unless TLC could meet an error when it compares its elements.
+fn merged(elements: Vec<Value>) -> Option<Value> {
+    Shape::accepts_all(&elements).then(|| Value::set(elements))
 }
 
 pub(super) fn eval_choose_unique_owner(
@@ -326,6 +352,15 @@ pub(super) fn eval_choose_unique_owner(
     None
 }
 
+/// Whether TLC can convert the elements of `items` to test them against `set`.
+/// The interpreter finds the first one that it cannot.
+fn converts_all(set: &Value, items: &Value, native: Native<'_>) -> bool {
+    !set.origin().converts()
+        || items
+            .explicit_set_raw()
+            .is_some_and(|raw| raw.iter().all(|item| native.test_absent(set, item).is_ok()))
+}
+
 pub(super) fn eval_set_disjoint(
     cache: &mut VmUpdateCache,
     lhs: &Value,
@@ -333,6 +368,9 @@ pub(super) fn eval_set_disjoint(
     native: Native<'_>,
 ) -> Option<bool> {
     if lhs.kind() != Kind::Set || rhs.kind() != Kind::Set {
+        return None;
+    }
+    if !converts_all(lhs, rhs, native) || !converts_all(rhs, lhs, native) {
         return None;
     }
     if let (Some(lraw), Some(rraw)) = (lhs.explicit_set_raw(), rhs.explicit_set_raw()) {
@@ -450,7 +488,8 @@ pub(super) fn eval_set_disjoint_big_union(
     family: &Value,
     native: Native<'_>,
 ) -> Option<bool> {
-    if set.kind() != Kind::Set || family.kind() != Kind::Set {
+    // The interpreter still compares the elements of the union.
+    if set.kind() != Kind::Set || family.kind() != Kind::Set || set.is_empty_set() {
         return None;
     }
     if let Some(fam_raw) = family.explicit_set_raw()

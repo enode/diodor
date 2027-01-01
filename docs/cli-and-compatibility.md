@@ -34,7 +34,7 @@ diodor inspect --json -I ./lib Model.tla
 | `-dump [dot[,actionlabels]] PATH` | Plain state dump (`.dump`) or Graphviz DOT graph (`.dot`) |
 | `-metadir`, `-seed`, `-fp`, `-lncheck final` | TLC-compatible metadata, deterministic replay, and final liveness flags |
 
-Benign TLC flags (`-cleanup`, `-nowarning`, `-noGenerateSpecTE`, `-gzip`, `-checkpoint`, `-fpmem`, `-fpbits`) are accepted and ignored for seamless compatibility with existing scripts.
+`-noGenerateSpecTE` gives strings the order they have in TLC with that flag, which can change what `CHOOSE` takes. Benign TLC flags (`-cleanup`, `-nowarning`, `-gzip`, `-checkpoint`, `-fpmem`, `-fpbits`) are accepted and ignored for seamless compatibility with existing scripts.
 
 ## Zero-edit `java` shim for CI
 
@@ -57,7 +57,7 @@ Non-TLC `java` invocations pass straight through to the next `java` binary found
 
 ## TLC v1.8.0 compatibility & differential testing
 
-`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 223 cases in CI — 159 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
+`diodor` targets **TLC v1.8.0** semantics and is differential-tested against the live TLC `v1.8.0` release digest ([scripts/tlc_1_8_differential.py](../scripts/tlc_1_8_differential.py), 347 cases in CI — 283 hand-written edge cases + 64 seeded generated specs; set `TLC_1_8_0_SHA256` locally to pin a specific snapshot).
 
 ### Core language and checker coverage
 
@@ -89,7 +89,18 @@ See [CHANGELOG.md](../CHANGELOG.md) for version-by-version release history.
 
 - TLC stops with an evaluation error when a reachable state holds a set it cannot sort, such as `{1, TRUE}`. `diodor` accepts the state unless something compares the elements.
 - TLC cannot compare a function over an integer interval such as `1..2` with a function of the same size that has a non-integer domain element. `diodor` finds them unequal when that element is a model value.
+- TLC compares the sets of a `UNION` that have the same size when it reads an element, as in `[a |-> 1] \in UNION {[a : {1}], [a : {"q"}]}`, and stops if it cannot. `diodor` does the same, but gives up after about 65,000 equal elements and tests the sets as they are written.
+- TLC keeps sets such as `[S -> T]`, `[a : S]` and `S \X T`, and unions, intersections and differences of them, as they are written, also in a variable. `diodor` has only the elements of such a set in a variable. It stops if the item that it tests cannot be converted, or if the elements show that TLC stops, and otherwise the item is not in the set. If elements of another kind were removed from a union, `diodor` does not stop, because the item can be one of them. With `x = {"a"} \X {}`, TLC stops at `<<1, 2>> \in x` and `diodor` does not.
+- `diodor` may test an item against `{y \in S : P}`, or the elements of `T` in `T \subseteq {y \in S : P}`, without evaluating `P` for the other elements of `S`. TLC evaluates `P` for all of them if it lists `S`, and stops if one fails.
+- TLC evaluates a constant such as `C == {p \in S \X T : P}` once, and lists it when a variable takes it as its value. `diodor` treats the constant as listed from the start if a definition that the configuration uses does more with it than test items and read elements. Testing an item that cannot be converted, as in `[a |-> 1] \in C`, then gives `FALSE`, also where TLC stops because it has not listed `C`.
+- TLC stops if it has to list a set with more than 1,000,000 elements, for example to sort the sets in `UNION {(1..3000) \X (1..3000), (1..4000) \X (1..4000)}`. `diodor` compares their sizes and continues.
+- `diodor` compares the elements of `S \cup T` with each other when it uses the union in another set, as in `((S \cup T) \cap U) \subseteq V`, and stops if it cannot. TLC may find the answer from the elements of `S`.
+- `DOMAIN f` evaluates `f` for each element of a listed domain, as TLC does. If the domain has more elements than the work limit allows, `diodor` stops with exit code `4`, unless the value of `f` is the same for each element or is the element. It does the same for functions inside functions that are more than about 250 deep.
+- If a quantifier ranges over a set that holds two equal sets, such as `[a : {0}]` and `{[a |-> 0]}`, TLC keeps the first. The engine for safety checks may keep the other, and then does not stop where TLC cannot convert an item.
+- An infinite set cannot be stored in another value. `UNION {s \in {Nat, Int} : TRUE}` stops with an error, and TLC evaluates it.
+- `diodor` tests `\A i \in S : P` as one condition in `Init` and in an action. TLC follows each disjunct of `P` until every variable has a value, so it can generate more states, or stop at an error in a disjunct that does not decide `P`. An assignment inside `\A` can stop with an error in `diodor`.
 - When a symmetric state has several successors that differ only by a renaming, `diodor` may check one of them. If only another one makes TLC compare values of different types, TLC stops and `diodor` continues.
+- TLC walks the sets of `UNION {0..1, 1..2}` one after another and generates a state for `1` twice. `diodor` does the same in `Init`, unless the union is a constant or an operator with parameters, and generates it once in an action, as in `x' \in UNION {0..1, 1..2}`. Only the "states generated" figure can differ.
 - An action condition with a disjunct that is always true, such as `up[n] \/ 1 = 1`, may count one successor where TLC counts one per true disjunct. Only the "states generated" figure can differ.
 - An `INSTANCE` inside `LET` cannot take parameters, and its members cannot call another operator of the same module that needs the substitution. `diodor` rejects both with an error; define the instance at module level instead.
 

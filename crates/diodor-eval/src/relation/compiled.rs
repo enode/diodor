@@ -27,7 +27,7 @@ use super::{Action, Invocation};
 
 pub(crate) use analysis::expr_avoids_names;
 pub(super) use analysis::expr_is_constant;
-pub(crate) use direct::{DirectCtx, compile_direct};
+pub(crate) use direct::{DirectCtx, Kept, compile_direct};
 
 use analysis::mark_unchanged;
 use flatten::NextCompiler;
@@ -603,6 +603,8 @@ pub(super) struct CompiledAction<'ast, 'src> {
     pub(super) body: CompiledBody<'ast, 'src>,
     /// State slots marked `UNCHANGED` outside an unrolled/peeled `\E` or `\/`.
     pub(super) outer_unchanged: Box<[usize]>,
+    /// Whether TLC gives some of these a value after the body.
+    pub(super) unchanged_later: bool,
 }
 
 /// Precompiled flat action table for a `Next` relation.
@@ -856,7 +858,7 @@ impl<'ast, 'src> CompiledNext<'ast, 'src> {
             actions: Vec::new(),
             guard_independent: Vec::new(),
             next_ordinal: 0,
-            outer_unchanged: vec![false; environment.variables.len()],
+            outer_unchanged: Kept::none(environment.variables.len()),
         };
         if !compiler.flatten(expr, scope, root_action.name, root_action.enclosing, 0, 0)
             || compiler.actions.is_empty()
@@ -995,7 +997,7 @@ fn nullary_global_body<'ast, 'src>(
     }
 }
 
-fn strip_groups<'ast, 'src>(mut expr: &'ast Expr<'src>) -> &'ast Expr<'src> {
+pub(super) fn strip_groups<'ast, 'src>(mut expr: &'ast Expr<'src>) -> &'ast Expr<'src> {
     while let ExprKind::Group(inner) = &expr.kind {
         expr = inner;
     }

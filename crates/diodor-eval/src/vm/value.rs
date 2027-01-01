@@ -16,6 +16,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use diodor_values::{FastHashMap, FunctionLayout, ModelType, RecordLayout, Value};
 
+/// What the result of a set operation is for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SetUse {
+    /// Any use.
+    Value,
+    /// Only to test an item.
+    Test,
+    /// A definition in `LET`, which can be used to test an item.
+    Named,
+    /// Only to read its elements.
+    Elements,
+    /// `lhs` is a filter over `rhs`, and the result is `lhs`, held as TLC holds
+    /// it.
+    Filter,
+}
+
 pub(crate) use runtime::{
     BitsetBoxCache, DynamicPowersetFilter, IterState, ParentMemoVal, ProjectedPowersetFilter,
     VmScratch,

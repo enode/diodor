@@ -629,6 +629,7 @@ pub(super) fn run_solver_fallback_delta<'ast, 'src, B>(
         binding_cache: std::mem::take(binding_cache),
         stream_effects: true,
         cache_policy: CachePolicy::LocalsAndActuals,
+        assigns_later: entry.unchanged_later,
         callback: &mut bridged,
     };
     let site = Site {

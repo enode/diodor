@@ -5,19 +5,27 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use diodor_syntax::{Expr, ExprKind, OperatorKind, QuantifierBindings};
-use diodor_values::{Enumeration, FunctionLayout, Kind, RecordLayout, Value};
+use diodor_values::{Enumeration, FunctionLayout, Kind, Origin, RecordLayout, Value};
 
-use crate::environment::{Binding, Parameter, Scope, Target};
+use crate::environment::{Binding, Datum, Parameter, Scope, Target};
 use crate::operators::Lookup;
 use crate::{Context, Evaluator, ValueFrame};
 
-use super::super::ir::{ConstDomainTable, Instr};
+use super::super::ir::{BitsetBinOp, ConstDomainTable, Instr};
+use super::super::value::SetUse;
 use super::super::value::{
     ConstId, FieldId, LayoutId, MAX_CODE_LEN, MAX_REFS, MAX_SET_ITERS, MAX_VEC_BUFS, RefSlot, Reg,
     UnivId, Universe,
 };
 use super::analysis::{is_pure_vm_builtin, strip_group};
 use super::{ElemShape, LocalVal, MAX_CONST_DOMAIN_ELEMS, RegTy, VmCompiler};
+
+/// Whether a set can become a bit mask, which does not hold what TLC converts
+/// an item to. `S \X T`, such as the positions of a grid, always can.
+#[inline]
+pub(in crate::vm) fn fits_mask(set: &Value) -> bool {
+    set.origin().is_list_or_product()
+}
 
 impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     pub(in crate::vm) fn emit(&mut self, instr: Instr) -> Option<u16> {
@@ -206,6 +214,11 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     }
 
     pub(in crate::vm) fn intern_const(&mut self, val: Value) -> Option<ConstId> {
+        // A filter becomes a plain set where it is stored, which the interpreter
+        // does.
+        if self.set_use != SetUse::Test && val.origin().stored() != val.origin() {
+            return None;
+        }
         if let Some(pos) = self.consts.iter().position(|c| c.same_representation(&val)) {
             return ConstId::try_from(pos).ok();
         }
@@ -315,7 +328,8 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
     }
 
     pub(in crate::vm) fn find_universe_for_set(&self, set: &Value) -> Option<(UnivId, u64)> {
-        if set.explicit_set_raw().is_some_and(<[_]>::is_empty)
+        if !fits_mask(set)
+            || set.explicit_set_raw().is_some_and(<[_]>::is_empty)
             || set.interval_bounds().is_some_and(|(lo, hi)| hi < lo)
         {
             return None;
@@ -355,6 +369,63 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         Some((dst, RegTy::Boxed))
     }
 
+    /// A set operation for what is compiled now.
+    pub(in crate::vm) fn emit_set_bin(
+        &mut self,
+        dst: Reg,
+        op: BitsetBinOp,
+        lhs: Reg,
+        rhs: Reg,
+    ) -> Option<()> {
+        let op = (op, self.set_use);
+        self.emit(Instr::SetBin { dst, op, lhs, rhs }).map(drop)
+    }
+
+    /// Remember that a set is a filter over one that TLC may not list.
+    pub(in crate::vm) fn compile_filter_of(
+        &mut self,
+        (filter, ty): (Reg, RegTy),
+        domain: &'ast Expr<'src>,
+        scope: &Scope<'ast, 'src>,
+        primed: bool,
+    ) -> Option<(Reg, RegTy)> {
+        if ty != RegTy::Boxed || self.set_use == SetUse::Elements {
+            return Some((filter, ty));
+        }
+        let domain = strip_group(domain);
+        let (of, _) = match &domain.kind {
+            ExprKind::FunctionSet { .. }
+            | ExprKind::RecordSet(_)
+            | ExprKind::CartesianProduct { .. } => self.emit_unlisted()?,
+            ExprKind::Prefix { operator, .. } if operator.kind == OperatorKind::PowerSet => {
+                self.emit_unlisted()?
+            }
+            ExprKind::StateRead { .. } => self.compile_expr(domain, scope, primed)?,
+            ExprKind::ConstSlot { slot, .. }
+                if !self.env.const_slot(*slot)?.origin().is_listed() =>
+            {
+                self.emit_unlisted()?
+            }
+            _ => return Some((filter, ty)),
+        };
+        let dst = self.alloc_reg()?;
+        self.emit(Instr::SetBin {
+            dst,
+            op: (BitsetBinOp::Inter, SetUse::Filter),
+            lhs: filter,
+            rhs: of,
+        })?;
+        Some((dst, RegTy::Boxed))
+    }
+
+    fn emit_unlisted(&mut self) -> Option<(Reg, RegTy)> {
+        let set = Value::empty_set().with_origin(Origin::LAZY);
+        let id = self.intern_const(set)?;
+        let dst = self.alloc_reg()?;
+        self.emit(Instr::LoadConstBox { dst, id })?;
+        Some((dst, RegTy::Boxed))
+    }
+
     pub(in crate::vm) fn lookup_local(&self, name: &str) -> Option<LocalVal<'ast, 'src>> {
         self.locals
             .iter()
@@ -386,10 +457,18 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         let empty = ValueFrame::new();
         let ctx = Context::new(self.env, &empty);
         let mut evaluator = Evaluator::new(self.native).with_work_limit(4096);
-        let val = evaluator
-            .run(ctx)
-            .finite(expr, crate::View::default().in_scope(&eval_scope))
-            .ok()?;
+        let mut run = evaluator.run(ctx);
+        let view = crate::View::default().in_scope(&eval_scope);
+        // The interpreter tests an item against the sets that `S \cap T` is made
+        // of.
+        if matches!(self.set_use, SetUse::Test | SetUse::Named)
+            && is_part_of_set(expr)
+            && let made @ Datum::Deferred(_) = run.eval(expr, view).ok()?
+            && made.origin().converts()
+        {
+            return None;
+        }
+        let val = run.finite(expr, view).ok()?;
         evaluator.take_effects().is_empty().then_some(val)
     }
 
@@ -412,10 +491,9 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         let dom = run
             .eval(expr, crate::View::default().in_scope(&eval_scope))
             .ok()?;
-        let mut cursor =
-            crate::compounds::SetCursor::new(&run, &dom, Enumeration::Bindings, expr.span, 0)
-                .ok()?;
-        if self.in_action {
+        let order = self.domain_order;
+        let mut cursor = crate::compounds::SetCursor::new(&run, &dom, order, expr.span, 0).ok()?;
+        if self.in_action && order == Enumeration::Bindings {
             cursor = cursor.with_record_binding_order();
         }
         let mut vals = Vec::new();
@@ -713,4 +791,9 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             _ => false,
         }
     }
+}
+
+fn is_part_of_set(expr: &Expr<'_>) -> bool {
+    matches!(&strip_group(expr).kind, ExprKind::Binary { operator, .. }
+        if matches!(operator.kind, OperatorKind::Intersect | OperatorKind::SetDifference))
 }

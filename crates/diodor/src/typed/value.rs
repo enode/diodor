@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use diodor_values::{Enumeration, Kind, Native, Value, ValueKey};
+use diodor_values::{Enumeration, Kind, Native, Origin, Value, ValueKey};
 
 use super::graph::{Graph, Node, Op, Word};
 use super::keys::clash;
@@ -26,6 +26,9 @@ const MAX_ELEMENTS: usize = 5000;
 pub(super) struct Universe {
     pub(super) values: Vec<Value>,
     index: HashMap<ValueKey, usize>,
+    /// How TLC holds the sets over this universe, all of them together. An
+    /// element does not tell: `{1} \cup [a : {}]` converts an item to a record.
+    origin: Origin,
 }
 
 impl Universe {
@@ -42,6 +45,16 @@ impl Universe {
             .values
             .iter()
             .all(|value| self.position(value).is_some())
+            && self.origin.with(other.origin).converts_as(self.origin)
+    }
+
+    /// Decline items that TLC cannot convert to test them against such a set.
+    pub(super) fn admits(&self, items: &[Value]) -> Result<()> {
+        let admits = |item| self.origin.admit(item).is_ok();
+        if self.origin.converts() && !items.iter().all(admits) {
+            return Err(Decline("item that TLC cannot convert"));
+        }
+        Ok(())
     }
 }
 
@@ -104,6 +117,15 @@ impl Val {
         }
     }
 
+    /// How TLC holds a set.
+    pub(super) fn origin(&self) -> Origin {
+        match self {
+            Self::Const(value) => value.origin(),
+            Self::Set(universe, _) => universe.origin,
+            _ => Origin::LISTED,
+        }
+    }
+
     pub(super) const fn is_fail(&self) -> bool {
         matches!(self, Self::Fail)
     }
@@ -126,6 +148,11 @@ pub(super) struct Builder<'n> {
     pub(super) graph: Graph,
     pub(super) native: Native<'n>,
     pub(super) facts: Vec<Fact>,
+    /// Whether a computed set can come from one such as `[S -> T]` or `[a : S]`.
+    /// TLC does not list these, and stops if it cannot convert an item.
+    pub(super) converts: bool,
+    /// Whether an item is tested against elements of another type.
+    pub(super) mixes: bool,
 }
 
 impl Builder<'_> {
@@ -175,6 +202,10 @@ impl Builder<'_> {
     }
 
     pub(super) fn universe(&self, values: Vec<Value>) -> Result<Rc<Universe>> {
+        self.universe_of(values, Origin::LISTED)
+    }
+
+    pub(super) fn universe_of(&self, values: Vec<Value>, origin: Origin) -> Result<Rc<Universe>> {
         self.meet(&values)?;
         let values = self.elements(&Value::set(values))?;
         let index = values
@@ -182,7 +213,11 @@ impl Builder<'_> {
             .enumerate()
             .map(|(at, value)| (value.key(), at))
             .collect();
-        Ok(Rc::new(Universe { values, index }))
+        Ok(Rc::new(Universe {
+            values,
+            index,
+            origin,
+        }))
     }
 
     pub(super) fn merge(&self, a: &Rc<Universe>, b: &Rc<Universe>) -> Result<Rc<Universe>> {
@@ -192,7 +227,8 @@ impl Builder<'_> {
         if b.covers(a) {
             return Ok(Rc::clone(b));
         }
-        self.universe(a.values.iter().chain(&b.values).cloned().collect())
+        let values = a.values.iter().chain(&b.values).cloned().collect();
+        self.universe_of(values, a.origin.with(b.origin))
     }
 
     /// Whether TLC can compare every pair without an error.
@@ -261,7 +297,7 @@ impl Builder<'_> {
                 let elements = self.elements(value)?;
                 let mask = full_mask(elements.len())?;
                 let node = self.graph.constant(mask);
-                Ok((self.universe(elements)?, node))
+                Ok((self.universe_of(elements, value.origin())?, node))
             }
             _ => Err(Decline("set operation on a value that is not a set")),
         }
@@ -269,6 +305,11 @@ impl Builder<'_> {
 
     /// Two sets over one universe.
     pub(super) fn aligned(&mut self, a: &Val, b: &Val) -> Result<(Rc<Universe>, Node, Node)> {
+        for side in [a, b] {
+            if let Val::Const(set) = side {
+                self.converts |= set.origin().converts();
+            }
+        }
         let ((ua, a), (ub, b)) = (self.set(a)?, self.set(b)?);
         let universe = self.merge(&ua, &ub)?;
         full_mask(universe.len())?;
@@ -516,7 +557,12 @@ impl Builder<'_> {
             .iter()
             .map(|entry| entry.as_ref().map(|set| self.elements(set)).transpose())
             .collect::<Result<_>>()?;
-        let universe = self.universe(sets.iter().flatten().flatten().cloned().collect())?;
+        let origin = entries
+            .iter()
+            .flatten()
+            .fold(Origin::LISTED, |all, set| all.with(set.origin()));
+        let values = sets.iter().flatten().flatten().cloned().collect();
+        let universe = self.universe_of(values, origin)?;
         full_mask(universe.len())?;
         let words = sets
             .into_iter()

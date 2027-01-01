@@ -3,15 +3,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 
-use diodor_eval::Environment;
-use diodor_eval::relation::{CompiledNext, Invocation};
+use diodor_eval::relation::{CompiledNext, Invocation, Ways, ways};
+use diodor_eval::{Context, Environment, Evaluator, LexicalScope};
 use diodor_syntax::Expr;
 use diodor_values::Native;
 
 use crate::invariant_plan::InvariantPlan;
 
+use super::super::super::State;
 use super::ast::{ReadWalkCtx, WalkOut, collect_and_conjuncts, unroll_top_level_or, walk_expr};
-use super::decompose::{intern_guard, make_guard_spec, mask_to_slots, try_decompose_leaf};
+use super::decompose::{
+    intern_guard, make_guard_spec, mask_to_slots, try_decompose_leaf, witnesses,
+};
 use super::{
     ActionBody, BitmaskGuardIndex, GlobalOpEntry, GlobalOpMap, GuardItem, GuardSpec,
     IndexedSlotActions, MAX_PACKED_DIRECT_ACTIONS, MAX_READ_SLOTS, NEXT_PLAN_ID,
@@ -55,9 +58,12 @@ impl<'r, 'a> BuildState<'r, 'a> {
                     PlanExpr::Borrowed(c),
                     &mut self.interned_guards,
                 ));
-            } else {
-                break;
+                // A guard after it could hide an error in one of its ways.
+                if ways(c, self.flat_env, &LexicalScope::default()) == Ways::One {
+                    continue;
+                }
             }
+            break;
         }
         guards
     }
@@ -196,9 +202,24 @@ fn finalize_bitmask_guard_index(
     }
 }
 
-fn build_bitmask_guard_index(
+/// Whether a guard that reads no variable has a value.
+fn is_constant_truth<'r, 'a>(
+    guard: &GuardItem<'r, 'a>,
+    flat_env: &'r Environment<'r, 'a>,
+    native: Native<'r>,
+) -> bool {
+    let empty = State::new();
+    let mut evaluator = Evaluator::new(native);
+    let context = Context::new(flat_env, &empty);
+    let value = evaluator.evaluate(guard.expr.as_expr(), context);
+    value.is_ok_and(|value| value.as_bool().is_some()) && evaluator.effects().is_empty()
+}
+
+fn build_bitmask_guard_index<'r, 'a>(
     num_vars: usize,
-    actions: &mut [PackedDirectAction<'_, '_>],
+    actions: &mut [PackedDirectAction<'r, 'a>],
+    flat_env: &'r Environment<'r, 'a>,
+    native: Native<'r>,
 ) -> Option<BitmaskGuardIndex> {
     if actions.is_empty() || actions.len() > MAX_PACKED_DIRECT_ACTIONS {
         return None;
@@ -206,11 +227,13 @@ fn build_bitmask_guard_index(
     let mut per_slot: Vec<Vec<(u8, Vec<usize>)>> = vec![Vec::new(); num_vars];
     for (act_idx, action) in actions.iter_mut().enumerate() {
         let act_u8 = u8::try_from(act_idx).ok()?;
-        let mut seen_multi = false;
+        // A guard that the index tests out of order could hide the error of one
+        // before it that is evaluated later.
+        let mut seen_later = false;
         let mut slot_guard_pos: HashMap<usize, usize> = HashMap::new();
         for (g_idx, g) in action.guards.iter().enumerate() {
             match g.spec {
-                GuardSpec::Single(slot) if !seen_multi => {
+                GuardSpec::Single(slot) if !seen_later => {
                     let s = usize::from(slot);
                     if let Some(&pos) = slot_guard_pos.get(&s) {
                         per_slot[s][pos].1.push(g_idx);
@@ -219,11 +242,13 @@ fn build_bitmask_guard_index(
                         per_slot[s].push((act_u8, vec![g_idx]));
                     }
                 }
-                GuardSpec::Multi(_) => {
-                    seen_multi = true;
+                GuardSpec::Const if is_constant_truth(g, flat_env, native) => {
                     action.remaining_guards.push(g_idx);
                 }
-                _ => action.remaining_guards.push(g_idx),
+                _ => {
+                    seen_later = true;
+                    action.remaining_guards.push(g_idx);
+                }
             }
         }
     }
@@ -400,10 +425,19 @@ fn compile_guard_vms<'r, 'a>(
     flat_env: &'r Environment<'r, 'a>,
     native: Native<'r>,
 ) -> Vec<Option<diodor_eval::vm::VmProgram>> {
-    let empty_scope = diodor_eval::LexicalScope::default();
+    let empty_scope = LexicalScope::default();
     interned_guards
         .iter()
         .map(|(_, expr)| {
+            if let Some(witnesses) = witnesses(expr.as_expr()) {
+                return diodor_eval::vm::compile_expr(
+                    &witnesses,
+                    flat_env,
+                    &empty_scope,
+                    native,
+                    false,
+                );
+            }
             diodor_eval::vm::compile_predicate(
                 expr.as_expr(),
                 flat_env,
@@ -421,7 +455,7 @@ fn compile_write_vms<'r, 'a>(
     flat_env: &'r Environment<'r, 'a>,
     native: Native<'r>,
 ) -> Vec<Option<diodor_eval::vm::VmProgram>> {
-    let empty_scope = diodor_eval::LexicalScope::default();
+    let empty_scope = LexicalScope::default();
     let mut write_vms = Vec::with_capacity(write_count);
     write_vms.resize_with(write_count, || None);
     for action in actions {
@@ -494,7 +528,7 @@ impl<'r, 'a> PackedDirectPlan<'r, 'a> {
         if !has_fast_action || next_ord != expected_actions {
             return None;
         }
-        let guard_index = build_bitmask_guard_index(num_vars, &mut actions);
+        let guard_index = build_bitmask_guard_index(num_vars, &mut actions, flat_env, native);
         Some(Self {
             plan_id: NEXT_PLAN_ID.fetch_add(1, Ordering::Relaxed),
             num_vars,

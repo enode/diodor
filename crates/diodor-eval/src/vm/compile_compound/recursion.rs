@@ -15,6 +15,7 @@ use crate::operators::Lookup;
 use super::super::compile::{LocalVal, RegTy, VmCompiler, strip_group};
 use super::super::ir::{BitsetBinOp, Instr};
 use super::super::value::Reg;
+use super::super::value::SetUse;
 
 pub(super) enum LinearCombine<'ast, 'src> {
     Union {
@@ -306,7 +307,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         let dst = self.alloc_reg()?;
         self.emit(Instr::SetBin {
             dst,
-            op: BitsetBinOp::Union,
+            op: (BitsetBinOp::Union, SetUse::Value),
             lhs: acc,
             rhs: base_r,
         })?;
@@ -334,7 +335,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         }
         self.emit(Instr::SetBin {
             dst: acc,
-            op: BitsetBinOp::Union,
+            op: (BitsetBinOp::Union, SetUse::Value),
             lhs: acc,
             rhs: step_r,
         })?;

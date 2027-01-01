@@ -30,6 +30,14 @@ pub(super) enum Mode {
 }
 
 impl Mode {
+    fn cache_policy(self) -> CachePolicy {
+        if self == Self::Init {
+            CachePolicy::Disabled
+        } else {
+            CachePolicy::LocalsAndActuals
+        }
+    }
+
     const fn phase(self) -> Phase {
         match self {
             Self::Init => Phase::Init,
@@ -190,6 +198,8 @@ pub(super) struct Solver<'eval, 'order, 'frame, 'ast, 'src, B> {
     binding_cache: BindingCache<'ast, 'src>,
     stream_effects: bool,
     cache_policy: CachePolicy,
+    /// Whether an `UNCHANGED` behind the goal was applied before it.
+    assigns_later: bool,
     callback: &'eval mut Callback<'eval, 'src, B>,
 }
 
@@ -213,11 +223,8 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             choices: Vec::with_capacity(4),
             binding_cache: BindingCache::default(),
             stream_effects: mode != Mode::Enabled,
-            cache_policy: if mode == Mode::Init {
-                CachePolicy::Disabled
-            } else {
-                CachePolicy::LocalsAndActuals
-            },
+            cache_policy: mode.cache_policy(),
+            assigns_later: false,
             callback,
         };
         let result = (|| {
@@ -312,6 +319,7 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             binding_cache: BindingCache::default(),
             stream_effects: true,
             cache_policy: CachePolicy::LocalsAndActuals,
+            assigns_later: false,
             callback,
         };
         let result = solver.run_compiled_actions(compiled);

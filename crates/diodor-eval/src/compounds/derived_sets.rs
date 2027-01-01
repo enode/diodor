@@ -1,9 +1,8 @@
 use std::sync::{Arc, OnceLock};
 
 use diodor_syntax::{Binder, Expr, Span};
-use diodor_values::{Enumeration, Kind, Value, ValueError};
+use diodor_values::{Enumeration, Kind, Members, Value, ValueError};
 
-use crate::builtins::tuple_items;
 use crate::environment::{Datum, Scope};
 use crate::error::{At as _, Result};
 use crate::{ErrorKind, EvalError, MAX_DEPTH, Run, View, WORK_CHECK_INTERVAL};
@@ -14,6 +13,18 @@ use super::bindings::bind_element;
 
 impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
     pub(crate) fn eval_filter_finite(
+        &mut self,
+        binder: &'ast Binder<'src>,
+        domain: &Value,
+        predicate: &'ast Expr<'src>,
+        span: Span,
+        view: View<'_, 'ast, 'src>,
+    ) -> Result<Value> {
+        let made = self.filter_elements(binder, domain, predicate, span, view)?;
+        Ok(made.with_origin(domain.origin().filtered()))
+    }
+
+    fn filter_elements(
         &mut self,
         binder: &'ast Binder<'src>,
         domain: &Value,
@@ -278,6 +289,21 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 },
             );
         }
+        if let Deferred::Union(sets) | Deferred::BigUnion(sets) = set.as_ref() {
+            // The elements are compared only by what reads them in order.
+            let value = self.union_evaluated_items(sets, span, depth)?;
+            let mut origin = set.origin();
+            if origin.converts() && matches!(set.as_ref(), Deferred::BigUnion(_)) {
+                // TLC drops a set that equals an earlier one, whatever their
+                // kinds. What the sets print was printed above.
+                let printed = self.evaluator.effects.len();
+                if let Ok(distinct) = self.sorted_sets(sets, span, depth) {
+                    origin = Deferred::BigUnion(distinct).origin();
+                }
+                self.evaluator.effects.truncate(printed);
+            }
+            return Ok(value.with_origin(origin.stored()));
+        }
         let mut cursor = SetCursor::new(
             self,
             &Datum::Deferred(Arc::clone(set)),
@@ -289,7 +315,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         while let Some(value) = cursor.next(self)? {
             values.push(value);
         }
-        Ok(Value::set(values))
+        Ok(Value::set(values).with_origin(set.origin().stored()))
     }
 
     pub(crate) fn cardinality(
@@ -325,7 +351,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             };
             match set.as_ref() {
                 Deferred::FunctionSet { domain, range } => {
-                    if self.known_empty(domain, span)? {
+                    if self.is_empty(domain, span, depth)? {
                         return Ok(1);
                     }
                     if self.known_empty(range, span)? {
@@ -340,14 +366,15 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                         .checked_pow(domain.cast_unsigned())
                         .ok_or_else(overflow);
                 }
-                Deferred::RecordSet(fields) => {
-                    return product(
-                        self,
-                        &fields.iter().map(|(_, domain)| domain).collect::<Vec<_>>(),
-                    );
+                Deferred::RecordSet(_) | Deferred::Product(_) => {
+                    return product(self, &set.parts());
                 }
-                Deferred::Product(factors) => {
-                    return product(self, &factors.iter().collect::<Vec<_>>());
+                Deferred::PowerSet(of) => {
+                    let size = self.cardinality(of, span, depth)?;
+                    return 1_i32
+                        .checked_shl(size.cast_unsigned())
+                        .filter(|size| *size > 0)
+                        .ok_or_else(overflow);
                 }
                 Deferred::Filter { materialized, .. } => {
                     return self.filter_cardinality(set, materialized, span, depth);
@@ -402,28 +429,15 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             Datum::Deferred(set) => {
                 let depth = depth + 1;
                 match set.as_ref() {
-                    Deferred::Product(factors) => {
-                        for set in factors {
-                            if !self.is_finite(set, span, depth)? {
-                                return Ok(false);
-                            }
-                        }
-                        Ok(true)
+                    Deferred::Union(sets) | Deferred::BigUnion(sets) => {
+                        self.all_finite(sets.iter(), span, depth)
                     }
-                    Deferred::RecordSet(fields) => {
-                        for (_, set) in fields {
-                            if !self.is_finite(set, span, depth)? {
-                                return Ok(false);
-                            }
-                        }
-                        Ok(true)
-                    }
-                    Deferred::FunctionSet { domain, range } => {
-                        if self.known_empty(domain, span)? || self.known_empty(range, span)? {
-                            return Ok(true);
-                        }
-                        Ok(self.is_finite(domain, span, depth)?
-                            && self.is_finite(range, span, depth)?)
+                    Deferred::Product(_)
+                    | Deferred::RecordSet(_)
+                    | Deferred::FunctionSet { .. } => {
+                        let parts = set.parts();
+                        Ok(self.all_finite(parts.iter().copied(), span, depth)?
+                            || self.has_empty(&parts, span, depth)?)
                     }
                     Deferred::Filter { domain, .. } | Deferred::PowerSet(domain) => {
                         self.is_finite(domain, span, depth)
@@ -436,15 +450,12 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                         }
                         Ok(true)
                     }
-                    Deferred::SequenceSet(domain) => self.known_empty(domain, span),
-                    Deferred::Union(items) => {
-                        for item in items {
-                            if !self.is_finite(item, span, depth)? {
-                                return Ok(false);
-                            }
-                        }
-                        Ok(true)
+                    Deferred::SequenceSet(domain) => self.is_empty(domain, span, depth),
+                    Deferred::Intersection(left, right) => {
+                        Ok(self.is_finite(left, span, depth)?
+                            || self.is_finite(right, span, depth)?)
                     }
+                    Deferred::Difference(left, _) => self.is_finite(left, span, depth),
                     Deferred::Function(_) | Deferred::Aggregate(_) | Deferred::Patched(_) => Err(
                         EvalError::new(span, ValueError::ExpectedSet { actual: set.kind() }),
                     ),
@@ -454,6 +465,50 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 span,
                 ValueError::ExpectedSet { actual: set.kind() },
             )),
+        }
+    }
+
+    /// Whether one of the parts of a product, a set of records or a set of
+    /// functions is empty, which makes the set finite.
+    pub(crate) fn has_empty(
+        &mut self,
+        parts: &[&Datum<'ast, 'src>],
+        span: Span,
+        depth: usize,
+    ) -> Result<bool> {
+        parts.iter().try_fold(false, |any, part| {
+            Ok(any || self.is_empty(part, span, depth)?)
+        })
+    }
+
+    fn is_empty(&mut self, set: &Datum<'ast, 'src>, span: Span, depth: usize) -> Result<bool> {
+        if depth >= MAX_DEPTH {
+            return Err(EvalError::new(span, ErrorKind::DepthLimit));
+        }
+        let depth = depth + 1;
+        match set {
+            Datum::Symbolic { .. } => Ok(false),
+            Datum::Deferred(combined) => match combined.as_ref() {
+                Deferred::Product(_) | Deferred::RecordSet(_) => {
+                    self.has_empty(&combined.parts(), span, depth)
+                }
+                // Each has the empty set or the empty sequence.
+                Deferred::PowerSet(_) | Deferred::SequenceSet(_) => Ok(false),
+                Deferred::FunctionSet { domain, range } => Ok(!self
+                    .is_empty(domain, span, depth)?
+                    && self.is_empty(range, span, depth)?),
+                Deferred::Union(sets) | Deferred::BigUnion(sets) => sets
+                    .iter()
+                    .try_fold(true, |all, set| Ok(all && self.is_empty(set, span, depth)?)),
+                _ if self.is_finite(set, span, depth)? => {
+                    // This order needs only the first element.
+                    let order = Enumeration::Bindings;
+                    let mut cursor = SetCursor::new(self, set, order, span, depth)?;
+                    Ok(cursor.next(self)?.is_none())
+                }
+                _ => Ok(false),
+            },
+            Datum::Finite(_) => self.known_empty(set, span),
         }
     }
 
@@ -485,20 +540,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         }
         let depth = depth + 1;
         match set.as_ref() {
-            Deferred::Product(factors) => {
-                let Ok(items) = tuple_items(item, span) else {
-                    return Ok(false);
-                };
-                if items.len() != factors.len() {
-                    return Ok(false);
-                }
-                for (factor, element) in factors.iter().zip(items.iter()) {
-                    if !self.member_at(factor, element, span, depth)? {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            }
+            Deferred::Product(factors) => self.tuple_set_contains(factors, item, span, depth),
             Deferred::RecordSet(fields) => self.record_set_contains(fields, item, span, depth),
             Deferred::FunctionSet { domain, range } => {
                 self.function_set_contains(domain, range, item, span, depth)
@@ -533,45 +575,17 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                 self.evaluator.native.contains(&set, item).at(span)
             }
             Deferred::PowerSet(domain) => self.subset(&item.clone().into(), domain, span, depth),
-            Deferred::SequenceSet(domain) => self.sequence_set_member(domain, item, span, depth),
-            Deferred::Union(items) => self.union_member(items, item, span, depth),
+            Deferred::SequenceSet(domain) => self.sequence_set_contains(domain, item, span, depth),
+            Deferred::Union(items) => self.any_has(items, item, span, depth),
+            Deferred::BigUnion(items) => self.big_union_member(items, item, span, depth),
+            Deferred::Intersection(left, right) => Ok(self.member_at(left, item, span, depth)?
+                && self.member_at(right, item, span, depth)?),
+            Deferred::Difference(left, right) => Ok(self.member_at(left, item, span, depth)?
+                && !self.member_at(right, item, span, depth)?),
             Deferred::Function(_) | Deferred::Aggregate(_) | Deferred::Patched(_) => Err(
                 EvalError::new(span, ValueError::ExpectedSet { actual: set.kind() }),
             ),
         }
-    }
-
-    fn sequence_set_member(
-        &mut self,
-        domain: &Datum<'ast, 'src>,
-        item: &Value,
-        span: Span,
-        depth: usize,
-    ) -> Result<bool> {
-        let Ok(items) = tuple_items(item, span) else {
-            return Ok(false);
-        };
-        for elem in items.iter() {
-            if !self.member_at(domain, elem, span, depth)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    fn union_member(
-        &mut self,
-        items: &[Datum<'ast, 'src>],
-        item: &Value,
-        span: Span,
-        depth: usize,
-    ) -> Result<bool> {
-        for set in items {
-            if self.member_at(set, item, span, depth)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 
     pub(crate) fn finite_record_union_member(
@@ -621,95 +635,16 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         span: Span,
         depth: usize,
     ) -> Result<bool> {
-        if item.entries().at(span)?.len() != fields.len() {
+        if !Members::Records.admit(item).at(span)? {
             return Ok(false);
         }
-        let native = self.evaluator.native;
-        let product_names = Value::set(fields.iter().map(|(name, _)| Value::string(*name)));
-        let item_names = native.domain(item).at(span)?;
-        let names = native
-            .enumerate(&product_names, Enumeration::Normalized)
-            .at(span)?;
-        let item_names = native
-            .enumerate(&item_names, Enumeration::Normalized)
-            .at(span)?;
-        for (name, actual) in names.zip(item_names) {
-            self.spend(1, span)?;
-            if name.as_str() != actual.as_str() {
-                return Ok(false);
-            }
-            let Some((_, domain)) = fields
-                .iter()
-                .find(|(field, _)| Some(*field) == name.as_str())
-            else {
-                return Ok(false);
-            };
-            let value = native.apply(item, &name).at(span)?;
+        self.ordered_record_contains(fields, item, span, &mut |run, domain, value| {
             // Startup admits Cartesian fields only for direct tuple probes.
             // TLC has separate error and coercion paths for other value kinds.
             if matches!(domain, Datum::Deferred(_)) && value.kind() != Kind::Tuple {
                 return Err(Self::deferred_startup(span));
             }
-            if !self.member_at(domain, value, span, depth)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    fn record_set_contains(
-        &mut self,
-        fields: &[(&'src str, Datum<'ast, 'src>)],
-        item: &Value,
-        span: Span,
-        depth: usize,
-    ) -> Result<bool> {
-        if !matches!(item.kind(), Kind::Record | Kind::Function | Kind::Tuple) {
-            return Ok(false);
-        }
-        if item.entries().at(span)?.len() != fields.len() {
-            return Ok(false);
-        }
-        for (name, domain) in fields {
-            if item.kind() == Kind::Tuple {
-                return Ok(false);
-            }
-            let Some(value) = self
-                .evaluator
-                .native
-                .select(item, &Value::string(*name))
-                .at(span)?
-            else {
-                return Ok(false);
-            };
-            if !self.member_at(domain, value, span, depth)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    fn function_set_contains(
-        &mut self,
-        domain: &Datum<'ast, 'src>,
-        range: &Datum<'ast, 'src>,
-        item: &Value,
-        span: Span,
-        depth: usize,
-    ) -> Result<bool> {
-        if !matches!(item.kind(), Kind::Record | Kind::Function | Kind::Tuple) {
-            return Ok(false);
-        }
-        let actual = self.evaluator.native.domain(item).at(span)?;
-        if !self.domain_matches(domain, &actual, span, depth)? {
-            return Ok(false);
-        }
-        for (_, value) in item.entries().at(span)? {
-            self.spend(1, span)?;
-            if !self.member_at(range, value, span, depth)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+            run.member_at(domain, value, span, depth)
+        })
     }
 }

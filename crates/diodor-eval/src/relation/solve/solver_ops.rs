@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
 use diodor_syntax::{Binder, Bound, Expr, ExprKind, OperatorKind, Span};
-use diodor_values::Enumeration;
+use diodor_values::{Enumeration, Value};
 
 use super::super::enumeration::Pattern;
 use super::super::{Candidate, Effect, Event};
@@ -150,7 +150,7 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         walk: &mut Walk<'ast, 'src>,
     ) -> Result<bool, Halt<B>> {
         if kind == OperatorKind::Equal {
-            let value = self.scalar(walk, site, |run, view| run.finite(right, view))?;
+            let value = self.scalar(walk, site, |run, view| run.variable_value(right, view))?;
             if let Some(index) = slot
                 && let Some(target) = walk.state.slot_at_mut(index)
             {
@@ -159,6 +159,9 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
                 walk.state.assign(name, value);
             }
             return Ok(true);
+        }
+        if self.mode == Mode::Init && self.bind_union(name, right, site, walk)? {
+            return Ok(false);
         }
         let members = self.scalar(walk, site, |run, view| {
             let value = run.eval(right, view)?;
@@ -173,6 +176,76 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             },
         );
         Ok(false)
+    }
+
+    /// Bind to the elements of `UNION S`. TLC walks the sets one after another,
+    /// and meets an element again that is in two of them, unless it lists all of
+    /// them. It does not list an interval or a set such as `[S -> T]`.
+    fn bind_union(
+        &mut self,
+        name: &'src str,
+        right: &'ast Expr<'src>,
+        site: &Site<'ast, 'src>,
+        walk: &Walk<'ast, 'src>,
+    ) -> Result<bool, Halt<B>> {
+        let peeled = self.peel(right, &site.scope, site.depth, None)?;
+        let ExprKind::Prefix { operator, operand } = &peeled.expr.kind else {
+            return Ok(false);
+        };
+        if operator.kind != OperatorKind::BigUnion || peeled.primed {
+            return Ok(false);
+        }
+        let inner = Site {
+            scope: peeled.scope,
+            depth: peeled.depth,
+            ..*site
+        };
+        let sets: Option<Vec<Value>> = self.scalar(walk, &inner, |run, view| {
+            let printed = run.evaluator.effects.len();
+            let outer = run.finite(operand, view)?;
+            // The ordinary evaluation stops at the first integer.
+            if outer.interval_bounds().is_some() {
+                run.evaluator.effects.truncate(printed);
+                return Ok(None);
+            }
+            let native = run.evaluator.native;
+            let sets = native
+                .enumerate(&outer, Enumeration::Normalized)
+                .at(operand.span)?;
+            let sets: Vec<_> = sets.collect();
+            let walked = sets
+                .iter()
+                .any(|set| set.interval_bounds().is_some() || !set.origin().is_listed());
+            if !walked {
+                // The ordinary evaluation prints it again.
+                run.evaluator.effects.truncate(printed);
+            }
+            Ok(walked.then_some(sets))
+        })?;
+        let Some(sets) = sets else {
+            return Ok(false);
+        };
+        // The last choice is taken first.
+        for set in sets.into_iter().rev() {
+            let members = self.scalar(walk, site, |run, view| {
+                SetCursor::new(
+                    run,
+                    &set.into(),
+                    Enumeration::Bindings,
+                    right.span,
+                    view.depth,
+                )
+            })?;
+            self.defer(
+                walk,
+                Alternatives::Bind {
+                    name,
+                    members,
+                    site: site.clone(),
+                },
+            );
+        }
+        Ok(true)
     }
 
     pub(super) fn unchanged(

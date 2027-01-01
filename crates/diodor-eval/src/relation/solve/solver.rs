@@ -1,6 +1,7 @@
 use diodor_syntax::{ActionKind, Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
 
 use super::super::Action;
+use super::super::ways::any_branches;
 use super::{
     Alternatives, Choice, Goal, Halt, Mode, ProductAlternatives, SearchResult, Site, Solver, Walk,
 };
@@ -8,7 +9,7 @@ use crate::builtins::Builtin;
 use crate::environment::{Binding, BindingId, Scope, Target};
 use crate::error::Result as EvalResult;
 use crate::operators::Lookup;
-use crate::{ErrorKind, EvalError, MAX_DEPTH, ValueFrame, View, arity};
+use crate::{ErrorKind, EvalError, MAX_DEPTH, OperatorClosure, ValueFrame, View, arity};
 
 impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
     pub(super) fn search(
@@ -269,6 +270,33 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
     }
 
     fn expression(
+        &mut self,
+        expr: &'ast Expr<'src>,
+        mut site: Site<'ast, 'src>,
+        walk: &mut Walk<'ast, 'src>,
+    ) -> Result<bool, Halt<B>> {
+        // Once a state is complete, TLC tests what is left instead of making
+        // the state again for each way in which it holds.
+        let tested = match self.mode {
+            Mode::Init => true,
+            Mode::Next => !self.assigns_later && has_alternatives(expr),
+            _ => false,
+        };
+        if tested
+            && self
+                .context
+                .environment
+                .variables
+                .first_missing(&walk.state)
+                .is_none()
+        {
+            self.finish_action(&mut site);
+            return self.eval_predicate_inline(expr, &site, walk);
+        }
+        self.split_expression(expr, site, walk)
+    }
+
+    fn split_expression(
         &mut self,
         expr: &'ast Expr<'src>,
         mut site: Site<'ast, 'src>,
@@ -563,7 +591,7 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
         mut site: Site<'ast, 'src>,
         walk: &mut Walk<'ast, 'src>,
     ) -> Result<bool, Halt<B>> {
-        let environment = self.context.environment;
+        let mut has_values = false;
         let closure = match self.lookup_reference(&site.scope, name, slot) {
             Some(Lookup::Binding(Binding::Expression {
                 expr: actual,
@@ -591,27 +619,7 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             Some(Lookup::Operator(operator)) => {
                 let operator = operator.into_owned();
                 arity(operator.arity(), arguments.len(), expr.span)?;
-                if site.discover.is_some() && matches!(operator.target, Target::Definition { .. }) {
-                    self.action.name = name;
-                    if self.constant_inputs(arguments.iter(), &site.scope, site.depth + 1)?
-                        && let Target::Definition { parameters, .. } = operator.target
-                        && parameters
-                            .iter()
-                            .all(|parameter| matches!(parameter, crate::Parameter::Value(_)))
-                    {
-                        site.discover = Some(name);
-                        let is_global = slot.is_some_and(|s| {
-                            environment
-                                .global_slot(name, s)
-                                .is_some_and(|binding| binding.operator.is_some())
-                        }) || environment.operator(name).is_some();
-                        if is_global {
-                            site.enclosing = name;
-                        }
-                    } else {
-                        self.finish_action(&mut site);
-                    }
-                }
+                has_values = self.split_call(&operator, (name, slot), arguments, &mut site)?;
                 operator
             }
             _ => {
@@ -624,6 +632,11 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
             Target::Definition { parameters, body } => {
                 let scope = if parameters.len() == 0 {
                     closure.scope
+                } else if has_values {
+                    let values = self.scalar(walk, &site, |run, view| {
+                        run.values(parameters, arguments, view)
+                    })?;
+                    closure.scope.extend(values)
                 } else if parameters.len() == 1
                     && closure.scope.is_empty()
                     && let Some(crate::Parameter::Value(param_name)) = parameters.iter().next()
@@ -660,6 +673,44 @@ impl<'ast, 'src, B> Solver<'_, '_, '_, 'ast, 'src, B> {
                 self.eval_predicate_inline(expr, &site, walk)
             }
         }
+    }
+
+    /// Go on splitting the relation into actions in a called operator, if its
+    /// arguments are constant. TLC evaluates them then, so none of them branches.
+    /// Returns whether one of them would.
+    fn split_call(
+        &mut self,
+        operator: &OperatorClosure<'ast, 'src>,
+        (name, slot): (&'src str, Option<usize>),
+        arguments: &'ast [Expr<'src>],
+        site: &mut Site<'ast, 'src>,
+    ) -> EvalResult<bool> {
+        let Target::Definition { parameters, .. } = operator.target else {
+            return Ok(false);
+        };
+        if site.discover.is_none() {
+            return Ok(false);
+        }
+        self.action.name = name;
+        if !self.constant_inputs(arguments.iter(), &site.scope, site.depth + 1)?
+            || !parameters
+                .iter()
+                .all(|parameter| matches!(parameter, crate::Parameter::Value(_)))
+        {
+            self.finish_action(site);
+            return Ok(false);
+        }
+        site.discover = Some(name);
+        let environment = self.context.environment;
+        let is_global = slot.is_some_and(|slot| {
+            environment
+                .global_slot(name, slot)
+                .is_some_and(|binding| binding.operator.is_some())
+        }) || environment.operator(name).is_some();
+        if is_global {
+            site.enclosing = name;
+        }
+        Ok(any_branches(arguments, environment, &site.scope))
     }
 
     fn constant_inputs(
@@ -780,5 +831,22 @@ fn infix_operand<'ast, 'src>(
         site.clone()
     } else {
         site.nested()
+    }
+}
+
+/// Whether the solver follows several ways in which an expression can hold.
+const fn has_alternatives(expr: &Expr<'_>) -> bool {
+    match &expr.kind {
+        ExprKind::Binary { operator, .. } => {
+            matches!(operator.kind, OperatorKind::Or | OperatorKind::Implies)
+        }
+        ExprKind::Junction { kind, .. } => matches!(kind, OperatorKind::Or),
+        ExprKind::Quantifier { kind, .. } => matches!(kind, QuantifierKind::Exists),
+        ExprKind::Case { .. }
+        | ExprKind::Action {
+            kind: ActionKind::Square,
+            ..
+        } => true,
+        _ => false,
     }
 }

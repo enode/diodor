@@ -5,14 +5,17 @@ use diodor_syntax::{
     module::{Declaration, Module, parse_module},
 };
 
-use crate::{Diagnostic, Phase, pinned};
+use crate::{Diagnostic, Phase, Release, checker, pinned};
 
 pub(crate) enum Unit<'a> {
     Local {
         source: &'a str,
         module: Box<Module<'a>>,
+        /// What the release adds to the modules that it extends.
+        implied: Option<&'static str>,
     },
     Standard(&'static pinned::Standard),
+    Checker(&'static checker::Module),
 }
 
 #[derive(Clone, Copy)]
@@ -24,24 +27,33 @@ struct Edge<'a> {
 impl<'a> Unit<'a> {
     fn extends(&self) -> Vec<Edge<'a>> {
         match self {
+            Self::Checker(_) => Vec::new(),
             Self::Standard(standard) => standard
                 .extends
                 .iter()
                 .map(|name| Edge { name, span: None })
                 .collect(),
-            Self::Local { module, .. } => module
+            Self::Local {
+                module, implied, ..
+            } => module
                 .extends
                 .iter()
                 .map(|name| Edge {
                     name: name.text,
                     span: Some(name.span),
                 })
+                .chain(implied.map(|name| Edge { name, span: None }))
                 .collect(),
         }
     }
 
     fn instances(&self) -> Vec<Edge<'a>> {
         match self {
+            Self::Checker(module) => module
+                .instances
+                .iter()
+                .map(|name| Edge { name, span: None })
+                .collect(),
             Self::Standard(standard) => standard
                 .instances
                 .iter()
@@ -73,6 +85,7 @@ pub(crate) struct Graph<'a> {
 
 impl<'a> Graph<'a> {
     pub(crate) fn load(
+        release: Release,
         root: &str,
         mut resolve: impl FnMut(&str) -> Option<&'a str>,
     ) -> Result<Self, Diagnostic> {
@@ -104,8 +117,10 @@ impl<'a> Graph<'a> {
                     Unit::Local {
                         source,
                         module: Box::new(module),
+                        implied: release.trace_module().filter(|_| name == root),
                     }
                 }
+                (None, None) if let Some(module) = release.module(&name) => Unit::Checker(module),
                 (None, Some(standard)) if name != root => Unit::Standard(standard),
                 (None, _) => {
                     return Err(Diagnostic::new(

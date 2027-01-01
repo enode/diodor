@@ -1,11 +1,13 @@
-# Fresh FastTool ordering
+# String order at TLC's startup
 
 Internal component of [`diodor`](https://crates.io/crates/diodor). Most users should depend on `diodor`. This crate is released in lockstep with `diodor`, so any 0.x minor release may change its API.
 
-`FreshOrder::compute` takes a parsed TLC configuration and resolves the root
-and its project modules by name. It reconstructs the fresh FastTool observer's
-intern table through standard override registration, along with the completed
-root SANY Context. It uses the default SANY configuration and five pinned
+`FreshOrder::compute` takes a release, a parsed TLC configuration and resolves
+the root and its project modules by name. `Release::V1_8_0` follows the model
+checker of TLC v1.8.0, which `diodor` uses, and `Release::V1_7_4` the observer
+that the FP64 controls come from. It reconstructs the intern table of a fresh start
+through standard override registration, along with the completed root SANY
+Context. It uses the default SANY configuration and five pinned
 standard modules. The Rust library runs without Java, corpus files or baseline
 JSON.
 
@@ -31,8 +33,8 @@ unresolved dependencies with their phase and source location. The covered
 source subset includes top-level named and unnamed INSTANCE declarations,
 bracketed function definitions, expression-valued facts, and scoped
 expressions. Nested modules, qualified selectors, and structured proofs are
-outside the supported parser subset. The scope is the fresh first-step
-FastTool observer. CLI, checkpoint recovery, and distributed TLC startup have
+outside the supported parser subset. The scope is a fresh start of either
+release. CLI, checkpoint recovery, and distributed TLC startup have
 separate allocation paths.
 
 ## Pinned data
@@ -57,6 +59,17 @@ digests are recorded in [tests/fixtures/loader-prelude.json](https://github.com/
 | Sequences.tla | `f613cffe14133769f0972b6f6e0139aaf0773004a51bac88ada382426e3eb7f4` |
 | FiniteSets.tla | `d94cb545256539bf782fc1914842dfe8c19c1d3d4e48b8327dd0c47b74922e1e` |
 | TLC.tla | `944ece590eec81ace059881c2a62064c06041efa81539a788cd40fa7d1da41ce` |
+
+The model checker of TLC v1.8.0 (JAR SHA-256
+`660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8`)
+reads the same five modules. It also adds `_TLCTrace` as the last module that the
+root extends, unless `-noGenerateSpecTE` is given, and with it `TLCExt`.
+`src/checker.rs` records their names, the changed bootstrap tables and the names
+that `TLCGet` accepts. They were collected by replacing the JAR's intern table
+with one that logs each request.
+[tests/fixtures/checker-order-controls.json](https://github.com/enode/diodor/blob/main/crates/diodor-order/tests/fixtures/checker-order-controls.json)
+holds what TLC interned, up to its Java overrides, for nine sets of modules and
+constants. The overrides follow in an order that differs from run to run.
 
 The extra Sequences override registrations and TLC class initialization
 spellings follow `SpecProcessor` and the official runtime modules as observed

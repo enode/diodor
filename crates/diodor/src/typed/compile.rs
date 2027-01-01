@@ -32,6 +32,8 @@ pub(super) struct Place<'m, 'p> {
     pub(super) successor: Successor,
     /// Whether variables are read from the successor.
     pub(super) primed: bool,
+    /// Whether TLC is still splitting the relation into actions here.
+    pub(super) splits: bool,
 }
 
 impl<'m, 'p> Place<'m, 'p> {
@@ -40,6 +42,15 @@ impl<'m, 'p> Place<'m, 'p> {
             scope,
             successor: Rc::clone(&self.successor),
             primed: self.primed,
+            splits: self.splits,
+        }
+    }
+
+    /// The same place inside one action.
+    pub(super) fn in_action(&self) -> Self {
+        Self {
+            splits: false,
+            ..self.clone()
         }
     }
 }
@@ -84,6 +95,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 graph: Graph::default(),
                 native,
                 facts: Vec::new(),
+                converts: false,
+                mixes: false,
             },
             variables: Vec::new(),
             declared,
@@ -102,6 +115,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
     pub(super) fn restart(&mut self) {
         self.build.graph = Graph::default();
         self.build.facts.clear();
+        // A set that is empty so far can get elements in a later round.
+        self.build.mixes = false;
         self.globals.clear();
         self.variables.clear();
         self.facts = 0;
@@ -255,6 +270,10 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 }
                 _ => return Ok(None),
             };
+            // The elements that are left do not tell what TLC converts an item to.
+            if matches!(value, Val::Set(..)) && value.origin().converts() {
+                return Ok(None);
+            }
             let Some(cases) = self.build.cases(&value, CASE_LIMIT) else {
                 return Ok(None);
             };

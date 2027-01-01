@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use diodor_syntax::{Expr, LocalDefinition};
-use diodor_values::{FunctionLayout, Kind, Native, RecordLayout, Value};
+use diodor_values::{Enumeration, FunctionLayout, Kind, Native, RecordLayout, Value};
 
 use crate::builtins::Builtin;
 use crate::environment::{Environment, OperatorClosure, Parameter, Scope, Target};
@@ -21,12 +21,14 @@ use super::ir::{
     ConstDomainTable, DeoptCircuitBreaker, Instr, VmAction, VmExistsAction, VmMultiAction,
     VmProgram, validate_program,
 };
+use super::value::SetUse;
 use super::value::{
     AtomPool, FieldId, MAX_REFS, MAX_REGS, RefSlot, Reg, UnivId, Universe, VmShared,
 };
 
 use analysis::{scan_code_slot_masks, union_slot_masks};
 pub(super) use analysis::{should_unroll_quantifier_body, strip_group};
+pub(super) use emit::fits_mask;
 
 pub(in crate::vm) const MAX_INLINE_DEPTH: usize = 24;
 const MAX_CONST_DOMAIN_ELEMS: usize = 128;
@@ -203,6 +205,11 @@ pub(super) struct VmCompiler<'env, 'order, 'ast, 'src> {
     pub(super) call_stack: Vec<usize>,
     pub(super) inline_depth: usize,
     pub(super) unordered_set_iter: UnorderedIterState,
+    /// The order of constant domains. `CHOOSE` takes elements in normalized
+    /// order.
+    pub(super) domain_order: Enumeration,
+    /// What the constants and sets that are compiled now are for.
+    pub(super) set_use: SetUse,
     pub(super) enabled_primed: Option<Vec<(usize, Reg)>>,
     pub(super) expr_cse: Vec<ExprCseEntry<'ast, 'src>>,
 }
@@ -442,6 +449,8 @@ impl<'env, 'order, 'ast, 'src> VmCompiler<'env, 'order, 'ast, 'src> {
             call_stack: Vec::new(),
             inline_depth: 0,
             unordered_set_iter: UnorderedIterState::Disabled,
+            domain_order: Enumeration::Bindings,
+            set_use: SetUse::Value,
             enabled_primed: None,
             expr_cse: Vec::new(),
         }

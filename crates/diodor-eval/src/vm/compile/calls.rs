@@ -9,7 +9,7 @@ use crate::environment::{OperatorClosure, Parameter, Scope, Target};
 use crate::operators::Lookup;
 
 use super::super::ir::Instr;
-use super::super::value::Reg;
+use super::super::value::{Reg, SetUse};
 use super::analysis::{
     count_scalar_uses_expr, defs_use_name, expr_mentions, is_fusable_or_borrow_expr,
     param_evaluated_first, strip_group,
@@ -473,13 +473,16 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
                 .push((op_name.text, LocalVal::Op { closure, snap }));
             return Some(());
         }
+        let before = std::mem::replace(&mut self.set_use, SetUse::Named);
         let local_val = self.make_nullary_let_val(
             (op_name.text, def_body, rest),
             scope,
             snap,
             (primed, force_ast),
             cache_field_binding,
-        )?;
+        );
+        self.set_use = before;
+        let local_val = local_val?;
         self.locals.push((op_name.text, local_val));
         Some(())
     }

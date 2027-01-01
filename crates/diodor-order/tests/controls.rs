@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use diodor_order::{FreshOrder, RuntimeAllocation, java_hash};
+    use diodor_order::{FreshOrder, Release, RuntimeAllocation, java_hash};
     use serde_json::Value;
 
     const PRELUDE: &str = include_str!("fixtures/loader-prelude.json");
@@ -10,7 +10,7 @@ mod tests {
     fn compute(files: &Value, root: &str) -> FreshOrder {
         let cfg = diodor_config::parse(files["Control.cfg"].as_str().unwrap()).unwrap();
         let files = files.as_object().unwrap();
-        FreshOrder::compute(&cfg, root, |name| {
+        FreshOrder::compute(Release::V1_7_4, &cfg, root, |name| {
             files.get(&format!("{name}.tla")).and_then(Value::as_str)
         })
         .unwrap()
@@ -56,6 +56,44 @@ mod tests {
                 assert_eq!(actual.bucket, number(&expected["bucket"]));
                 assert_eq!(actual.chain, number(&expected["chain"]));
             }
+        }
+    }
+
+    /// Every name that TLC v1.8.0 interns before its Java overrides, whose own
+    /// order differs from run to run.
+    #[test]
+    fn model_checker_controls() {
+        let fixtures: Value =
+            serde_json::from_str(include_str!("fixtures/checker-order-controls.json")).unwrap();
+        let strings = |value: &Value| {
+            let items = value.as_array().unwrap().iter();
+            items
+                .map(|item| item.as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        for arm in fixtures["arms"].as_array().unwrap() {
+            let name = &arm["name"];
+            let release = if arm["trace_module"] == true {
+                Release::V1_8_0
+            } else {
+                Release::V1_8_0WithoutTrace
+            };
+            let config = diodor_config::parse(arm["cfg"].as_str().unwrap()).unwrap();
+            let files = &arm["files"];
+            let resolve = |module: &str| files.get(module).and_then(Value::as_str);
+            let order = FreshOrder::compute(release, &config, "Spec", resolve).unwrap();
+            let expected: Vec<_> = arm["names"].as_str().unwrap().lines().collect();
+            for (position, (actual, wanted)) in order.spellings().zip(&expected).enumerate() {
+                assert_eq!(&actual, wanted, "{name} token {}", position + 1);
+            }
+            assert!(order.spellings().len() >= expected.len(), "{name}");
+            assert_eq!(order.constants(), strings(&arm["constants"]), "{name}");
+            let slots = order.state_slots().iter().map(|slot| slot.name.clone());
+            assert_eq!(
+                slots.collect::<Vec<_>>(),
+                strings(&arm["variables"]),
+                "{name}"
+            );
         }
     }
 
@@ -256,9 +294,10 @@ mod tests {
             let root = sources[files["FpState.tla"].as_str().unwrap()]
                 .as_str()
                 .unwrap();
-            let order =
-                FreshOrder::compute(&cfg, "FpState", |name| (name == "FpState").then_some(root))
-                    .unwrap();
+            let order = FreshOrder::compute(Release::V1_7_4, &cfg, "FpState", |name| {
+                (name == "FpState").then_some(root)
+            })
+            .unwrap();
             let state_fp = order.state_fingerprint(17).unwrap();
             for row in trial["observations"]["states"]
                 .as_object()
@@ -308,7 +347,7 @@ Init == /\ Aa = (AA.foo)
 Next == UNCHANGED <<Aa, BB, z>>
 ===="#;
         let cfg = diodor_config::parse("INIT Init\nNEXT Next").unwrap();
-        let mut order = FreshOrder::compute(&cfg, "SmallProbe", |name| {
+        let mut order = FreshOrder::compute(Release::V1_7_4, &cfg, "SmallProbe", |name| {
             (name == "SmallProbe").then_some(source)
         })
         .unwrap();
@@ -354,7 +393,7 @@ Init == x = Early
 Next == x' = Late
 ===="#;
         let cfg = diodor_config::parse("INIT Init\nNEXT Next").unwrap();
-        let mut order = FreshOrder::compute(&cfg, "DynamicProbe", |name| {
+        let mut order = FreshOrder::compute(Release::V1_7_4, &cfg, "DynamicProbe", |name| {
             (name == "DynamicProbe").then_some(source)
         })
         .unwrap();
@@ -380,7 +419,7 @@ Next == x' = Late
 
         let cfg = diodor_config::parse("INIT Init\nNEXT Next").unwrap();
         let unsupported = "---- MODULE Plain ----\nEXTENDS Missing\nVARIABLE x\n====";
-        let error = FreshOrder::compute(&cfg, "Plain", |name| {
+        let error = FreshOrder::compute(Release::V1_7_4, &cfg, "Plain", |name| {
             (name == "Plain").then_some(unsupported)
         })
         .unwrap_err();
@@ -394,8 +433,10 @@ Next == x' = Late
     fn context_bucket_masks_the_sign_bit_of_the_java_hash() {
         let cfg = diodor_config::parse("").unwrap();
         let source = "---- MODULE Probe ----\nVARIABLE HashProbe\n====";
-        let order =
-            FreshOrder::compute(&cfg, "Probe", |name| (name == "Probe").then_some(source)).unwrap();
+        let order = FreshOrder::compute(Release::V1_7_4, &cfg, "Probe", |name| {
+            (name == "Probe").then_some(source)
+        })
+        .unwrap();
         let entry = order
             .context_entries()
             .iter()
@@ -412,8 +453,10 @@ Next == x' = Late
 
         let cfg = diodor_config::parse("").unwrap();
         let source = "---- MODULE Probe ----\nVARIABLE x\nx == .3\n====";
-        let error = FreshOrder::compute(&cfg, "Probe", |name| (name == "Probe").then_some(source))
-            .unwrap_err();
+        let error = FreshOrder::compute(Release::V1_7_4, &cfg, "Probe", |name| {
+            (name == "Probe").then_some(source)
+        })
+        .unwrap_err();
         let start = error.span.unwrap().start;
         assert_eq!(error.phase, Phase::Syntax);
         assert_eq!(error.module, "Probe");
@@ -439,7 +482,7 @@ CONSTANTS Colors, Lookup(_, _), Unchanged
 Unused == <<"hello\n", "blue", "x">>
 Override == 0
 ===="#;
-        let order = FreshOrder::compute(&cfg, "Untitled", |name| {
+        let order = FreshOrder::compute(Release::V1_7_4, &cfg, "Untitled", |name| {
             (name == "Untitled").then_some(source)
         })
         .unwrap();

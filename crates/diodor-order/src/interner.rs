@@ -26,6 +26,12 @@ impl Interner {
         }
     }
 
+    pub(crate) fn add_table(&mut self, table: &'static str) {
+        for spelling in crate::checker::names(table) {
+            self.intern(spelling);
+        }
+    }
+
     pub(crate) fn token(&self, spelling: &str) -> Option<i32> {
         self.tokens.get(spelling).copied()
     }

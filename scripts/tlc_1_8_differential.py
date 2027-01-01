@@ -965,6 +965,268 @@ Sym == Permutations(Nodes)
     return cases
 
 
+def member_kind_cases() -> list[SpecCase]:
+    """Items that TLC cannot convert to what a set holds."""
+    tests = [
+        ("integer_function", "7", r"[1 .. 2 -> 0 .. 1]"),
+        ("integer_record", "7", "[a : 0 .. 1]"),
+        ("tuple_record", "<<0>>", "[a : 0 .. 1]"),
+        ("record_tuple", "[a |-> 0]", r"(0 .. 1) \X (0 .. 1)"),
+        ("shifted_tuple", r"[i \in 2 .. 3 |-> 0]", r"(0 .. 1) \X (0 .. 1)"),
+        ("empty_record", "<<>>", "[a : 0 .. 1]"),
+        ("listed_record", "<<0>>", "Listed"),
+        ("listed_union", "<<0>>", r"Listed \cup {[b |-> 1]}"),
+        ("later_field", '[a |-> "q", c |-> 0]', "[b : 0 .. 1, a : 0 .. 1]"),
+        ("subset", "<<0>>", r"UNION {[a : 0 .. 1], [b : 0 .. 1]}"),
+        ("intersection", "<<1>>", r"([{1} -> {1}] \cap [a : {1}])"),
+        ("intersection_first", "<<2>>", r"([{1} -> {1}] \cap [a : {1}])"),
+        ("filter", "<<0, 0>>", "Filtered"),
+        ("integer_subset", "7", "SUBSET {1}"),
+    ]
+    return [
+        SpecCase(
+            f"member_kind_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers, Sequences\nVARIABLE x\nListed == [a : 0 .. 1]\nFiltered == {{r \\in [a : 0 .. 1] : r.a = 0}}\nInit == x = {item}\nNext == (x \\in {members} \\/ TRUE) /\\ x' = x\n====\n",
+            "INIT Init\nNEXT Next\n",
+        )
+        for name, item, members in tests
+    ]
+
+
+def stored_set_cases() -> list[SpecCase]:
+    """Whether TLC still converts an item once a variable holds the set."""
+    tests = [
+        ("records", "[a : 0 .. 1]", "<<0, 0>>"),
+        ("record_union", r"[a : 0 .. 1] \cup [b : 0 .. 1]", "<<0, 0>>"),
+        ("record_difference", r"[a : 0 .. 1] \ {[a |-> 0]}", "<<0, 0>>"),
+        ("filter", r"{r \in [a : 0 .. 1] : r.a = 0}", "<<0, 0>>"),
+        ("listed", "{[a |-> 0]}", "<<0, 0>>"),
+        ("empty_records", "[a : {}]", "7"),
+        ("empty", "{}", "7"),
+    ]
+    cases = []
+    for name, members, item in tests:
+        for form, init, following in [
+            ("initial", f"[s |-> {members}]", "x"),
+            ("next", "[s |-> {}]", f"[s |-> {members}]"),
+        ]:
+            cases.append(
+                SpecCase(
+                    f"stored_set_{name}_{form}",
+                    f"---- MODULE Spec ----\nEXTENDS Integers, Sequences\nVARIABLES x, n\nInit == x = {init} /\\ n = 0\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {following}\n        \\/ n = 1 /\\ {item} \\notin x.s /\\ UNCHANGED <<x, n>>\n====\n",
+                    "INIT Init\nNEXT Next\n",
+                )
+            )
+    return cases
+
+
+def stored_part_cases() -> list[SpecCase]:
+    """Items tested against the parts of a set in a variable."""
+    tests = [
+        ("tuples", r'({1} \X {"a"}) \cup ({2} \X {1})', r"<<2, 2>> \in x"),
+        ("records", r"[a : {1}, b : {1}] \cup [c : {1}]", r'[a |-> 2, b |-> "s"] \in x'),
+        ("key_order", '[{"a", "b"} -> {1}]', r'("b" :> "bad" @@ "a" :> 2) \in x'),
+        ("model_power_set", "SUBSET {1}", r"m \in x"),
+        ("difference", "[a : {0, 1}]", r"<<0>> \in (x \ x)"),
+        ("empty_difference", r"[a : {0}] \ [a : {0}]", r"<<0>> \in x"),
+        ("union_unread", "[a : {1}]", r'{} \subseteq UNION {x, {[a |-> "q"]}}'),
+        ("union_same_size", "{}", r'[a |-> 1] \in UNION {[a : {1}], [a : {"q"}]}'),
+        ("union_large", "{}", r"1 \in UNION ({1 .. 1000000000})"),
+        ("filter_unlisted", "{}", r"3 \in {i \in UNION {1 .. 2} : 1 \div (i - n - 1) = 0}"),
+        ("filter_first", "Filtered", r"<<0, 0>> \in UNION {Filtered, {[a |-> 0]}}"),
+        ("filter_second", "Filtered", r"<<0, 0>> \in UNION {{[a |-> 1]}, Filtered}"),
+        ("subset_union", "{}", r'([a : {1}] \cup [a : {"q"}]) \subseteq x'),
+        ("finite_union", "[a : {1}]", r'IsFiniteSet(SUBSET UNION {x, {[a |-> "q"]}})'),
+        ("finite_empty", "{}", r"IsFiniteSet({} \X Int)"),
+        ("finite_large", "{}", r"~IsFiniteSet((SUBSET (1 .. 65)) \X Int)"),
+        ("empty_domain", "{}", r"Cardinality([({} \X {1}) -> {}]) = 1"),
+        ("finite_filter", "{}", r"IsFiniteSet({i \in Int : i < 3})"),
+        ("constant_filter", "Filtered", r"<<0, 0>> \in Filtered"),
+        ("union_equal", "UNION {{}, [a : {}]}", r"1 \in x"),
+        ("union_reduced", r"({1} \cup [a : {1}]) \ {1}", r"1 \in x"),
+        ("listed_and_empty", r"{1} \cup [a : {}]", r"2 \in x"),
+        ("product_and_empty", r"((1 .. 8) \X (1 .. 6)) \cup [a : {}]", r"<<1, 9>> \in x"),
+        ("equal_listed_first", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {{[a |-> 0]}, x}"),
+        ("equal_listed_last", "[a : {0}]", r"[i \in 0 .. 1 |-> 0] \in UNION {x, {[a |-> 0]}}"),
+    ]
+    return [
+        SpecCase(
+            f"stored_part_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers, FiniteSets, TLC\nCONSTANT m\nVARIABLES n, x\nFiltered == {{r \\in [a : 0 .. 1] : r.a = 0}}\nInit == n = 0 /\\ x = {{}}\nNext == \\/ n = 0 /\\ n' = 1 /\\ x' = {value}\n        \\/ n = 1 /\\ ~({test}) /\\ UNCHANGED <<n, x>>\n====\n",
+            "CONSTANT m = m\nINIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, value, test in tests
+    ] + [
+        SpecCase(
+            "stored_part_range",
+            "---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 1\nNext == x' = 2 /\\ (x = 1 \\/ x \\notin UNION {{1}, [a : {}]})\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        ),
+        SpecCase(
+            "stored_part_view",
+            "---- MODULE Spec ----\nVARIABLE x\nInit == x = [a : {}]\nNext == x' = x\nV == IF 1 \\in x THEN 1 ELSE 0\n====\n",
+            "INIT Init\nNEXT Next\nVIEW V\nCHECK_DEADLOCK FALSE\n",
+        ),
+        SpecCase(
+            "stored_part_nested_filter",
+            "---- MODULE Spec ----\nVARIABLES x, y\nInit == x = [a : {1}] /\\ y = <<>>\nNext == x' = x /\\ y' = <<{r \\in x : FALSE}>>\nInv == y = <<>> \\/ 1 \\notin y[1]\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+    ]
+
+
+def action_order_cases() -> list[SpecCase]:
+    """Conditions after the last assignment, and errors before a false one."""
+    way = r"(x = 0 \/ g[x] > 1)"
+    actions = [
+        ("tested", rf"x' = 0 /\ UNCHANGED <<y, f>> /\ {way}"),
+        ("tested_exists", r"x' = 0 /\ UNCHANGED <<y, f>> /\ \E i \in 0 .. 1 : i = 0 \/ g[i + 5] = 1"),
+        ("tested_unchanged", rf"UNCHANGED <<x, y, f>> /\ {way}"),
+        ("tested_split", rf"f' = [f EXCEPT ![x] = 0] /\ UNCHANGED <<x, y>> /\ {way}"),
+        ("followed", rf"{way} /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("followed_unchanged", rf"x' = 0 /\ {way} /\ UNCHANGED <<y, f>>"),
+        ("followed_exists", rf"(\E v \in 0 .. 1 : x' = 0 /\ {way}) /\ UNCHANGED <<y, f>>"),
+        ("counted", r"x' = 0 /\ (x = 0 \/ x < 5) /\ UNCHANGED <<y, f>>"),
+        ("not_counted", r"x' = 0 /\ UNCHANGED <<y, f>> /\ (x = 0 \/ x < 5)"),
+        ("error_first", r"x' = 0 /\ y' = f[x + 3] /\ x = 9 /\ UNCHANGED f"),
+        ("error_later", r"x = 9 /\ x' = 0 /\ y' = f[x + 3] /\ UNCHANGED f"),
+        ("tested_box", r"x' = 0 /\ UNCHANGED <<y, f>> /\ [x = 0]_(1 \div 0)"),
+        ("counted_box", r"x' = 0 /\ [x' = 0]_x /\ UNCHANGED <<y, f>>"),
+        ("not_counted_box", r"x' = 0 /\ UNCHANGED <<y, f>> /\ [x' = 0]_x"),
+        ("member_before_false", r"y \in 3 /\ x = 2 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("type_before_false", r'''x' = 0 /\ y = "a" /\ x > 1 /\ UNCHANGED <<y, f>>'''),
+        ("exists_counted", r"(\E i \in 0 .. 2 : i > 0) /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("exists_error", r"(\E i \in 0 .. 1 : i = 0 \/ i \in 3) /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("let_counted", r"(LET P == \E i \in 0 .. 1 : i >= 0 IN P) /\ x' = 1 /\ y' = 0 /\ f' = [f EXCEPT ![1] = 1]"),
+        ("argument_counted", r"Same(\E i \in 0 .. 1 : i >= 0) /\ x' = 1 /\ y' = 0 /\ f' = [f EXCEPT ![1] = 1]"),
+        ("argument_error", r"Same(x = 0 \/ g[x] > 1) /\ y = 9 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+        ("leading_error", r"((f[1] >= 0 \/ g[x] > 1) /\ f[2] = 1 /\ x' = 0 /\ UNCHANGED <<y, f>>) \/ (f[1] = 0 /\ x' = 0 /\ y' = 0 /\ f' = [f EXCEPT ![1] = 1])"),
+        ("guard_error_first", r"f[x + 3] = 0 /\ x = 9 /\ x' = 0 /\ UNCHANGED <<y, f>>"),
+    ]
+    return [
+        SpecCase(
+            f"action_order_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, y, f\ng == [i \\in 1 .. 2 |-> i]\nSame(k) == k\nInit == x = 0 /\\ y = 0 /\\ f = [i \\in 0 .. 2 |-> 0]\nNext == {action}\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, action in actions
+    ] + [
+        SpecCase(
+            "action_order_operator_assigns",
+            '---- MODULE Spec ----\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nSet(v, w) == v = w\nNext == (y = 0 \\/ y = "a") /\\ x = 2 /\\ Set(x\', 0) /\\ UNCHANGED y\n====\n',
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        ),
+        SpecCase(
+            "action_order_parameter_unchanged",
+            '---- MODULE Spec ----\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nSet(v, w) == v\' = w\nNext == ((x\' = 1 /\\ x = 0) \\/ (Set(y, "a") /\\ x\' = 2 /\\ FALSE)) /\\ UNCHANGED y\n====\n',
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        ),
+        SpecCase(
+            "action_order_later_unchanged",
+            '---- MODULE Spec ----\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == ((x\' = 1 /\\ y\' = 1 /\\ "a" = 1) \\/ (x\' = 2 /\\ y\' = 0)) /\\ UNCHANGED y\n====\n',
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+    ]
+
+
+def evaluated_part_cases() -> list[SpecCase]:
+    """Parts that TLC evaluates although the result does not depend on them."""
+    conditions = [
+        ("union_kinds", r'{} \subseteq UNION {{x}, {"a"}}'),
+        ("union_infinite", r"x \in UNION {Nat, {5}}"),
+        ("union_model", r"m \in UNION {{m}, 0 .. 3}"),
+        ("cup_listed_first", r'x \in Nat \cup {"a"}'),
+        ("cup_model", r"x \in Nat \cup {m}"),
+        ("domain", r"DOMAIN [i \in 1 .. 3 |-> 1 \div x] = 1 .. 3"),
+        ("union_int", r"x \in UNION {Int, Nat}"),
+        ("union_infinite_unread", r"{} \subseteq UNION {Nat, {5}}"),
+        ("union_interval", r'x \in UNION {1 .. 5000, {"a"}}'),
+        ("union_nested", r'{1} \in UNION {{{1}}, {{"a"}}}'),
+        ("cap_unlisted", r"{} \subseteq ((SUBSET {x}) \cap STRING)"),
+        ("domain_powerset", r"{} \subseteq DOMAIN [t \in SUBSET {1} |-> 1 \div x]"),
+        ("domain_union", r"{} \subseteq DOMAIN [i \in UNION {1 .. 1, 2 .. 2} |-> 1 \div x]"),
+        ("domain_mixed", r"{} \subseteq DOMAIN [i \in 1 .. 2, t \in SUBSET {1} |-> 1 \div x]"),
+        ("domain_filter", r"{} \subseteq DOMAIN [i \in {j \in 1 .. 2 : j > 0} |-> 1 \div x]"),
+        ("domain_large", r"<<1, 1>> \in DOMAIN [p \in (1 .. 50000) \X (1 .. 50000) |-> 0]"),
+        ("choose_filtered", r"(CHOOSE t \in {u \in SUBSET {1, 2, 3} : x = 0} : t = {1, 2} \/ t = {3}) = {3}"),
+        ("choose_constant", r"(CHOOSE t \in {u \in SUBSET {1, 2, 3} : u = {1, 2} \/ u = {3}} : x = x) = {3}"),
+        ("domain_record", r'DOMAIN [a |-> [i \in {1} |-> 1 \div x]] = {"a"}'),
+        ("domain_except", r"DOMAIN [[i \in 1 .. 2 |-> 1 \div (x + i - 2)] EXCEPT ![1] = 5] = 1 .. 2"),
+        ("domain_same_value", r"1 \in DOMAIN [i \in 1 .. 20000000 |-> 1 \div (x + 1)]"),
+        ("union_overflow", r"{} \in UNION {{x}, SUBSET (1 .. 31)}"),
+        ("union_too_large", r"1 \notin UNION {{x}, [1 .. 100 -> 0 .. 1]}"),
+        ("union_nested_early", r"LET w == {1} \cup {p \in UNION {1 .. 60} : (LET u == {p} \cup {q \in UNION {1 .. 30000} : q # x} IN p \in u) /\ x < 1} IN 1 \in w"),
+        ("union_repeated", r"\A i \in 1 .. 200 : <<1, 1>> \in ({<<1, 1>>} \cup {p \in (1 .. 1000) \X (1 .. 1000) : TRUE})"),
+        ("union_filter", r'<<"q", x>> \notin ({p \in {0} \X {0} : FALSE} \cup {<<0>>})'),
+        ("domain_pattern", r"DOMAIN [<<a, b>> \in 1 .. 70000 |-> a] # {}"),
+        ("domain_recursive", r"LET f[i \in 1 .. 3] == IF i = 1 THEN 1 ELSE f[1] + 1 \div x IN DOMAIN f = 1 .. 3"),
+    ]
+    return [
+        SpecCase(
+            f"evaluated_part_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nCONSTANT m\nVARIABLE x\nInit == x = 0\nNext == (({condition}) \\/ x = 0) /\\ x' = 1\n====\n",
+            "CONSTANT m = m\nINIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, condition in conditions
+    ]
+
+
+def typed_kind_cases() -> list[SpecCase]:
+    """Items that TLC cannot convert, in specifications for the typed engine."""
+    tests = [
+        ("wide", 5000, r"UNION {{0}, [a : {}]}"),
+        ("filter", 2, r"{y \in {0} \cup [a : {}] : y = 0}"),
+    ]
+    return [
+        SpecCase(
+            f"typed_kind_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x < {most} /\\ (x = 0 \\/ x \\notin {items}) /\\ x' = x + 1\n====\n",
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, most, items in tests
+    ]
+
+
+def initial_count_cases() -> list[SpecCase]:
+    """How often TLC generates an initial state."""
+    inits = [
+        ("complete", r"x = 0 /\ (TRUE \/ TRUE)"),
+        ("incomplete", r"(TRUE \/ TRUE) /\ x = 0"),
+        ("complete_exists", r"x \in 0 .. 1 /\ (\E i \in 0 .. 3 : i < 2)"),
+        ("union_intervals", r"x \in UNION {0 .. 1, 1 .. 2}"),
+        ("union_listed", r"x \in UNION {{0, 1}, {1, 2}}"),
+        ("union_named", r"LET n == 0 u == UNION {n .. 1, 1 .. 2} IN x \in u"),
+        ("union_long", r"x \in UNION (1 .. 100000000)"),
+    ]
+    return [
+        SpecCase(
+            f"initial_count_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLE x\nInit == {init}\nNext == x' = x\n====\n",
+            "INIT Init\nNEXT Next\n",
+        )
+        for name, init in inits
+    ]
+
+
+def string_order_cases() -> list[SpecCase]:
+    """TLC interns the names of its trace module before the specification's."""
+    sets = [
+        ("trace_module", '"c", "d"'),
+        ("parameter", '"q", "p"'),
+        ("state", '"ready", "state", "level"'),
+        ("own_first", '"y1", "x1", "z1"'),
+        ("quoted", '"mine", "console", "Assertion failed"'),
+    ]
+    return [
+        SpecCase(
+            f"string_order_{name}",
+            f"---- MODULE Spec ----\nEXTENDS Integers\nVARIABLES x, left\nInit == x = \"none\" /\\ left = {{{elements}}}\nNext == left # {{}} /\\ x' = (CHOOSE s \\in left : TRUE) /\\ left' = left \\ {{x'}}\nInv == x \\notin {{{elements.split(', ')[-1]}}} \\/ left = {{}}\n====\n",
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+        for name, elements in sets
+    ]
+
+
 def reached_error_cases() -> list[SpecCase]:
     """Errors in a part that does not decide the result, reached at x = 2."""
     failing = "<<1, 1>>[x + 1]"
@@ -1228,6 +1490,14 @@ def main() -> int:
         + bag_cases()
         + branching_cases()
         + reached_error_cases()
+        + string_order_cases()
+        + member_kind_cases()
+        + stored_set_cases()
+        + evaluated_part_cases()
+        + typed_kind_cases()
+        + stored_part_cases()
+        + action_order_cases()
+        + initial_count_cases()
         + repeated_element_cases()
         + generated_cases(32)
         + mixed_symmetry_cases(32)

@@ -63,6 +63,7 @@ fn clone_worker_const_in(
     out
 }
 
+use super::compiled::strip_groups as strip_group;
 use crate::environment::{Binding, BindingId, Scope, Target};
 use crate::operators::Lookup;
 use crate::{Context, Environment, Evaluator, ValueFrame};
@@ -1402,10 +1403,11 @@ fn eval_contains_const(
     native: Native<'_>,
 ) -> Option<bool> {
     let set = slots.get(*slot)?.as_ref()?;
-    if set.is_empty_set() {
+    let converts = set.origin().converts();
+    if set.is_empty_set() && !converts {
         return Some(*negate);
     }
-    if let Some(n) = value.as_int() {
+    if let Some(n) = value.as_int().filter(|_| !converts) {
         if let Some((lo, hi)) = set.contiguous_int_bounds() {
             return Some((n >= lo && n <= hi) ^ *negate);
         }
@@ -1954,13 +1956,12 @@ pub(super) fn eval_union_singleton_miss_in(
     if set.kind() != Kind::Set || set.interval_bounds().is_some() {
         return None;
     }
-    let result = if set.is_empty_set() {
-        Value::set([item])
-    } else if native.contains(set, &item).ok()? {
+    let result = if native.contains(set, &item).ok()? {
         set.clone()
     } else {
         set.set_insert(item)?
     };
+    let result = result.grown_from(set);
     if cache_id != 0
         && let Some(addr) = set.arc_ptr_addr()
     {
@@ -2022,13 +2023,6 @@ fn as_binary<'a, 'src>(
         }
         _ => None,
     }
-}
-
-fn strip_group<'ast, 'src>(mut expr: &'ast Expr<'src>) -> &'ast Expr<'src> {
-    while let ExprKind::Group(inner) = &expr.kind {
-        expr = inner;
-    }
-    expr
 }
 
 fn resolved_state_slot(
@@ -2275,6 +2269,9 @@ fn compile_const_set_filter<'ast, 'src>(
 ) -> Option<ConstSetFilterSpec> {
     let (elems, guards) =
         collect_set_filter_items(bound, predicate, environment, scope, native, depth)?;
+    // TLC does not list a filter over a set that it does not list.
+    let domain = eval_const_value(strip_group(&bound.domain), environment, scope, native)?;
+    let origin = domain.origin().filtered().stored();
     let subset_count = 1_usize.checked_shl(u32::try_from(elems.len()).ok()?)?;
     let mut subsets = Vec::with_capacity(subset_count);
     for mask in 0..subset_count {
@@ -2284,7 +2281,7 @@ fn compile_const_set_filter<'ast, 'src>(
                 items.push(elem.clone());
             }
         }
-        subsets.push(Value::set(items));
+        subsets.push(Value::set(items).with_origin(origin));
     }
     let count = u64::try_from(subsets.len()).unwrap_or(0);
     Some(ConstSetFilterSpec {
@@ -2362,7 +2359,7 @@ fn eval_slot_diff_const(
         }
     }
     match found {
-        Some(idx) => set.set_remove_raw(idx),
+        Some(idx) => Some(set.set_remove_raw(idx)?.shrunk_from(set)),
         None => Some(set.clone()),
     }
 }

@@ -315,6 +315,7 @@ Check options:
   -coverage, --coverage MINUTES  Source-location coverage report interval (unsupported)
   -continue, --continue          Request continuation after a violation (unsupported)
   -lncheck, --lncheck final      Check temporal properties after safety (the default)
+  -noGenerateSpecTE              Order strings as TLC does with this flag
   -V, --version                  Print version and exit
   -h, --help                     Show this help (use `<command> --help` for subcommand help)
 
@@ -362,6 +363,7 @@ Options:
   -coverage, --coverage MINUTES  Source-location coverage report interval (unsupported)
   -continue, --continue          Request continuation after a violation (unsupported)
   -lncheck, --lncheck final      Check temporal properties after safety (the default)
+  -noGenerateSpecTE              Order strings as TLC does with this flag
   -h, --help                     Show this help
 
 Config resolution:
@@ -589,19 +591,8 @@ pub(crate) fn prepare_startup(
     order: &mut diodor_order::FreshOrder,
 ) -> (Result<bool, diodor_model::StartupError>, Vec<String>) {
     order.start_runtime();
-    let mut constants: Vec<_> = order
-        .context_entries()
-        .iter()
-        .filter(|entry| entry.kind == diodor_order::SymbolKind::Constant)
-        .collect();
-    // ModuleNode reverses the constant declarations returned by Hashtable.
-    constants.sort_unstable_by_key(|entry| (entry.bucket, std::cmp::Reverse(entry.chain)));
-    let names: Vec<_> = constants
-        .into_iter()
-        .map(|entry| entry.name.as_str())
-        .collect();
     let mut evaluator = diodor_eval::Evaluator::new(order.native());
-    let startup = model.prepare_startup_in_order(&mut evaluator, &names);
+    let startup = model.prepare_startup_in_order(&mut evaluator, &order.constants());
     let startup = startup.and_then(|serial_effects| {
         order
             .intern_first_action()

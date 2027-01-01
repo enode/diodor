@@ -9,7 +9,9 @@ mod fingerprint;
 mod format;
 mod integer;
 mod key;
+mod members;
 mod native;
+mod shape;
 mod symmetry;
 mod worker_caches;
 
@@ -20,7 +22,9 @@ pub use integer::{
     ArithmeticError, ArithmeticOp, LiteralError, arithmetic, negate, parse_integer_literal,
 };
 pub use key::{ValueKey, compare_value, equal_value, fast_hash_value, hash_value, repr_hash_value};
+pub use members::{Members, Origin};
 pub use native::{Enumeration, Native, SetBindingOrder, SetElements, TextOrder};
+pub use shape::Shape;
 pub use symmetry::{
     ExactSymRep, FlatSlotSpec, ModelPermutation, PackedSlotIds, ParentOrbitSig, SymmetryError,
     SymmetryGroup, ViewState,
@@ -238,6 +242,8 @@ pub(crate) struct MapDomain {
     pub(crate) int_range: Option<IntRange>,
     pub(crate) atom_pos: Option<Box<AtomPos>>,
     pub(crate) sym_flags: u8,
+    /// Whether a key is or holds a set for which TLC can fail to convert an item.
+    pub(crate) keys_convert: bool,
 }
 
 impl MapDomain {
@@ -283,6 +289,7 @@ impl MapDomain {
         } else {
             slice_sym_flags(&raw)
         };
+        let keys_convert = kind != Kind::Record && raw.iter().any(Value::holds_converting);
         Ok(Self {
             keys: raw,
             canonical,
@@ -291,6 +298,7 @@ impl MapDomain {
             int_range,
             atom_pos,
             sym_flags,
+            keys_convert,
         })
     }
 
@@ -330,6 +338,7 @@ impl MapDomain {
             int_range: self.int_range,
             atom_pos: self.atom_pos.clone(),
             sym_flags: self.sym_flags,
+            keys_convert: self.keys_convert,
         }
     }
 }
@@ -821,39 +830,7 @@ pub(crate) struct SetData {
     pub(crate) sym_flags: u8,
     pub(crate) key_range: Option<IntRange>,
     pub(crate) hash: u64,
-}
-
-impl SetData {
-    const fn with_flags(
-        elements: Indexed<Value>,
-        normalized: bool,
-        sym_flags: u8,
-        key_range: Option<IntRange>,
-        hash: u64,
-    ) -> Self {
-        Self {
-            elements,
-            normalized,
-            sym_flags,
-            key_range,
-            hash,
-        }
-    }
-
-    fn new(
-        elements: Indexed<Value>,
-        normalized: bool,
-        key_range: Option<IntRange>,
-        hash: u64,
-    ) -> Self {
-        let sym_flags = set_sym_flags(&elements.raw);
-        Self::with_flags(elements, normalized, sym_flags, key_range, hash)
-    }
-
-    #[inline]
-    pub(crate) const fn has_model_atom(&self) -> bool {
-        (self.sym_flags & SYM_HAS_MODEL) != 0
-    }
+    pub(crate) origin: Origin,
 }
 
 #[derive(Clone, Debug)]
@@ -1374,9 +1351,7 @@ impl Value {
         new_raw.extend_from_slice(raw);
         new_raw.push(item);
         let elements = Indexed::lazy_unique(new_raw.into_boxed_slice());
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             native::set_index::record_set_append_prov(&child, data, raw.len(), &[raw.len()]);
         }
@@ -1435,9 +1410,7 @@ impl Value {
             && matches!(added[0].0, Repr::Record(_));
         let sym_flags = data.sym_flags | slice_sym_flags(added) | SYM_UNSAFE_SELF_CMP;
         let elements = Indexed::lazy_unique(new_raw.into_boxed_slice());
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             let mut added_raw = [0_usize; native::set_index::MAX_APPEND_PROV_ADDED];
             for (i, slot) in added_raw.iter_mut().enumerate().take(added.len()) {
@@ -1486,9 +1459,7 @@ impl Value {
             (_, Some(range)) => key::hash_int_range(range),
             (Some(_), None) => key::hash_set_data(&elements, None),
         };
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             native::set_index::record_set_append_prov(
                 &child,
@@ -1585,9 +1556,7 @@ impl Value {
             (_, Some(range)) => key::hash_int_range(range),
             (Some(_), None) => key::hash_set_data(&elements, None),
         };
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             native::set_index::record_set_append_prov(&child, data, raw.len(), &[raw.len()]);
         }
@@ -1618,9 +1587,7 @@ impl Value {
                 (_, Some(range)) => key::hash_int_range(range),
                 (Some(_), None) => key::hash_set_data(&elements, None),
             };
-            let child = Arc::new(SetData::with_flags(
-                elements, false, sym_flags, key_range, hash,
-            ));
+            let child = data.grown(elements, sym_flags, key_range, hash);
             if record_prov {
                 native::set_index::record_set_append_prov(&child, data, raw.len(), &[raw.len()]);
             }
@@ -1691,9 +1658,7 @@ impl Value {
         let elements = Indexed::eager(new_raw.into_boxed_slice(), canonical);
         let key_range = key::contiguous_range(&elements);
         let hash = key::hash_set_data(&elements, key_range);
-        let child = Arc::new(SetData::with_flags(
-            elements, false, sym_flags, key_range, hash,
-        ));
+        let child = data.grown(elements, sym_flags, key_range, hash);
         if record_prov {
             native::set_index::record_set_append_prov(
                 &child,
@@ -2195,17 +2160,18 @@ impl Value {
                     CanonicalState::Sorted(c) => CanonicalState::Sorted(Arc::from(c.as_ref())),
                     CanonicalState::LazyUnique => CanonicalState::LazyUnique,
                 };
-                Self(Repr::Set(Arc::new(SetData::with_flags(
-                    Indexed {
+                Self(Repr::Set(Arc::new(SetData {
+                    elements: Indexed {
                         raw,
                         unique_len: s.elements.unique_len,
                         canonical,
                     },
-                    s.normalized,
-                    s.sym_flags,
-                    s.key_range,
-                    s.hash,
-                ))))
+                    normalized: s.normalized,
+                    sym_flags: s.sym_flags,
+                    key_range: s.key_range,
+                    hash: s.hash,
+                    origin: s.origin,
+                })))
             }
             Repr::Tuple(t) => Self(Repr::Tuple(Arc::new(TupleData {
                 elements: t.elements.iter().map(Self::deep_clone_unique).collect(),
@@ -2293,6 +2259,7 @@ impl Value {
         match (&self.0, &other.0) {
             (Repr::Set(a), Repr::Set(b)) => {
                 a.normalized == b.normalized
+                    && a.origin == b.origin
                     && a.key_range == b.key_range
                     && indexed_same_representation(
                         &a.elements,

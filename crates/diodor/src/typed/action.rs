@@ -9,7 +9,7 @@ use diodor_syntax::{CaseArm, Expr, ExprKind, OperatorKind, QuantifierBindings, Q
 
 use super::compile::{Compiler, Place, Successor};
 use super::distinct::Form;
-use super::expr::Rows;
+use super::expr::Joined;
 use super::graph::Node;
 use super::scope::{Binding, Callee, Flags, declaration, define, find, ungroup};
 use super::value::Val;
@@ -88,6 +88,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         if place.successor.iter().all(Option::is_some) {
             return self.guard(expr, place, then);
         }
+        let inside = place.in_action();
         match &expr.kind {
             ExprKind::Group(inner) => self.action(inner, place, then),
             ExprKind::Let { definitions, body } => {
@@ -97,7 +98,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             ExprKind::Junction { kind, items } => {
                 let operands: Vec<_> = items.iter().map(|item| &item.operand).collect();
                 if *kind == OperatorKind::And {
-                    self.in_turn(&operands, place, then)
+                    self.in_turn(&operands, &inside, then)
                 } else {
                     self.any_of(&operands, place, then)
                 }
@@ -115,12 +116,12 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 let condition = self.condition(condition, place)?;
                 self.either(
                     condition,
-                    |this, then| this.action(then_branch, place, then),
-                    |this, then| this.action(else_branch, place, then),
+                    |this, then| this.action(then_branch, &inside, then),
+                    |this, then| this.action(else_branch, &inside, then),
                     then,
                 )
             }
-            ExprKind::Case { arms, other } => self.arms(arms, other.as_deref(), place, then),
+            ExprKind::Case { arms, other } => self.arms(arms, other.as_deref(), &inside, then),
             ExprKind::Quantifier {
                 kind,
                 bindings: QuantifierBindings::Bounded(bounds),
@@ -134,6 +135,9 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                     return Ok(Step::Times(times.node, Box::new(step)));
                 }
                 let rows = self.rows(bounds, place)?;
+                let mut domains = bounds.iter().map(|bound| &bound.domain);
+                let splits = domains.all(|domain| self.reads_nothing(domain, &place.scope));
+                let place = if splits { place } else { &inside };
                 self.elements(*kind, rows, body, place, then)
             }
             _ => self.named(expr, place, then),
@@ -148,13 +152,14 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         then: Then<'_, 'm, 'p, 'n, L>,
     ) -> Result<Step<L>> {
         match operator {
-            OperatorKind::And => self.in_turn(&[left, right], place, then),
+            OperatorKind::And => self.in_turn(&[left, right], &place.in_action(), then),
             OperatorKind::Or => self.any_of(&[left, right], place, then),
             OperatorKind::Implies => {
                 let condition = self.condition(left, place)?;
+                let inside = place.in_action();
                 self.either(
                     condition,
-                    |this, then| this.action(right, place, then),
+                    |this, then| this.action(right, &inside, then),
                     |this, then| then(this, &place.successor),
                     then,
                 )
@@ -194,7 +199,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             | ExprKind::Call { name, arguments } => (name.text, arguments.as_slice()),
             ExprKind::Identifier(name) => {
                 match find(&place.scope, name).map(|frame| frame.binding.clone()) {
-                    Some(Binding::Lazy(lazy)) if !self.evaluated_first(&lazy) => (*name, none),
+                    Some(Binding::Lazy(lazy)) if !lazy.is_value => (*name, none),
                     _ => return self.guard(expr, place, then),
                 }
             }
@@ -206,8 +211,15 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 body,
                 scope,
             } => {
-                let scope = self.pass(&parameters, arguments, &scope, &place.scope)?;
-                self.action(body, &place.within(scope), then)
+                // TLC evaluates the arguments first only while it splits the
+                // relation, and stops splitting if one reads a variable.
+                let mut read = arguments.iter();
+                let splits =
+                    place.splits && read.all(|argument| self.reads_nothing(argument, &place.scope));
+                let scope = self.pass_as(&parameters, arguments, &scope, &place.scope, splits)?;
+                let mut inside = place.within(scope);
+                inside.splits = splits;
+                self.action(body, &inside, then)
             }
             Callee::Standard(_) => self.guard(expr, place, then),
         }
@@ -292,6 +304,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 scope: place.scope.clone(),
                 successor: Rc::clone(successor),
                 primed: false,
+                splits: false,
             };
             this.in_turn(rest, &place, then)
         })
@@ -313,7 +326,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
     fn elements<L>(
         &mut self,
         kind: QuantifierKind,
-        Rows { rows, failure }: Rows<'m, 'p>,
+        Joined { rows, failure, .. }: Joined<'m, 'p>,
         body: &'m Expr<'p>,
         place: &Place<'m, 'p>,
         then: Then<'_, 'm, 'p, 'n, L>,
@@ -505,6 +518,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 scope: place.scope.clone(),
                 successor: Rc::clone(successor),
                 primed: false,
+                splits: false,
             };
             this.all_unchanged(rest, &place, then)
         })

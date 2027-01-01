@@ -1,8 +1,12 @@
-//! Ordering for the TLC 1.7.4 first-step observer's fresh `FastTool` load.
+//! The order in which TLC first sees each string, which decides how it sorts them.
+//!
+//! [`Release`] selects TLC v1.8.0's model checker, with or without the trace module
+//! that it adds, or the fresh `FastTool` of TLC v1.7.4's first-step observer.
 //!
 //! Callers supply parsed CFG and the root's TLA+ source closure. This is a
 //! startup ordering component. The evaluator owns allocation during execution.
 
+mod checker;
 mod context;
 mod graph;
 mod interner;
@@ -23,6 +27,32 @@ use std::{
 use context::{Context, Symbol};
 use graph::{Graph, Unit};
 use interner::Interner;
+
+/// Whose startup to reproduce.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Release {
+    /// The `FastTool` of TLC v1.7.4.
+    V1_7_4,
+    /// The model checker of TLC v1.8.0, which adds a module of its own to the
+    /// root module, for writing a trace.
+    #[default]
+    V1_8_0,
+    /// The same with `-noGenerateSpecTE`, which leaves that module out.
+    V1_8_0WithoutTrace,
+}
+
+impl Release {
+    const fn trace_module(self) -> Option<&'static str> {
+        match self {
+            Self::V1_8_0 => Some(checker::TRACE_MODULE),
+            Self::V1_7_4 | Self::V1_8_0WithoutTrace => None,
+        }
+    }
+
+    fn module(self, name: &str) -> Option<&'static checker::Module> {
+        checker::module(name).filter(|_| self != Self::V1_7_4)
+    }
+}
 
 /// Startup stage that detected an ordering failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -150,6 +180,7 @@ pub struct FreshOrder {
     context_entries: Vec<ContextEntry>,
     context_capacity: usize,
     context_threshold: usize,
+    release: Release,
 }
 
 impl FreshOrder {
@@ -172,29 +203,16 @@ impl FreshOrder {
     /// Panics if an allocation exceeds the positive `i32` token range or if
     /// a state variable reaches the completed context without an intern token.
     pub fn compute<'a>(
+        release: Release,
         config: &Config,
         root: &str,
         resolve: impl FnMut(&str) -> Option<&'a str>,
     ) -> Result<Self, Diagnostic> {
         let (mut interner, model_values) = cfg_order(config);
-        let graph = Graph::load(root, resolve)?;
-        interner.add(pinned::BOOTSTRAP);
-        interner.intern("@");
-        for (index, name) in graph.discovery.iter().enumerate() {
-            match &graph.units[name] {
-                Unit::Standard(standard) => interner.add(standard.syntax),
-                Unit::Local { source, module } => {
-                    syntax::intern_module(&mut interner, source, module, index == 0)?;
-                }
-            }
-            if index == 0 {
-                interner.intern("--unknown--");
-            }
-        }
-
-        interner.add(pinned::GENERATOR_BOOTSTRAP);
+        let graph = Graph::load(release, root, resolve)?;
+        intern_sources(&mut interner, &graph, release)?;
         let contexts = build_semantic_contexts(&mut interner, &graph)?;
-        intern_standard_overrides(&mut interner, &graph);
+        intern_standard_overrides(&mut interner, &graph, release);
         let context = &contexts[root];
         let state_slots: Vec<_> = context
             .slots()
@@ -229,6 +247,7 @@ impl FreshOrder {
             semantic_order: graph.semantic,
             context_capacity,
             context_threshold,
+            release,
         })
     }
 
@@ -268,7 +287,13 @@ impl FreshOrder {
     ///
     /// Returns an error if the caller cannot allocate the action's token.
     pub fn intern_first_action(&self) -> Result<(), ValueError> {
-        self.native().runtime_string("UnnamedAction").map(|_| ())
+        self.native().runtime_string("UnnamedAction")?;
+        if self.release != Release::V1_7_4 && self.semantic_order.iter().any(|name| name == "TLC") {
+            for name in checker::names(checker::STATISTICS) {
+                self.native().runtime_string(name)?;
+            }
+        }
+        Ok(())
     }
 
     /// Names in startup allocation order. The first name has token 1.
@@ -301,6 +326,25 @@ impl FreshOrder {
     #[must_use]
     pub fn context_entries(&self) -> &[ContextEntry] {
         &self.context_entries
+    }
+    /// Returns the specification's constants in the order in which TLC evaluates
+    /// them.
+    #[must_use]
+    pub fn constants(&self) -> Vec<&str> {
+        let own = checker::module(checker::TRACE_MODULE).map_or(&[][..], |module| module.symbols);
+        let added = self.release.trace_module().map_or(&[][..], |_| own);
+        let mut constants: Vec<_> = self
+            .context_entries
+            .iter()
+            .filter(|entry| entry.kind == SymbolKind::Constant)
+            .filter(|entry| added.iter().all(|(name, _)| *name != entry.name))
+            .collect();
+        // ModuleNode reverses the constant declarations returned by Hashtable.
+        constants.sort_unstable_by_key(|entry| (entry.bucket, std::cmp::Reverse(entry.chain)));
+        constants
+            .into_iter()
+            .map(|entry| entry.name.as_str())
+            .collect()
     }
     /// Returns the bucket count of the completed root context.
     #[must_use]
@@ -437,6 +481,44 @@ fn cfg_literal<'a>(
     }
 }
 
+/// Names in the order in which TLC reads the modules.
+fn intern_sources(
+    interner: &mut Interner,
+    graph: &Graph<'_>,
+    release: Release,
+) -> Result<(), Diagnostic> {
+    let current = release != Release::V1_7_4;
+    if current {
+        interner.add_table(checker::BOOTSTRAP);
+    } else {
+        interner.add(pinned::BOOTSTRAP);
+    }
+    interner.intern("@");
+    for (index, name) in graph.discovery.iter().enumerate() {
+        match &graph.units[name] {
+            Unit::Standard(standard) => interner.add(standard.syntax),
+            Unit::Checker(module) => interner.add_table(module.syntax),
+            Unit::Local { source, module, .. } => {
+                let classes = pinned::SYNTAX_CLASSES.iter().copied();
+                let classes = classes
+                    .filter(|name| !current || !checker::REMOVED_CLASSES.contains(name))
+                    .filter(|_| index == 0);
+                syntax::intern_module(interner, source, module, classes)?;
+            }
+        }
+        if index == 0 {
+            interner.intern("--unknown--");
+        }
+    }
+
+    if current {
+        interner.add_table(checker::GENERATOR_BOOTSTRAP);
+    } else {
+        interner.add(pinned::GENERATOR_BOOTSTRAP);
+    }
+    Ok(())
+}
+
 fn build_semantic_contexts<'a>(
     interner: &mut Interner,
     graph: &'a Graph<'_>,
@@ -458,12 +540,18 @@ fn build_semantic_contexts<'a>(
     Ok(contexts)
 }
 
-fn intern_standard_overrides(interner: &mut Interner, graph: &Graph<'_>) {
+fn intern_standard_overrides(interner: &mut Interner, graph: &Graph<'_>, release: Release) {
+    let current = release != Release::V1_7_4;
     // Standard override registration in the pinned observer precedes
     // configured behavior selection. Existing source spellings deduplicate.
     for name in &graph.semantic {
+        if let Unit::Checker(module) = &graph.units[name] {
+            interner.add_table(module.overrides);
+        }
         if matches!(&graph.units[name], Unit::Standard(_)) {
             match name.as_str() {
+                "Sequences" if current => interner.add(checker::SEQUENCES_OVERRIDES),
+                "TLC" if current => {}
                 "Sequences" => interner.add(&["Cons", "SelectInSeq", "Insert"]),
                 "TLC" => interner.add(&[
                     "level", "duration", "queue", "distinct", "diameter", "exit", "pause",

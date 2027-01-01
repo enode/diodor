@@ -107,6 +107,7 @@ pub struct TlcStats {
 pub struct Evaluator<'order> {
     native: Native<'order>,
     work_limit: usize,
+    ahead_limit: usize, // Steps left for work that TLC does later or never.
     deadline: Option<Instant>,
     effects: Vec<String>,
     startup: Option<Startup>,
@@ -285,6 +286,7 @@ impl<'order> Evaluator<'order> {
         Self {
             native,
             work_limit: DEFAULT_WORK,
+            ahead_limit: sets::AHEAD_TOTAL,
             deadline: None,
             effects: Vec::new(),
             startup: None,
@@ -340,7 +342,8 @@ impl<'order> Evaluator<'order> {
         expression: &'ast Expr<'src>,
         context: Context<'_, 'ast, 'src>,
     ) -> Result<Value> {
-        self.run(context).finite(expression, View::default())
+        self.run(context)
+            .definition_value(expression, View::default())
     }
 
     /// Evaluate a finite expression with additional lexical value bindings.
@@ -355,16 +358,13 @@ impl<'order> Evaluator<'order> {
         context: Context<'_, 'ast, 'src>,
         bindings: &[(&'src str, Value)],
     ) -> Result<Value> {
-        if bindings.is_empty() {
-            return self.run(context).finite(expression, View::default());
-        }
         let scope = Scope::default().extend(
             bindings
                 .iter()
                 .map(|(name, value)| (*name, Binding::Value(value.clone()))),
         );
         self.run(context)
-            .finite(expression, View::default().in_scope(&scope))
+            .definition_value(expression, View::default().in_scope(&scope))
     }
 
     /// Deeply normalize a finite result at the point TLC installs or observes it.
@@ -530,6 +530,7 @@ impl<'order> Evaluator<'order> {
         self.primed_state_op_cache.clear();
         self.state_call_cache.clear();
         self.in_pure_call = false;
+        self.ahead_limit = sets::AHEAD_TOTAL;
         let remaining = self.work_limit;
         Run {
             evaluator: self,
@@ -1225,7 +1226,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             OperatorKind::Minus => return self.arithmetic_prefix(operator, operand, view),
             OperatorKind::Domain => {
                 let target = self.eval(operand, view)?;
-                return self.domain(&target, span);
+                return self.evaluated_domain(&target, span, view.depth);
             }
             OperatorKind::Unchanged => Value::bool(self.unchanged(operand, view)?),
             OperatorKind::Enabled => Value::bool(self.enabled_action(operand, view)?),
@@ -1332,7 +1333,6 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
             let item = self.finite(single, rhs_view)?;
             return if op == OperatorKind::Union {
                 self.union_singleton(&left, item, operator.span, view.depth)
-                    .map(Datum::Finite)
             } else {
                 self.diff_singleton(&left, &item, operator.span, view.depth)
             };
@@ -1407,11 +1407,11 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         }
         for field in fields {
             let Ok(value) = self.evaluator.native.field(item, field.name.text) else {
-                return Ok(Some(false));
+                return Ok(None);
             };
             let matches = match &field.value.kind {
                 ExprKind::Set(items) => {
-                    self.eval_small_set_member(items, field.value.span, value, op_span, view)?
+                    self.eval_small_set_member(items, field.value.span, value, op_span, view)
                 }
                 ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => {
                     if view.lookup_inline(name).is_some() {
@@ -1423,19 +1423,19 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
                         return Ok(None);
                     };
                     self.spend(1, field.value.span)?;
-                    self.evaluator.native.contains(set, value).at(op_span)?
+                    self.evaluator.native.contains(set, value).at(op_span)
                 }
                 ExprKind::ConstSlot { slot, cost } => {
                     let Some(set) = self.context.environment.const_slot(*slot) else {
                         return Ok(None);
                     };
                     self.spend(usize::from(*cost), field.value.span)?;
-                    self.evaluator.native.contains(set, value).at(op_span)?
+                    self.evaluator.native.contains(set, value).at(op_span)
                 }
                 _ => return Ok(None),
             };
-            if !matches {
-                return Ok(Some(false));
+            if !matches!(matches, Ok(true)) {
+                return Ok(None);
             }
         }
         Ok(Some(true))
@@ -1693,7 +1693,7 @@ impl<'ast, 'src> Run<'_, '_, '_, 'ast, 'src> {
         // expression. Keep intervals that cannot be traversed within
         // the allowance available for point membership and bindings.
         let reducible = matches!(&domain, Datum::Finite(value)
-            if value.kind() == Kind::Set && value.interval_bounds().is_none_or(|(low, high)|
+            if value.kind() == Kind::Set && value.origin().is_listed() && value.interval_bounds().is_none_or(|(low, high)|
                 high != i32::MAX && sets::interval_len(low, high) <= self.remaining as u64));
         if reducible && let Datum::Finite(value) = domain {
             return self

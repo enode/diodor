@@ -2,12 +2,12 @@
 //! register bytecode VM.
 
 use diodor_syntax::{Expr, ExprKind, OperatorKind};
-use diodor_values::Value;
+use diodor_values::{Kind, Value};
 
 use crate::builtins::Builtin;
 use crate::environment::{Scope, Target};
 
-use super::super::compile::{LocalVal, RegTy, VmCompiler, strip_group};
+use super::super::compile::{LocalVal, RegTy, VmCompiler, fits_mask, strip_group};
 use super::super::ir::{BitsetBinOp, Instr, SymSetKind};
 use super::super::value::{RefSlot, Reg};
 use super::{LoopHandle, ResolvedFilter};
@@ -417,7 +417,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         let mut excl_vals = Vec::with_capacity(excls.len());
         for (ex_expr, ex_scope, _) in excls {
             let v = self.try_eval_const(ex_expr, ex_scope)?;
-            if v.kind() != diodor_values::Kind::Set {
+            if v.kind() != Kind::Set {
                 return None;
             }
             excl_vals.push(v);
@@ -1596,7 +1596,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         primed: bool,
     ) -> Option<(Reg, RegTy)> {
         let rv = self.try_eval_const(right, scope)?;
-        if rv.kind() != diodor_values::Kind::Set || rv.interval_bounds().is_some() {
+        if rv.kind() != Kind::Set || rv.interval_bounds().is_some() {
             return None;
         }
         let (u, rbits) = self.find_universe_for_set(&rv)?;
@@ -1676,7 +1676,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             self.emit(Instr::BitsetBin { dst, op, lhs, rhs })?;
             Some((dst, RegTy::Bitset(u)))
         } else {
-            self.emit(Instr::SetBin { dst, op, lhs, rhs })?;
+            self.emit_set_bin(dst, op, lhs, rhs)?;
             Some((dst, RegTy::Boxed))
         }
     }
@@ -1720,7 +1720,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
             return None;
         }
         let lv = self.try_eval_const(left, scope)?;
-        if lv.kind() != diodor_values::Kind::Set || lv.interval_bounds().is_some() {
+        if lv.kind() != Kind::Set || lv.interval_bounds().is_some() || !fits_mask(&lv) {
             return None;
         }
         let (u, lbits) = self.intern_universe_with_tuples(&lv)?;
@@ -1764,7 +1764,7 @@ impl<'ast, 'src> VmCompiler<'_, '_, 'ast, 'src> {
         scope: &Scope<'ast, 'src>,
     ) -> Option<Value> {
         let lv = self.try_eval_const(left, scope)?;
-        let rv = self.try_eval_const(right, scope)?;
+        let rv = self.try_eval_const(right, scope).filter(fits_mask)?;
         let (u, lmask) = self.find_universe_for_set(&lv)?;
         let rmask = self.universes[usize::from(u)].value_to_mask(&rv, &self.atoms)?;
         let out = match kind {

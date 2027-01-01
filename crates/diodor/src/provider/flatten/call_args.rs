@@ -4,7 +4,8 @@
 //! them one `LET` at a time, so an argument that names an earlier parameter
 //! would read the parameter instead of the caller's binding.
 
-use diodor_eval::Parameter;
+use diodor_eval::relation::{Ways, ways};
+use diodor_eval::{LexicalScope, Parameter};
 use diodor_syntax::{ExceptSelector, Expr, ExprKind, Span};
 use diodor_values::Value;
 
@@ -105,6 +106,12 @@ where
         })
     }
 
+    /// Whether TLC can follow several ways in which an argument holds. It is
+    /// not one value then, even if it reads no variable.
+    pub(super) fn branches(&self, argument: &'m Expr<'p>) -> bool {
+        ways(argument, self.orig_env, &LexicalScope::default()) != Ways::One
+    }
+
     pub(super) const fn release_call_arguments(&mut self, bindings: &CallBindings<'a>) {
         self.temp_key_depth -= bindings.temp_keys;
     }
@@ -114,7 +121,9 @@ where
         name: &'p str,
         argument: &'m Expr<'p>,
     ) -> RewriteResult<Argument<'a>> {
-        if let Some(value) = self.eval_const_orig(argument) {
+        if !self.branches(argument)
+            && let Some(value) = self.eval_const_orig(argument)
+        {
             return Ok(Argument::Const(value));
         }
         if matches!(strip_groups(argument).kind, ExprKind::Identifier(passed) if passed == name)

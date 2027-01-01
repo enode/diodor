@@ -5,6 +5,7 @@ mod derived_sets;
 mod except;
 pub(crate) mod filter_index;
 mod functions;
+mod membership;
 
 use std::sync::{Arc, OnceLock};
 
@@ -20,6 +21,7 @@ use bindings::Dimension;
 pub(crate) use cursor::{ProductCursor, SetCursor, powerset_min_card};
 use except::Patch;
 pub(crate) use functions::Function;
+pub(crate) use membership::not_a_function;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Deferred<'ast, 'src> {
@@ -33,7 +35,12 @@ pub(crate) enum Deferred<'ast, 'src> {
     RecordSet(Vec<(&'src str, Datum<'ast, 'src>)>),
     SequenceSet(Datum<'ast, 'src>),
     PowerSet(Datum<'ast, 'src>),
+    /// `\cup` of sets that TLC does not list, in the order in which it tests them.
     Union(Vec<Datum<'ast, 'src>>),
+    /// `UNION` of a set that holds these sets, which TLC sorts before it reads them.
+    BigUnion(Vec<Datum<'ast, 'src>>),
+    Intersection(Datum<'ast, 'src>, Datum<'ast, 'src>),
+    Difference(Datum<'ast, 'src>, Datum<'ast, 'src>),
     Product(Vec<Datum<'ast, 'src>>),
     Map {
         dimensions: Vec<Dimension<'ast, 'src>>,

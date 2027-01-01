@@ -220,14 +220,20 @@ fn a_count_too_large_to_follow_is_declined() {
     Spec::new(&counter(&next), CFG).assert_declined("product", "very many ways", 75);
 }
 
-/// TLC does not branch on an argument that reads no variable.
+/// TLC evaluates arguments that read no variable while it splits the relation
+/// into actions. Inside an action it follows the ways in which they hold.
 #[test]
-fn a_constant_argument_is_one_value() {
+fn a_constant_argument_is_one_value_where_the_relation_splits() {
     for (next, generated) in [
         ("A(TRUE \\/ TRUE)", 4),
         (r"A(\E i \in 1..3 : TRUE)", 4),
         (r"\E i \in 1..2 : A(i > 0 \/ i > 1)", 7),
-        (r"(\A i \in 1..2 : B(i > 0 \/ i > 1)) /\ A(TRUE)", 4),
+        (r"TRUE /\ A(TRUE \/ TRUE)", 7),
+        (r"\E i \in 1..2 : TRUE /\ A(i > 0 \/ i > 1)", 10),
+        (r"\E i \in {j \in 1..2 : j > x - 9} : A(i > 0 \/ i > 1)", 10),
+        (r"IF x < 9 THEN A(TRUE \/ TRUE) ELSE A(TRUE)", 7),
+        (r"LET q == TRUE \/ TRUE IN A(q)", 4),
+        (r"B(\E i \in 0..1 : i >= 0) /\ A(TRUE)", 7),
         (r"A(x < 5 \/ x < 6)", 7),
         (r"LET q == TRUE \/ TRUE IN q /\ A(TRUE)", 7),
     ] {
@@ -271,6 +277,8 @@ fn a_universal_condition_multiplies_the_ways_of_its_parts() {
     ] {
         Spec::new(&counter(next), CFG).assert_counts(next, generated, distinct);
     }
+    let argument = "VARIABLE x\nB(p) == p\nInit == x = 0\nNext == x < 3 /\\ (\\A i \\in 1..2 : B(i > 0 \\/ i > 1)) /\\ x' = x + 1";
+    Spec::new(&module(argument), CFG).assert_counts("in an argument", 7, 4);
     let two = "VARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == x < 2 /\\ x' = x + 1 /\\ (\\A v \\in 0..2 : x' > v \\/ x' < 9) /\\ y' = 0";
     Spec::new(&module(two), CFG).assert_counts("before the last assignment", 7, 3);
 }
@@ -562,4 +570,29 @@ Act == x' \in P"#,
     }
     let supported = format!("{constants}SPECIFICATION Spec\nINVARIANT Inv\n");
     Spec::new(&spec, &supported).assert_counts("specification", 6, 2);
+}
+
+/// The ordinary engine stops where TLC cannot convert an item.
+#[test]
+fn an_item_that_cannot_be_converted_is_declined() {
+    let wide = "VARIABLE x\nInit == x = 0\nNext == x < 5000 /\\ x' = x + 1\nInv == ";
+    let few = wide.replace("5000", "1");
+    let filter = r"x \notin {y \in {0} \cup [a : {}] : y = 0} \/ x = 0";
+    let convert = "cannot convert";
+    for (start, condition, reason) in [
+        (wide, filter, convert),
+        (
+            wide,
+            r"x \notin {y \in {0} \cup [a : {}] : y = x} \/ x = 0",
+            convert,
+        ),
+        (wide, r"x \notin UNION {{0}, [a : {}]} \/ x = 0", convert),
+        (&few, filter, STOPPED),
+    ] {
+        let spec = Spec::new(
+            &module(&format!("{start}{condition}")),
+            &format!("{CFG}INVARIANT Inv\n"),
+        );
+        spec.assert_declined(condition, reason, 75);
+    }
 }

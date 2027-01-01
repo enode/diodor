@@ -3,6 +3,7 @@
 
 use diodor_values::{Enumeration, Kind, ModelType, Native, Value};
 
+use super::super::compile::fits_mask;
 use super::{AtomPool, MAX_UNIV_CANON_SPAN, RegFile, RegVal, ScalarReg};
 
 /// Homogeneous element representation for a `<= 64`-element [`Universe`].
@@ -287,6 +288,14 @@ impl Universe {
             mask |= 1_u64 << bit;
         }
         Some(mask)
+    }
+
+    /// The mask of a set that a program reads. The interpreter keeps a set whose
+    /// origin a mask does not hold.
+    #[inline]
+    #[must_use]
+    pub fn unboxed_mask(&self, set: &Value, atoms: &AtomPool) -> Option<u64> {
+        fits_mask(set).then(|| self.value_to_mask(set, atoms))?
     }
 
     fn interval_to_mask(&self, lo: i32, hi: i32) -> Option<u64> {

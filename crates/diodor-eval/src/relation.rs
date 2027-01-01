@@ -7,6 +7,7 @@ mod enumeration;
 mod eval;
 mod hoist;
 pub(crate) mod solve;
+mod ways;
 
 use std::fmt;
 use std::ops::ControlFlow;
@@ -25,6 +26,7 @@ use crate::{
 pub use compiled::CompiledNext;
 pub use eval::AngleWitness;
 use solve::{Mode, Solver};
+pub use ways::{Ways, ways};
 
 /// A resolved relation entry point. Names refer to module operator bindings.
 /// Expression and closure entry points take an enclosing action label.

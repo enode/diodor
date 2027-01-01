@@ -4,7 +4,7 @@ use diodor_syntax::{
     Binder, Bound, CaseArm, ExceptSelector, ExceptUpdate, Expr, ExprKind, JunctionItem, Operator,
     OperatorKind, QuantifierBindings, QuantifierKind,
 };
-use diodor_values::Value;
+use diodor_values::{Origin, Value};
 
 use super::compile::{Compiler, Place};
 use super::graph::{Node, Op};
@@ -27,10 +27,12 @@ pub(super) struct Row<'m, 'p> {
     pub(super) values: Vec<Value>,
 }
 
-pub(super) struct Rows<'m, 'p> {
+pub(super) struct Joined<'m, 'p> {
     pub(super) rows: Vec<Row<'m, 'p>>,
     /// Fails where evaluating a domain fails.
     pub(super) failure: Option<Node>,
+    /// How TLC holds the domains.
+    origin: Origin,
 }
 
 /// The images of a mapped set, each with the condition for its presence.
@@ -568,6 +570,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         }
         let (fails_a, fails_b) = (self.build.failure(a), self.build.failure(b));
         let failure = self.build.either_failure(fails_a, fails_b);
+        if operator == OperatorKind::Union {
+            self.build.note_empty(a)?;
+            self.build.note_empty(b)?;
+        } else {
+            self.build.note_tests(a, b)?;
+        }
         let (universe, a, b) = self.build.aligned(a, b)?;
         let node = match operator {
             OperatorKind::Union => self.build.graph.join(a, b),
@@ -582,8 +590,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         &mut self,
         bounds: &'m [Bound<'p>],
         at: &Place<'m, 'p>,
-    ) -> Result<Rows<'m, 'p>> {
+    ) -> Result<Joined<'m, 'p>> {
         let mut failure = None;
+        let mut origin = Origin::LISTED;
         let mut rows = vec![Row {
             present: self.build.graph.truth(true),
             scope: at.scope.clone(),
@@ -592,11 +601,13 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         for bound in bounds {
             let domain = self.expression(&bound.domain, at)?;
             if domain.is_fail() {
-                return Ok(Rows {
+                return Ok(Joined {
                     rows: Vec::new(),
                     failure: Some(self.build.graph.fail()),
+                    origin,
                 });
             }
+            origin = origin.with(domain.origin());
             let fails = self.build.failure(&domain);
             failure = self.build.either_failure(failure, fails);
             let elements = self.build.each(&domain)?;
@@ -608,7 +619,11 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 rows = self.extend_rows(&rows, &elements, (&bound.binder, position))?;
             }
         }
-        Ok(Rows { rows, failure })
+        Ok(Joined {
+            rows,
+            failure,
+            origin,
+        })
     }
 
     fn extend_rows(
@@ -646,7 +661,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         body: &'m Expr<'p>,
         at: &Place<'m, 'p>,
     ) -> Result<Val> {
-        let Rows { rows, failure } = self.rows(bounds, at)?;
+        let Joined { rows, failure, .. } = self.rows(bounds, at)?;
         let mut parts = Vec::with_capacity(rows.len());
         for row in rows {
             let holds = self.assuming(row.present, true, |this| {
@@ -664,7 +679,11 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         predicate: &'m Expr<'p>,
         at: &Place<'m, 'p>,
     ) -> Result<Val> {
-        let Rows { rows, failure } = self.rows(bounds, at)?;
+        let Joined {
+            rows,
+            failure,
+            origin,
+        } = self.rows(bounds, at)?;
         let mut parts = Vec::with_capacity(rows.len());
         for mut row in rows {
             let holds = self.assuming(row.present, true, |this| {
@@ -674,7 +693,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             let element = row.values.pop().ok_or(Decline("binder"))?;
             parts.push((present, Val::Const(element)));
         }
-        let set = self.build.collect(&parts)?;
+        let set = if origin.converts() {
+            self.build.converts = true;
+            self.build.part_of(&parts, origin)?
+        } else {
+            self.build.collect(&parts)?
+        };
         self.build.guarded(failure, set)
     }
 
@@ -695,7 +719,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         bounds: &'m [Bound<'p>],
         at: &Place<'m, 'p>,
     ) -> Result<Images> {
-        let Rows { rows, failure } = self.rows(bounds, at)?;
+        let Joined { rows, failure, .. } = self.rows(bounds, at)?;
         let mut parts = Vec::with_capacity(rows.len());
         for row in rows {
             let value = self.assuming(row.present, true, |this| {
@@ -712,7 +736,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         body: &'m Expr<'p>,
         at: &Place<'m, 'p>,
     ) -> Result<Val> {
-        let Rows { rows, failure } = self.rows(bounds, at)?;
+        let Joined { rows, failure, .. } = self.rows(bounds, at)?;
         if failure.is_some() || rows.len() > MAX_KEYS {
             return Err(Decline("function with a large or failing domain"));
         }

@@ -54,16 +54,13 @@ impl PowerSetCursor {
         min_card: u32,
     ) -> Result<Self> {
         let domain = run.enumerable(domain.clone(), span, depth)?;
-        let elements: Vec<Value> = run
-            .elements(&domain, Enumeration::Normalized, span)?
-            .collect();
-        let len = elements.len();
-        let limit = u32::try_from(len)
+        let elements = run.elements(&domain, Enumeration::Normalized, span)?;
+        let limit = u32::try_from(elements.len())
             .ok()
             .and_then(|n| 1_usize.checked_shl(n))
             .ok_or_else(|| EvalError::new(span, ErrorKind::WorkLimit))?;
         Ok(Self {
-            elements: Arc::from(elements),
+            elements: elements.collect(),
             next_mask: 0,
             limit,
             min_card,
@@ -378,17 +375,55 @@ impl<'ast, 'src> SetCursor<'ast, 'src> {
                 return explicit(run, values);
             }
             Deferred::SequenceSet(domain) => Self::open_sequence_set(run, domain, span)?,
-            Deferred::Union(items) => {
-                let values = run.union_evaluated_items(items, span, depth)?;
-                return explicit(run, values);
-            }
-            Deferred::Function(_) | Deferred::Aggregate(_) | Deferred::Patched(_) => {
-                return Err(EvalError::new(
-                    span,
-                    ValueError::ExpectedSet { actual: set.kind() },
-                ));
+            _ => {
+                let made = Self::list_combined(run, set, span, depth)?;
+                return Ok(cursor(run, &made)?.state);
             }
         })
+    }
+
+    /// List a set made from others that TLC does not list.
+    fn list_combined(
+        run: &mut Run<'_, '_, '_, 'ast, 'src>,
+        set: &Deferred<'ast, 'src>,
+        span: Span,
+        depth: usize,
+    ) -> Result<Datum<'ast, 'src>> {
+        match set {
+            Deferred::BigUnion(sets) => {
+                // Sets that TLC cannot sort hold elements that it cannot sort
+                // either, so whatever reads the elements in order still fails.
+                let sets = match run.sorted_sets(sets, span, depth) {
+                    Err(error)
+                        if matches!(
+                            error.kind,
+                            ErrorKind::DeadlineExceeded
+                                | ErrorKind::Value(ValueError::SizeOverflow { .. })
+                        ) =>
+                    {
+                        return Err(error);
+                    }
+                    sorted => sorted.unwrap_or_else(|_| sets.clone()),
+                };
+                Ok(run.union_evaluated_items(&sets, span, depth)?.into())
+            }
+            Deferred::Intersection(left, right) => {
+                let (source, other) = if run.is_finite(left, span, depth)? {
+                    (left, right)
+                } else {
+                    (right, left)
+                };
+                run.select_elements(OperatorKind::Intersect, source, other, span, depth)
+            }
+            Deferred::Difference(left, right) => {
+                run.select_elements(OperatorKind::SetDifference, left, right, span, depth)
+            }
+            Deferred::Union(sets) => Ok(run.union_evaluated_items(sets, span, depth)?.into()),
+            _ => Err(EvalError::new(
+                span,
+                ValueError::ExpectedSet { actual: set.kind() },
+            )),
+        }
     }
 
     fn open_sequence_set(

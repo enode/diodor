@@ -7,7 +7,7 @@
 use diodor_syntax::{Expr, ExprKind, OperatorKind, QuantifierBindings, QuantifierKind};
 
 use super::compile::{Compiler, Place};
-use super::expr::Rows;
+use super::expr::Joined;
 use super::graph::{Arith, Node, Op};
 use super::scope::{Binding, Callee, define, find};
 use super::value::Val;
@@ -96,7 +96,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             },
             ExprKind::Identifier(name) => {
                 match find(&at.scope, name).map(|frame| frame.binding.clone()) {
-                    Some(Binding::Lazy(lazy)) if !self.evaluated_first(&lazy) => {
+                    Some(Binding::Lazy(lazy)) if !lazy.is_value => {
                         self.times(lazy.expr, &at.within(lazy.scope))
                     }
                     _ => self.once(expr, at),
@@ -159,7 +159,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
     fn times_rows(
         &mut self,
         every: bool,
-        Rows { rows, failure }: Rows<'m, 'p>,
+        Joined { rows, failure, .. }: Joined<'m, 'p>,
         body: &'m Expr<'p>,
         at: &Place<'m, 'p>,
     ) -> Result<Times> {

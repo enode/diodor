@@ -10,7 +10,7 @@ use crate::Environment;
 use crate::environment::{Binding, Scope};
 
 use super::analysis::{expr_avoids_names, expr_is_unprimed, mark_unchanged};
-use super::direct::{BoundDomain, DirectCtx, collect_direct_ops};
+use super::direct::{BoundDomain, DirectCtx, Kept, collect_direct_ops};
 use super::exists::{PeeledGoal, build_conjuncts_multi_branch};
 use super::{collect_and_conjuncts, strip_groups};
 
@@ -19,7 +19,7 @@ pub(super) fn peel_trailing_unchanged<'ast, 'src>(
     environment: &Environment<'ast, 'src>,
     scope: &Scope<'ast, 'src>,
     assigned: &[bool],
-    unchanged: &mut [bool],
+    unchanged: &mut Kept,
 ) -> usize {
     let mut end = conjuncts.len();
     while end > 1 {
@@ -135,13 +135,10 @@ fn check_inner_lets_avoid_siblings<'ast, 'src>(
 
 fn prefix_is_single_witness<'ast, 'src>(
     prefix: &[&'ast Expr<'src>],
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
+    (base_assigned, base_unchanged): (&[bool], &Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
 ) -> bool {
-    if prefix.is_empty() {
-        return true;
-    }
     let ctx = DirectCtx {
         env: environment,
         native,
@@ -149,17 +146,19 @@ fn prefix_is_single_witness<'ast, 'src>(
         allow_exists_count: false,
     };
     let mut assigned = base_assigned.to_vec();
-    let mut unchanged = base_unchanged.to_vec();
+    let mut unchanged = base_unchanged.clone();
     let mut ops = Vec::new();
+    // TLC only tests a disjunction that follows the last assignment.
     prefix
         .iter()
         .all(|c| collect_direct_ops(c, ctx, scope, &mut ops, &mut assigned, &mut unchanged, 0))
+        && !unchanged.completes(&assigned)
 }
 
 pub(super) fn build_mid_or_multi_plan<'ast, 'src>(
     mut lets: Vec<&'ast [LocalDefinition<'src>]>,
     conjuncts: &[&'ast Expr<'src>],
-    (base_assigned, base_unchanged): (&[bool], &[bool]),
+    (base_assigned, base_unchanged): (&[bool], &Kept),
     bound_domains: &[(&'src str, BoundDomain)],
     (environment, scope, native): (&Environment<'ast, 'src>, &Scope<'ast, 'src>, Native<'_>),
     depth: usize,

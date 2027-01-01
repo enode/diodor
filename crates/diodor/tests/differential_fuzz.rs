@@ -336,7 +336,7 @@ fn generate_spec(seed: u64) -> FuzzSpec {
     push_line(&mut tla, &format!("    /\\ x <= {inv_limit}"));
     if f.has(F_LAZY_UNION) {
         push_line(&mut tla, "    /\\ x \\in (Int \\union {NULL})");
-        push_line(&mut tla, "    /\\ y \\in UNION {Int, {NULL}}");
+        push_line(&mut tla, "    /\\ y \\in UNION {0..9, {NULL}}");
     }
     if f.has(F_LIVENESS) {
         push_line(

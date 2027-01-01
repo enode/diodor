@@ -146,7 +146,18 @@ fn proved_not_in_explicit_total_set(
     Some(true)
 }
 
+/// The same for a set that a variable holds.
+pub(super) fn proved_not_in_slot(set: Option<&Value>, elem: &Value, native: Native<'_>) -> bool {
+    set.is_some_and(|set| proved_not_in_normalized_set(set, elem, native))
+}
+
 pub(super) fn proved_not_in_normalized_set(set: &Value, elem: &Value, native: Native<'_>) -> bool {
+    if set.origin().converts() {
+        return native.contains(set, elem) == Ok(false);
+    }
+    if set.is_empty_set() {
+        return true;
+    }
     if let Some(raw) = set.explicit_set_raw()
         && let Some(elem_shape) = total_shape(elem)
         && let Some(proved) = proved_not_in_explicit_total_set(raw, elem, elem_shape, native)

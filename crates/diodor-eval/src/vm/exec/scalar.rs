@@ -7,7 +7,7 @@ use diodor_values::{
 
 use super::super::ir::{BitsetBinOp, CmpOp, Instr, IntBinOp, ShapeCheck, SymSetKind};
 use super::super::value::{AtomKind, RegFile, ScalarReg, VmShared};
-use super::{ExecCtx, borrow_or_mat};
+use super::{ExecCtx, borrow_or_mat, compound::holds_other_pair, compound::settled};
 
 impl<'a> ExecCtx<'a, '_, '_, '_> {
     #[inline]
@@ -50,7 +50,7 @@ impl<'a> ExecCtx<'a, '_, '_, '_> {
         let Some(u) = self.prog.shared.universes.get(usize::from(univ)) else {
             return false;
         };
-        let Some(bits) = u.value_to_mask(val, &self.prog.shared.atoms) else {
+        let Some(bits) = u.unboxed_mask(val, &self.prog.shared.atoms) else {
             return false;
         };
         self.scratch.regs.set_bitset(dst, univ, bits);
@@ -1209,7 +1209,7 @@ impl<'a> ExecCtx<'a, '_, '_, '_> {
             Instr::RefUnboxBitset { dst, src, univ } => {
                 let v = self.refs[usize::from(src)]?;
                 let u = self.prog.shared.universes.get(usize::from(univ))?;
-                let bits = u.value_to_mask(v, &self.prog.shared.atoms)?;
+                let bits = u.unboxed_mask(v, &self.prog.shared.atoms)?;
                 self.scratch.regs.set_bitset(dst, univ, bits);
             }
             Instr::RefToBox { dst, src } => {
@@ -1246,9 +1246,9 @@ impl<'a> ExecCtx<'a, '_, '_, '_> {
     pub(super) fn step_ref_meta_ops(&mut self, instr: Instr) -> Option<()> {
         match instr {
             Instr::RefCheckMapLen { dst, src, len } => {
-                let val = self.refs[usize::from(src)]?;
-                let ok = matches!(val.kind(), Kind::Record | Kind::Function)
-                    && val.entries().ok()?.len() == usize::from(len);
+                // The interpreter knows which other items are an error.
+                let val = self.refs[usize::from(src)].filter(|val| val.kind() == Kind::Record)?;
+                let ok = val.entries().ok()?.len() == usize::from(len);
                 self.scratch.regs.set_bool(dst, ok);
             }
             Instr::RefIsTupleLen {
@@ -1665,7 +1665,7 @@ impl<'a> ExecCtx<'a, '_, '_, '_> {
         let val = self.refs[usize::from(src)]?;
         let expected = self.prog.consts.get(usize::from(dom))?;
         if !matches!(val.kind(), Kind::Function | Kind::Record | Kind::Tuple) {
-            return Some(false);
+            return None;
         }
         if let Some((1, hi)) = expected.interval_bounds()
             && hi >= 0
@@ -2296,7 +2296,7 @@ fn ref_set_contains_pair_cached(
         while steps <= mask {
             let entry = index.slots[probe];
             if entry == 0 {
-                return Some(false);
+                return holds_other_pair(set, a, b, native);
             }
             let elem = &raw[usize::try_from(entry - 1).ok()?];
             let items = elem.as_tuple()?;
@@ -2311,7 +2311,7 @@ fn ref_set_contains_pair_cached(
             probe = (probe + 1) & mask;
             steps += 1;
         }
-        return Some(false);
+        return holds_other_pair(set, a, b, native);
     }
     ref_set_contains_pair(set, a, b, native)
 }
@@ -2330,14 +2330,14 @@ pub(super) fn fast_explicit_set_contains_cached(
         if elem.kind() == Kind::Record
             && let Some(found) = cache.record_set_contains_cached(set, raw, elem, native)
         {
-            return Some(found);
+            return settled(set, elem, found, native);
         }
         if let Some(found) =
             cache.elem_set_contains_cached(set, raw, elem, fast_elem_hash, |c, e| {
                 fast_val_eq_inline(c, e, native)
             })
         {
-            return Some(found);
+            return settled(set, elem, found, native);
         }
     }
     fast_explicit_set_contains(set, elem, native)
@@ -2387,7 +2387,7 @@ pub(super) fn fast_explicit_set_contains(
                 return Some(true);
             }
         }
-        return Some(false);
+        return settled(set, elem, false, native);
     }
     native.contains(set, elem).ok()
 }
@@ -2406,7 +2406,7 @@ fn ref_set_contains_pair(set: &Value, a: &Value, b: &Value, native: Native<'_>) 
                 return Some(true);
             }
         }
-        return Some(false);
+        return holds_other_pair(set, a, b, native);
     }
     let order = native.set_binding_order(set).ok()?;
     let len = match &order {

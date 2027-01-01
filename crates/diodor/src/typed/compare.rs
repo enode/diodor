@@ -1,8 +1,9 @@
 //! Equality, membership and branches over typed values.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use diodor_values::{Kind, Value};
+use diodor_values::{Kind, ModelType, Origin, Value};
 
 use super::graph::{Node, Word};
 use super::value::{Builder, Fields, MAX_CASES, Shape, Universe, Val};
@@ -151,15 +152,19 @@ impl Builder<'_> {
     fn member_parts(&mut self, item: &Val, set: &Val) -> Result<Node> {
         if let Val::Const(set) = set {
             if let Val::Int(..) = item
+                && !set.origin().converts()
                 && let Some(bounds) = set.contiguous_int_bounds()
             {
                 return self.within(item, i64::from(bounds.0), i64::from(bounds.1));
             }
             let Some((values, index)) = self.cases(item, MAX_CASES) else {
+                self.mixes |= set.is_empty_set();
                 return self.member_by_element(item, &Val::Const(set.clone()));
             };
             let single = Value::set(values.iter().cloned());
             self.meet([set, &single])?;
+            // An empty set can come from one that TLC does not list.
+            self.mixes |= set.is_empty_set() && !alike(&values, &[]);
             let entries = values
                 .iter()
                 .map(|value| self.native.contains(set, value).ok().map(Word::from))
@@ -168,12 +173,15 @@ impl Builder<'_> {
         }
         let (universe, bits) = self.set(set)?;
         let Some((values, index)) = self.cases(item, MAX_CASES) else {
+            self.mixes |= universe.len() == 0;
             return self.member_by_element(item, set);
         };
         self.meet(values.iter().chain(&universe.values))?;
         if !self.comparable(&values, &universe.values) {
             return Err(Decline("membership of a value of another type"));
         }
+        self.mixes |= !alike(&values, &universe.values);
+        universe.admits(&values)?;
         if let [value] = &values[..] {
             return Ok(match universe.position(value) {
                 Some(at) => self.graph.bit(bits, at),
@@ -191,9 +199,53 @@ impl Builder<'_> {
         Ok(self.graph.not(absent))
     }
 
+    /// Note whether testing the elements of `a` against `b` meets other types.
+    pub(super) fn note_tests(&mut self, a: &Val, b: &Val) -> Result<()> {
+        let ((a, _), (b, _)) = (self.set(a)?, self.set(b)?);
+        self.mixes |= !alike(&a.values, &b.values);
+        b.admits(&a.values)
+    }
+
+    /// Note a set that is always empty, and whose elements' type is not known.
+    pub(super) fn note_empty(&mut self, set: &Val) -> Result<()> {
+        self.mixes |= !matches!(set, Val::Const(_)) && self.set(set)?.0.len() == 0;
+        Ok(())
+    }
+
+    /// Decline an item with many values if TLC cannot convert one of them.
+    fn admits_any(item: &Val, origin: Origin) -> Result<()> {
+        if !origin.converts() {
+            return Ok(());
+        }
+        let any = match item {
+            Val::Atom(universe, _) => universe.values.clone(),
+            Val::Truth(_) => vec![Value::bool(false)],
+            Val::Int(..) => vec![Value::int(0)],
+            Val::Set(..) => vec![Value::set([])],
+            Val::Const(value) => vec![value.clone()],
+            // Only the keys count.
+            Val::Map(fields) => {
+                let entries = fields.keys.iter().map(|key| (key.clone(), Value::int(0)));
+                Value::function(entries).into_iter().collect()
+            }
+            Val::Fail => return Ok(()),
+        };
+        if any.is_empty() || any.iter().any(|item| origin.admit(item).is_err()) {
+            return Err(Decline("item that TLC cannot convert"));
+        }
+        Ok(())
+    }
+
     fn member_by_element(&mut self, item: &Val, set: &Val) -> Result<Node> {
+        Self::admits_any(item, set.origin())?;
         let mut parts = Vec::new();
+        let fields = Self::fields(item);
         for (present, element) in self.each(set)? {
+            let own = Self::fields(&Val::Const(element.clone()));
+            self.mixes |= match (&fields, own) {
+                (Some(item), Some(own)) => !same_keys(item, &own),
+                (item, own) => item.is_some() || own.is_some(),
+            };
             let equal = self.equal(item, &Val::Const(element))?;
             parts.push((present, equal));
         }
@@ -326,6 +378,31 @@ impl Builder<'_> {
         self.guarded(failure, Val::Set(universe, bits))
     }
 
+    /// The constants whose conditions hold, as part of a set that TLC does not
+    /// list. TLC still tests an item against all of that set.
+    pub(super) fn part_of(&mut self, parts: &[(Node, Val)], origin: Origin) -> Result<Val> {
+        let mut elements = Vec::with_capacity(parts.len());
+        for (_, value) in parts {
+            if let Val::Const(value) = value {
+                elements.push(value.clone());
+            }
+        }
+        let universe = self.universe_of(elements, origin)?;
+        super::value::full_mask(universe.len())?;
+        let none = self.graph.constant(0);
+        let mut bits = none;
+        for (condition, value) in parts {
+            if let Val::Const(value) = value
+                && let Some(at) = universe.position(value)
+            {
+                let single = self.graph.constant(1 << at);
+                let present = self.graph.select(*condition, single, none);
+                bits = self.graph.join(bits, present);
+            }
+        }
+        Ok(Val::Set(universe, bits))
+    }
+
     /// The union of the sets whose conditions hold.
     pub(super) fn union(&mut self, parts: &[(Node, Val)]) -> Result<Val> {
         let none = Val::Const(Value::empty_set());
@@ -407,6 +484,47 @@ impl Builder<'_> {
         }
         self.guarded_node(failure, result)
     }
+}
+
+/// Whether an item can be tested against a set without converting it to another
+/// kind of value or meeting a part of another type.
+pub(super) fn alike(items: &[Value], elements: &[Value]) -> bool {
+    let typed = |values: &'_ [Value]| {
+        let typed = |value: &&Value| value.model_type() != Some(ModelType::Untyped);
+        values.iter().filter(typed).cloned().collect::<Vec<_>>()
+    };
+    let is_untyped = |value: &Value| value.model_type() == Some(ModelType::Untyped);
+    let holds_untyped = items.iter().any(is_untyped);
+    let is_empty = elements.is_empty();
+    let (items, elements) = (typed(items), typed(elements));
+    let Some(kind) = elements.first().map(Value::kind) else {
+        return items.is_empty() && !(holds_untyped && is_empty);
+    };
+    // A model value is no set, which an item of `SUBSET S` must be.
+    if holds_untyped && kind == Kind::Set {
+        return false;
+    }
+    if items.is_empty() {
+        return true;
+    }
+    let mut all = items;
+    all.extend(elements);
+    all.iter().all(|value| value.kind() == kind)
+        && diodor_values::Shape::accepts_all(&all)
+        && (kind != Kind::Record || fields_alike(&all))
+}
+
+/// Whether fields of one name hold values of one type in all the records.
+fn fields_alike(records: &[Value]) -> bool {
+    let mut fields: HashMap<String, diodor_values::Shape> = HashMap::new();
+    records.iter().all(|record| {
+        record.entries().is_ok_and(|mut entries| {
+            entries.all(|(name, value)| {
+                let name = name.as_str().unwrap_or_default().to_owned();
+                fields.entry(name).or_default().accept(value)
+            })
+        })
+    })
 }
 
 pub(super) fn same_keys(a: &Fields, b: &Fields) -> bool {

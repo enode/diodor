@@ -15,6 +15,8 @@ use crate::{
 
 pub use crate::level::Level;
 
+mod constants;
+
 #[derive(Clone, Debug)]
 pub(crate) enum Binding {
     /// A direct source or builtin identity, after resolving replacement chains.
@@ -439,47 +441,6 @@ impl<'a, 'p, 'ast, 'src> Model<'a, 'p, 'ast, 'src> {
         self.validate_startup_configuration(&values)?;
         self.cache_pure_constant_definitions(evaluator.native());
         Ok(serial_effects)
-    }
-
-    fn cache_pure_constant_definitions(&mut self, native: diodor_values::Native<'_>) {
-        const PURE_FOLD_WORK_LIMIT: usize = 4096;
-
-        let program = self.executable.program();
-        let empty = ValueFrame::new();
-        let mut analyzer = Analyzer::new(self.executable, &self.bindings);
-        let mut cached = Vec::new();
-        for declaration in program.declarations() {
-            let id = declaration.id;
-            if declaration.kind != DeclarationKind::Operator
-                || declaration.arity != 0
-                || self.effective_declaration(id) != Some(id)
-                || self.cached_definition(id).is_some()
-                || self.startup_selects(id)
-            {
-                continue;
-            }
-            let requirements = self.startup_requirements(id);
-            if requirements.effects || requirements.constructs || requirements.state_reference {
-                continue;
-            }
-            if analyzer.definition(id).ok() != Some(Level::Constant) {
-                continue;
-            }
-            let Some(body) = self.executable.body(id) else {
-                continue;
-            };
-            let mut folder = Evaluator::new(native).with_work_limit(PURE_FOLD_WORK_LIMIT);
-            let context = Context::new(&self.environment, &empty);
-            if let Ok(value) = folder.evaluate(body, context)
-                && folder.effects().is_empty()
-            {
-                cached.push((declaration.key.clone(), value));
-            }
-        }
-        drop(analyzer);
-        for (key, value) in cached {
-            self.environment.cache_value(key, value);
-        }
     }
 
     fn startup_constants<'module>(

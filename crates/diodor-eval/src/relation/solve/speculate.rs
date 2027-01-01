@@ -42,6 +42,7 @@ impl<'ast, 'src> Solver<'_, '_, '_, 'ast, 'src, ()> {
             binding_cache,
             stream_effects: false,
             cache_policy: run.cache_policy,
+            assigns_later: false,
             callback: &mut callback,
         };
         let site = Site {
@@ -130,6 +131,7 @@ impl<'ast, 'src> Solver<'_, '_, '_, 'ast, 'src, ()> {
             binding_cache: BindingCache::default(),
             stream_effects: false,
             cache_policy: CachePolicy::LocalsAndActuals,
+            assigns_later: false,
             callback: &mut callback,
         };
         let run_result = solver.run_compiled_actions(compiled);
@@ -267,6 +269,7 @@ impl<'ast, 'src> Solver<'_, '_, '_, 'ast, 'src, ()> {
             binding_cache: BindingCache::default(),
             stream_effects: false,
             cache_policy: CachePolicy::LocalsAndActuals,
+            assigns_later: false,
             callback: &mut callback,
         };
         match solver.run_compiled_actions(compiled) {
@@ -316,6 +319,7 @@ impl<'ast, 'src> Solver<'_, '_, '_, 'ast, 'src, ()> {
             binding_cache: BindingCache::default(),
             stream_effects: false,
             cache_policy: run.cache_policy,
+            assigns_later: false,
             callback: &mut callback,
         };
         let site = Site {

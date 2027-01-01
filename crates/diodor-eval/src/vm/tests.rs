@@ -6,7 +6,7 @@ use diodor_syntax::module::{Declaration, parse_module};
 use diodor_syntax::parse_expression;
 use diodor_values::{Native, Value, equal_value};
 
-use crate::environment::{Environment, OperatorClosure, Parameter, Scope};
+use crate::environment::{Binding, Environment, OperatorClosure, Parameter, Scope};
 use crate::{Context, Evaluator, StandardModule, ValueFrame};
 
 use super::ir::Instr;
@@ -5335,21 +5335,44 @@ fn review_regressions_schema_hit_and_outer_const_shadowing() {
 
     // 7b. Simultaneous multi-bound WitnessCount after Or (both branches succeeding) must
     // evaluate later domains in outer scope (i = 3 => 6 witnesses per branch = 12 total)
-    // and match solver candidate order exactly.
-    let shadow_expr = parse_expression(r"(x' = 1 \/ x' = 2) /\ (\E i \in 1..2, j \in 1..i : TRUE)")
-        .expect("parse shadow");
-    let shadow_compiled = crate::relation::CompiledNext::compile_in_scope(
-        &shadow_expr,
-        &Scope::default(),
-        &env_shadow,
-        native,
-    )
-    .expect("compile shadow");
-    let multi = shadow_compiled
-        .first_solver_multi_vm()
-        .expect("Or with trailing multi-bound witness count must compile to solver_multi_vm");
-    let cur_shadow = make_frame(&env_shadow, &[("x", Value::int(0))]);
-    assert_multi_matches_solver(&env_shadow, &shadow_expr, multi, &cur_shadow, native, 12);
+    // and match solver candidate order exactly. TLC counts witnesses only while a
+    // variable has no next value.
+    let mut consts = ValueFrame::new();
+    consts.insert("i".to_owned(), Value::int(3));
+    let env_shadow = Environment::new(consts)
+        .with_standard(StandardModule::Integers)
+        .with_variables(["x", "y"]);
+    let cur_shadow = make_frame(&env_shadow, &[("x", Value::int(0)), ("y", Value::int(0))]);
+    for (source, expected) in [
+        (
+            r"(x' = 1 \/ x' = 2) /\ (\E i \in 1..2, j \in 1..i : TRUE) /\ y' = 0",
+            12,
+        ),
+        (
+            r"y' = 0 /\ (x' = 1 \/ x' = 2) /\ (\E i \in 1..2, j \in 1..i : TRUE)",
+            2,
+        ),
+    ] {
+        let shadow_expr = parse_expression(source).expect("parse shadow");
+        let shadow_compiled = crate::relation::CompiledNext::compile_in_scope(
+            &shadow_expr,
+            &Scope::default(),
+            &env_shadow,
+            native,
+        )
+        .expect("compile shadow");
+        let multi = shadow_compiled
+            .first_solver_multi_vm()
+            .expect("Or with a multi-bound witness count must compile to solver_multi_vm");
+        assert_multi_matches_solver(
+            &env_shadow,
+            &shadow_expr,
+            multi,
+            &cur_shadow,
+            native,
+            expected,
+        );
+    }
 }
 
 #[test]
@@ -6360,4 +6383,97 @@ fn adaptive_union_cache_bypasses_low_hit_recovers_and_keeps_high_hit() {
     assert!(cache.should_use_union_cache());
     cache.record_union_cache(false);
     assert!(!cache.should_use_union_cache());
+}
+
+/// A variable that starts as a set which TLC does not list, and changes one
+/// element at a time, is not left to the interpreter.
+#[test]
+fn sets_that_tlc_does_not_list_change_in_the_vm() {
+    let source = r"
+---- MODULE Unlisted ----
+EXTENDS Integers, FiniteSets
+VARIABLE avail
+====
+";
+    let env = load_module_full(
+        source,
+        Environment::default()
+            .with_standard(StandardModule::Integers)
+            .with_standard(StandardModule::FiniteSets)
+            .with_variables(["avail"]),
+    );
+    for (set, item, other, outside) in [
+        (r"(1..3) \X (1..3)", "<<1, 2>>", "<<4, 4>>", "7"),
+        (
+            "[a : 1..3, b : 1..3]",
+            "[a |-> 1, b |-> 2]",
+            "[a |-> 4, b |-> 4]",
+            "<<1>>",
+        ),
+        ("SUBSET (1..3)", "{1, 2}", "{4}", "7"),
+    ] {
+        let mut evaluator = Evaluator::new(Native::utf16());
+        let expression = parse_expression(set).expect("set");
+        let start = evaluator
+            .evaluate(&expression, Context::new(&env, &ValueFrame::new()))
+            .expect("value");
+        assert!(start.origin().converts(), "{set}");
+        let frame = make_frame(&env, &[("avail", start.clone())]);
+        for changed in [
+            format!(r"avail \ {{{item}}}"),
+            format!(r"avail \cup {{{other}}}"),
+            format!(r"(avail \ {{{item}}}) \cup {{{other}}}"),
+            format!(r"avail \cup {{{item}, {other}}}"),
+            format!(r"avail \ {{{item}, {other}}}"),
+        ] {
+            assert_val_parity(&changed, &env, &frame, None, true);
+            let expression = parse_expression(&changed).expect("change");
+            let program =
+                compile_expr(&expression, &env, &Scope::default(), Native::utf16(), false)
+                    .expect("program");
+            let slots = frame.compact_slots().expect("slots");
+            let made = eval_value(&program, slots, None, Native::utf16()).expect("value");
+            assert!(made.origin().converts_as(start.origin()), "{changed}");
+        }
+        for test in [
+            format!(r"{item} \in avail"),
+            format!(r"{other} \in avail"),
+            format!(r"avail \cap {{{other}}} = {{}}"),
+        ] {
+            assert_pred_parity(&test, &env, &frame, None, true);
+        }
+        assert_pred_parity(&format!(r"{outside} \in avail"), &env, &frame, None, false);
+    }
+}
+
+/// A constant filter is not a plain set where an item is tested against it, and
+/// the VM still tests it.
+#[test]
+fn a_constant_filter_is_tested_in_the_vm() {
+    let native = Native::utf16();
+    let edges = parse_expression(r"{e \in {1, 2} \X {1, 2} : e[1] < e[2]}").expect("edges");
+    let base = Environment::default().with_standard(StandardModule::Integers);
+    let edges = Evaluator::new(native)
+        .evaluate(&edges, Context::new(&base, &ValueFrame::new()))
+        .expect("value");
+    let product = diodor_values::Origin::from(diodor_values::Members::Tuples);
+    let edges = edges.with_origin(product.filtered());
+    let env = base.with_variables(["x"]);
+    let scope = Scope::default().extend_one("Edges", Binding::Value(edges));
+    let frame = make_frame(&env, &[("x", Value::int(1))]);
+    let slots = frame.compact_slots().expect("slots");
+    for (test, expected) in [
+        (r"<<x, 2>> \in Edges", Some(true)),
+        (r"<<2, x>> \in Edges", Some(false)),
+        (r"x \in Edges", None),
+    ] {
+        let expression = parse_expression(test).expect("test");
+        let program = compile_predicate(&expression, &env, &scope, native, false).expect("program");
+        assert_eq!(eval_bool(&program, slots, None, native), expected, "{test}");
+    }
+    // As part of another value it is a plain set.
+    let kept = parse_expression("<<Edges>>").expect("tuple");
+    let program = compile_expr(&kept, &env, &scope, native, false).expect("program");
+    let value = eval_value(&program, slots, None, native).expect("value");
+    assert!(!value.as_tuple().expect("tuple")[0].origin().converts());
 }

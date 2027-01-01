@@ -13,6 +13,8 @@ The crate provides immutable concrete TLA+ values. Strings and compound values s
 | `Native::eq`, `Native::compare` | Evaluate TLC value equality and ordering. Ordering is the comparison used for normalization. TLA+ arithmetic relations use the signed integers exposed by `Value::as_int`. |
 | `Native::select`, `apply`, `field`, `domain` | Look up finite map entries, apply a value, select a field, or return the map's domain. Partial selection yields `None` for a valid argument outside the domain. |
 | `Native::contains`, `contains_normalized`, `enumerate` | Test membership and traverse finite sets. Select `Enumeration::Bindings` for bindings or `Enumeration::Normalized` for bounded `CHOOSE`. Use `Enumeration::Stored` to inspect retained entries. |
+| `Value::origin`, `Origin`, `Members` | Remember how TLC holds a set. TLC lists `{..}` and keeps a set such as `[a : S]` as it is written, and stops with `ValueError::MemberKind` if it cannot convert an item that it tests against one. |
+| `Shape` | Tell from the types of several values whether any two of them can be compared. |
 | `Native::format` | Produce deterministic TLC-style text for concrete values, including normalized order and small-structure spellings. |
 | `arithmetic`, `negate`, `parse_integer_literal` | Evaluate checked i32 operators or convert an unsigned decimal, binary, octal, or hexadecimal numeral token. The parser handles unary signs separately. |
 

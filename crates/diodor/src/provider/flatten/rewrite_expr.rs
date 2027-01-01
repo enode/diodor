@@ -157,6 +157,7 @@ where
                 .iter()
                 .all(|p| matches!(p, diodor_eval::Parameter::Value(_)))
             && self.expr_mentions_flattened(body, 0)
+            && !arguments.iter().any(|argument| self.branches(argument))
             && let Some(const_args) = self.try_eval_const_args(arguments)
         {
             return self.inline_const_call(params, body, const_args);

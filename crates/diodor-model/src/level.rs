@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
@@ -65,6 +66,8 @@ struct Local<'a, 'src> {
     formals: Vec<(&'src str, usize)>,
     body: &'a Expr<'src>,
     scope: Scope<'a, 'src>,
+    /// Levels for value arguments, and the pass that found them.
+    memo: RefCell<BTreeMap<Vec<Level>, (usize, Level)>>,
 }
 
 #[derive(Clone, Default)]
@@ -80,6 +83,8 @@ pub(crate) struct Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
     active: BTreeSet<Key>,
     depth: usize,
     cycle: bool,
+    /// Counts passes over a recursive group. A level holds for one pass.
+    pass: usize,
 }
 
 impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
@@ -95,14 +100,17 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
             active: BTreeSet::new(),
             depth: 0,
             cycle: false,
+            pass: 0,
         }
     }
 
     fn fixpoint(&mut self, mut step: impl FnMut(&mut Self) -> Result<Level>) -> Result<Level> {
         // A recursive group starts at the least level and is reconsidered
         // until the reachable calls stabilize.
+        self.pass += 1;
         let mut level = step(self)?;
         while self.cycle && self.memo != self.seeds {
+            self.pass += 1;
             self.cycle = false;
             self.seeds = std::mem::take(&mut self.memo);
             level = step(self)?;
@@ -263,6 +271,13 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
         match callable {
             Callable::Global(id) => self.global(id, inputs),
             Callable::Local(operator) => {
+                let key: Option<Vec<_>> = inputs.iter().map(Input::value_level).collect();
+                if let Some(key) = &key
+                    && let Some(&(pass, level)) = operator.memo.borrow().get(key)
+                    && pass == self.pass
+                {
+                    return Ok(level);
+                }
                 let mut local = operator.scope.clone();
                 local
                     .bindings
@@ -278,6 +293,9 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
                 self.depth += 1;
                 let level = self.expr(operator.owner, operator.body, &local);
                 self.depth -= 1;
+                if let (Some(key), Ok(level)) = (key, &level) {
+                    operator.memo.borrow_mut().insert(key, (self.pass, *level));
+                }
                 level
             }
             Callable::RecursiveLocal(_) => Ok(inputs
@@ -315,6 +333,7 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
                 formals: parameters.iter().map(|name| (name.text, 0)).collect(),
                 body,
                 scope: scope.clone(),
+                memo: RefCell::default(),
             })),
             _ => {
                 return Err(Box::new(self.error(
@@ -457,6 +476,7 @@ impl<'bindings, 'a, 'p, 'ast, 'src> Analyzer<'bindings, 'a, 'p, 'ast, 'src> {
                             .collect(),
                         body,
                         scope: local.clone(),
+                        memo: RefCell::default(),
                     };
                     local
                         .bindings
