@@ -70,6 +70,9 @@ enum Evaluated {
     Symbolic,
 }
 
+/// An expression and the values of its names.
+type Case<'p> = (*const Expr<'p>, Vec<ValueKey>);
+
 pub(super) struct Compiler<'m, 'p, 'n> {
     pub(super) model: &'m Model<'m, 'p, 'm, 'm>,
     pub(super) build: Builder<'n>,
@@ -79,7 +82,7 @@ pub(super) struct Compiler<'m, 'p, 'n> {
     /// Whether a part treats symmetric model values differently.
     pub(super) uneven: bool,
     /// Results of expressions for permuted values.
-    permuted: HashMap<(*const Expr<'p>, Vec<ValueKey>), Option<ValueKey>>,
+    permuted: HashMap<Case<'p>, Option<ValueKey>>,
     pub(super) infos: HashMap<*const Expr<'p>, Rc<Info<'p>>>,
     evaluator: Evaluator<'n>,
     empty: ValueFrame,
