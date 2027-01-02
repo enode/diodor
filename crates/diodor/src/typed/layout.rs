@@ -396,6 +396,7 @@ impl Builder<'_> {
                     present: node,
                     values,
                     is_sequence: *is_sequence,
+                    is_blank: false,
                 }))
             }
             Type::Either(parts) => Val::Either(Rc::new(Choice {
@@ -440,6 +441,7 @@ impl Builder<'_> {
                     present,
                     values,
                     is_sequence: *is_sequence,
+                    is_blank: true,
                 }))
             }
             Type::Either(parts) => {

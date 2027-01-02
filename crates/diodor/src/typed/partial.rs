@@ -26,6 +26,8 @@ pub(super) struct Partial {
     pub(super) values: Vec<Val>,
     /// Whether the keys are 1, 2, ... and those present always come first.
     pub(super) is_sequence: bool,
+    /// Whether the other values are blank, as they are in a row.
+    pub(super) is_blank: bool,
 }
 
 /// Whether the keys are those of a sequence.
@@ -67,6 +69,7 @@ impl Builder<'_> {
             present: self.graph.constant(full_mask(keys.len())?),
             values: values.collect::<Result<_>>()?,
             is_sequence: numbered(&keys.values),
+            is_blank: false,
             keys,
         }))
     }
@@ -107,6 +110,7 @@ impl Builder<'_> {
             present: self.graph.table(index, masks),
             values,
             is_sequence: functions.iter().all(|value| value.kind() == Kind::Tuple),
+            is_blank: false,
             keys,
         }))
     }
@@ -164,6 +168,7 @@ impl Builder<'_> {
             present: self.graph.after(first, partial.present),
             values,
             is_sequence: partial.is_sequence,
+            is_blank: partial.is_blank,
         })))
     }
 
@@ -240,6 +245,7 @@ impl Builder<'_> {
             present,
             values,
             is_sequence: x.is_sequence && y.is_sequence,
+            is_blank: false,
         })
     }
 
@@ -405,12 +411,22 @@ impl Builder<'_> {
             values.push(match old.values.get(at) {
                 Some(own) if at < low => own.clone(),
                 Some(own) => {
+                    // What comes after the new element stays as it is.
                     let present = self.present(&old, at);
-                    self.select(present, own, value)?
+                    let absent = self.graph.not(present);
+                    let here = match at.checked_sub(1) {
+                        Some(last) => {
+                            let before = self.present(&old, last);
+                            self.graph.and(before, absent)
+                        }
+                        None => absent,
+                    };
+                    self.select(here, value, own)?
                 }
                 None => value.clone(),
             });
         }
+        let is_blank = old.is_blank && keys.len() == old.keys.len();
         self.guessed |= high >= self.longest;
         // A bit past the end is never set, as the length has an upper bound.
         let up = |at: usize| u8::try_from((at + 1).min(keys.len() - 1)).unwrap_or(0);
@@ -422,6 +438,7 @@ impl Builder<'_> {
             keys,
             values,
             is_sequence: true,
+            is_blank,
         };
         let result = self.build_partial(partial)?;
         if high < self.longest {
@@ -452,6 +469,7 @@ impl Builder<'_> {
             present,
             values: own.values[1..high].to_vec(),
             is_sequence: true,
+            is_blank: own.is_blank,
         })?;
         let any = self.present(&own, 0);
         self.only_where(any, &result)
@@ -496,6 +514,7 @@ impl Builder<'_> {
             keys,
             values,
             is_sequence: true,
+            is_blank: false,
         })
     }
 
@@ -538,6 +557,7 @@ impl Builder<'_> {
             present,
             values,
             is_sequence: true,
+            is_blank: false,
         })?;
         self.only_where(fine, &result)
     }
@@ -642,6 +662,10 @@ impl Builder<'_> {
                 *at = end;
                 continue;
             }
+            if partial.is_blank && is_zero_blank(part, value) {
+                self.write(part, value, at, out)?;
+                continue;
+            }
             let there = self.graph.bit(partial.present, position);
             let value = self.select(there, value, &blank)?;
             self.write(part, &value, at, out)?;
@@ -680,5 +704,28 @@ impl Builder<'_> {
         functions(a)
             && functions(b)
             && (self.cases(a, MAX_CASES).is_none() || self.cases(b, MAX_CASES).is_none())
+    }
+}
+
+/// Whether a blank value of another row is blank in this type too.
+fn is_zero_blank(of: &Type, value: &Val) -> bool {
+    match (of, value) {
+        (Type::Truth, Val::Truth(_)) | (Type::Set(_), Val::Set(..)) => true,
+        (Type::Int(low, _), Val::Int(least, ..)) => low == least,
+        (Type::Atom(own), Val::Atom(other, _)) => {
+            match (own.values.first(), other.values.first()) {
+                (Some(a), Some(b)) => a.key() == b.key(),
+                _ => false,
+            }
+        }
+        (Type::Map(_, parts), Val::Map(fields)) => {
+            parts.len() == fields.values.len()
+                && parts
+                    .iter()
+                    .zip(&fields.values)
+                    .all(|(part, value)| is_zero_blank(part, value))
+        }
+        (Type::Part(..), Val::Part(partial)) => partial.is_blank,
+        _ => false,
     }
 }

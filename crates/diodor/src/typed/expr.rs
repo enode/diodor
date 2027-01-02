@@ -450,6 +450,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             present: old.present,
             values,
             is_sequence: old.is_sequence,
+            is_blank: old.is_blank,
         })?;
         self.build.only_where(hit, &value)
     }
@@ -901,6 +902,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             present,
             values: values.ok_or(Decline("function key"))?,
             is_sequence: false,
+            is_blank: false,
         })?;
         self.build.guarded(failure, value)
     }
