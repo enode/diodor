@@ -558,6 +558,14 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
 
     fn arithmetic(&mut self, name: &str, a: &Val, b: &Val) -> Result<Val> {
         let ((al, ah, x), (bl, bh, y)) = (self.build.int(a)?, self.build.int(b)?);
+        if matches!(name, "%" | r"\div") && bl < 1 && bh > 0 {
+            // TLC stops at most of the divisors that are not positive.
+            let one = self.build.graph.int(1);
+            let small = self.build.graph.less(y, one);
+            let positive = self.build.graph.not(small);
+            let result = self.arithmetic(name, a, &Val::Int(1, bh, y))?;
+            return self.build.only_where(positive, &result);
+        }
         let corners = |of: fn(i64, i64) -> i64| {
             let all = [of(al, bl), of(al, bh), of(ah, bl), of(ah, bh)];
             let low = all.into_iter().min().unwrap_or(INT.0);

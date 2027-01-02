@@ -215,11 +215,55 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 let value = self.unrolled(body, &at.within(scope))?;
                 Ok(value.unwrap_or(Val::Fail))
             }
+            Callee::Standard("SelectSeq") => match arguments {
+                [sequence, test] => self.select_sequence(sequence, test, at),
+                _ => Err(Decline("unsupported standard operator")),
+            },
             Callee::Standard(name) => {
                 let values = self.expressions(arguments, at)?;
                 self.standard(name, &values)
             }
         }
+    }
+
+    fn select_sequence(
+        &mut self,
+        sequence: &'m Expr<'p>,
+        test: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Val> {
+        let sequence = self.expression(sequence, at)?;
+        let Callee::Body {
+            parameters,
+            body,
+            scope,
+        } = self.aliased(test, &at.scope)?
+        else {
+            return Err(Decline("standard operator as an argument"));
+        };
+        let &[parameter] = parameters.as_ref() else {
+            return Err(Decline("call with another number of arguments"));
+        };
+        if sequence.is_fail() {
+            return Ok(Val::Fail);
+        }
+        let failure = self.build.failure(&sequence);
+        let own = self.build.partial(&sequence)?;
+        if !own.is_sequence {
+            return Err(Decline("sequence operation on another function"));
+        }
+        let mut result = Val::Const(Value::tuple(Vec::new()).map_err(|_| Decline("tuple"))?);
+        for (position, value) in own.values.iter().enumerate() {
+            let present = self.build.present(&own, position);
+            let scope = bind(&scope, parameter, Binding::Value(value.clone()));
+            let holds = self.assuming(present, true, |this| {
+                this.condition(body, &at.within(scope))
+            })?;
+            let kept = self.build.graph.and(present, holds);
+            let longer = self.build.append(&result, value)?;
+            result = self.build.select(kept, &longer, &result)?;
+        }
+        self.build.guarded(failure, result)
     }
 
     /// Apply a function. A local definition is applied without building it.
@@ -642,7 +686,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             values: Vec::new(),
         }];
         for bound in bounds {
-            let domain = self.expression(&bound.domain, at)?;
+            let domain = self.binder_domain(&bound.domain, at)?;
             if domain.is_fail() {
                 return Ok(Joined {
                     rows: Vec::new(),
@@ -667,6 +711,28 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             failure,
             origin,
         })
+    }
+
+    /// The elements that a binder ranges over. Only there can `SUBSET S` be
+    /// built for a set that depends on the state, as nothing else can see that
+    /// TLC does not list it.
+    fn binder_domain(&mut self, domain: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Val> {
+        let inner = match &ungroup(domain).kind {
+            ExprKind::Prefix { operator, operand } if operator.kind == OperatorKind::PowerSet => {
+                operand
+            }
+            _ => return self.expression(domain, at),
+        };
+        if let Some(value) = self.closed(domain, at)? {
+            return Ok(value);
+        }
+        let set = self.expression(inner, at)?;
+        if set.is_fail() {
+            return Ok(Val::Fail);
+        }
+        let failure = self.build.failure(&set);
+        let subsets = self.build.subsets_of(&set)?;
+        self.build.guarded(failure, subsets)
     }
 
     fn extend_rows(

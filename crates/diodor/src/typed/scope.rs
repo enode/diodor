@@ -490,7 +490,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             .ok_or(Decline("operator without a body"))
     }
 
-    fn aliased(&self, expr: &'m Expr<'p>, scope: &Scope<'m, 'p>) -> Result<Callee<'m, 'p>> {
+    /// What an operator given as an argument runs.
+    pub(super) fn aliased(
+        &self,
+        expr: &'m Expr<'p>,
+        scope: &Scope<'m, 'p>,
+    ) -> Result<Callee<'m, 'p>> {
         match &expr.kind {
             ExprKind::Lambda { parameters, body } => Ok(Callee::Body {
                 parameters: parameters.iter().map(|name| name.text).collect(),

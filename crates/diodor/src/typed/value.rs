@@ -754,7 +754,7 @@ pub(super) const fn full_mask(len: usize) -> Result<Word> {
     }
 }
 
-fn subsets(universe: &Universe, limit: usize) -> Option<Vec<Value>> {
+pub(super) fn subsets(universe: &Universe, limit: usize) -> Option<Vec<Value>> {
     let count = 1_usize.checked_shl(u32::try_from(universe.len()).ok()?)?;
     if universe.len() > 12 || count > limit {
         return None;

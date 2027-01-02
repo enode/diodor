@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use diodor_values::{Kind, ModelType, Origin, Value};
+use diodor_values::{Kind, Members, ModelType, Origin, Value};
 
 use super::graph::{Node, Word};
 use super::value::{Builder, Fields, MAX_CASES, Shape, Universe, Val};
@@ -405,6 +405,30 @@ impl Builder<'_> {
             bits = self.graph.join(bits, present);
         }
         self.guarded(failure, Val::Set(universe, bits))
+    }
+
+    /// The set of all subsets of a small set.
+    pub(super) fn subsets_of(&mut self, set: &Val) -> Result<Val> {
+        const MANY: Decline = Decline("SUBSET of a large set that depends on the state");
+        let (universe, node) = self.set(set)?;
+        let Some(all) = super::value::subsets(&universe, super::value::MAX_SET) else {
+            return Err(MANY);
+        };
+        let subsets = self.universe_of(all.clone(), Members::Subsets.into())?;
+        let positions: Option<Vec<usize>> = all.iter().map(|set| subsets.position(set)).collect();
+        let positions = positions.ok_or(MANY)?;
+        // `all` lists the subsets by their bits.
+        let inside = |of: usize| {
+            let mut bits = 0;
+            for (part, position) in positions.iter().enumerate() {
+                if part & !of == 0 {
+                    bits |= 1 << position;
+                }
+            }
+            Some(bits)
+        };
+        let table = (0..positions.len()).map(inside).collect();
+        Ok(Val::Set(subsets, self.graph.table(node, table)))
     }
 
     /// The constants whose conditions hold, as part of a set that TLC does not
