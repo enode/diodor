@@ -12,6 +12,7 @@ use diodor_syntax::{
 use diodor_values::Value;
 
 use super::compile::Compiler;
+use super::symmetry::Group;
 use super::value::{Memo, Val};
 use super::{Decline, Result};
 
@@ -72,7 +73,9 @@ impl Flags {
     pub(super) const CHOOSE: Self = Self(4);
     /// Builds a set that TLC does not enumerate in normalized order.
     pub(super) const UNORDERED: Self = Self(8);
-    const ALL: Self = Self(15);
+    /// Can tell model values apart: makes a choice, or names one of them.
+    pub(super) const PICKS: Self = Self(16);
+    const ALL: Self = Self(31);
 
     /// Whether any flag of `other` is set.
     pub(super) const fn has(self, other: Self) -> bool {
@@ -138,8 +141,25 @@ pub(super) fn declaration(model: &Model<'_, '_, '_, '_>, name: &str) -> Option<D
     model.effective_declaration(model.executable().reference(name)?)
 }
 
+/// Standard operators whose result depends on the names of model values, or on
+/// more than the arguments.
+const TELLS_APART: [&str; 9] = [
+    "ToString",
+    "JavaTime",
+    "RandomElement",
+    "Random",
+    "TLCGet",
+    "TLCSet",
+    "TLCFP",
+    "Print",
+    "PrintT",
+];
+
 /// What each declared operator depends on, followed through its calls.
-pub(super) fn declared_flags<'m>(model: &'m Model<'m, '_, 'm, 'm>) -> Vec<Flags> {
+pub(super) fn declared_flags<'m>(
+    model: &'m Model<'m, '_, 'm, 'm>,
+    group: Option<&Group>,
+) -> Vec<Flags> {
     let executable = model.executable();
     let declarations = executable.program().declarations();
     let mut flags = Vec::with_capacity(declarations.len());
@@ -158,6 +178,18 @@ pub(super) fn declared_flags<'m>(model: &'m Model<'m, '_, 'm, 'm>) -> Vec<Flags>
                 let target = global_name(expr).and_then(|name| self::declaration(model, name));
                 called.extend(target.and_then(|id| positions.get(&id)));
             });
+        } else if let Some(group) = group {
+            let alike = model.literal(declaration.id).map_or_else(
+                || {
+                    declaration
+                        .name
+                        .is_none_or(|name| !TELLS_APART.contains(&name))
+                },
+                |value| group.preserves(value),
+            );
+            if !alike {
+                own = Flags::PICKS;
+            }
         }
         flags.push(own);
         calls.push(called);
@@ -197,7 +229,7 @@ fn direct_flags(expr: &Expr<'_>) -> Flags {
     let next_state = Flags::STATE.or(Flags::PRIMED);
     match &expr.kind {
         ExprKind::StateRead { .. } => Flags::STATE,
-        ExprKind::Choose { .. } => Flags::CHOOSE,
+        ExprKind::Choose { .. } => Flags::CHOOSE.or(Flags::PICKS),
         ExprKind::FunctionSet { .. }
         | ExprKind::RecordSet(_)
         | ExprKind::CartesianProduct { .. } => Flags::UNORDERED,

@@ -779,10 +779,13 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         }
         let mut failure = self.build.failure(&set);
         let mut found = Vec::new();
+        // Whether an element was found before, and whether one that moves was.
+        let mut before = [self.build.graph.truth(false); 2];
         for (present, element) in self.build.each(&set)? {
             if self.build.graph.is_false(present) {
                 continue;
             }
+            let moves = self.group.is_some_and(|group| !group.fixes(&element));
             let value = Val::Const(element);
             let fields = Builder::fields(&value);
             let scope = bind_element(&at.scope, binder, 0, &value, fields.as_deref())?;
@@ -790,6 +793,20 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             let chosen = self.build.graph.and(present, holds);
             let fails = self.build.failure(&Val::Truth(chosen));
             failure = self.build.either_failure(failure, fails);
+            if self.group.is_some() {
+                // The order of the model values decides, so leave it to TLC's.
+                let graph = &mut self.build.graph;
+                let other = before[usize::from(!moves)];
+                let several = graph.and(chosen, other);
+                let (fail, fine) = (graph.fail(), graph.truth(true));
+                let uneven = graph.select(several, fail, fine);
+                before[0] = graph.or(before[0], chosen);
+                if moves {
+                    before[1] = graph.or(before[1], chosen);
+                }
+                let uneven = graph.can_fail(uneven).then_some(uneven);
+                failure = self.build.either_failure(failure, uneven);
+            }
             found.push((chosen, value));
         }
         let mut result = Val::Fail;

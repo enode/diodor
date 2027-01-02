@@ -11,6 +11,7 @@ use super::compile::{Compiler, Place, Successor};
 use super::graph::{Graph, Node, Op, Word, high, to_int};
 use super::layout::{Layout, Leaf, Type, encode, same, widen};
 use super::scope::Scope;
+use super::symmetry::{Group, RowGroup};
 use super::value::Val;
 use super::{Decline, Result};
 
@@ -39,6 +40,8 @@ pub(super) struct Plan {
     pub(super) invariants: Vec<Node>,
     /// The initial states' rows, one after another.
     pub(super) initial: Vec<u64>,
+    /// Permutations that lead to states that count as the same.
+    pub(super) symmetry: Option<RowGroup>,
 }
 
 /// What the types are inferred from and checked against.
@@ -47,6 +50,7 @@ pub(super) struct Subject<'m, 'p, 'n> {
     pub(super) native: Native<'n>,
     /// Each initial state's values, in the order of the variables' slots.
     pub(super) initial: &'m [Vec<Value>],
+    pub(super) group: Option<&'m Group>,
 }
 
 /// A plan and the types it was compiled for.
@@ -77,13 +81,19 @@ struct Compiled {
 }
 
 pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Draft> {
-    let mut compiler = Compiler::new(subject.model, subject.native);
+    let mut compiler = Compiler::new(subject.model, subject.native, subject.group);
     let mut types = initial_types(&mut compiler, subject.initial)?;
+    if let Some(group) = subject.group {
+        group.close(&mut compiler.build, &mut types)?;
+    }
     let Predicate::Expression(next) = &subject.model.behavior.next.action else {
         return Err(Decline("constant next-state relation"));
     };
     for round in 0..MAX_ROUNDS {
         let (relation, mut grown) = compile_round(&mut compiler, next, &types)?;
+        if let Some(group) = subject.group {
+            group.close(&mut compiler.build, &mut grown)?;
+        }
         let settled = grown.iter().zip(&types).all(|(new, old)| same(new, old));
         if settled {
             let plan = finish(compiler, subject, &types, relation)?;
@@ -242,12 +252,19 @@ fn finish<'m, 'p>(
     if compiler.build.converts && compiler.build.mixes {
         return Err(Decline("test against a set that TLC does not list"));
     }
+    if compiler.uneven {
+        return Err(Decline("model values that are not treated alike"));
+    }
     if compiler.printed() {
         return Err(Decline("constant that prints"));
     }
     let words = layout.words();
     let initial = rows(types, &layout.leaves, words, subject.initial);
     let initial = initial.ok_or(Decline("initial state"))?;
+    let symmetry = subject
+        .group
+        .map(|group| group.on_rows(subject.native, types, &layout.leaves, words))
+        .transpose()?;
     let (ops, name) = reachable(&compiler.build.graph, &step, &[&constraints, &invariants]);
     let (truth, wide) = forms(&ops, &layout.leaves);
     let rename = |nodes: Vec<Node>| nodes.into_iter().map(|node| name[node.index()]).collect();
@@ -261,6 +278,7 @@ fn finish<'m, 'p>(
         wide,
         words,
         initial,
+        symmetry,
     })
 }
 

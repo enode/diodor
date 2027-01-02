@@ -10,6 +10,7 @@ use diodor_values::{Native, Value};
 
 use super::graph::{Graph, Node, Op, to_int};
 use super::scope::{Binding, Flags, Info, Lazy, Scope, declaration, declared_flags, find};
+use super::symmetry::Group;
 use super::value::{Builder, Fact, Memo, Shape, Val};
 use super::{Decline, Result};
 
@@ -74,6 +75,9 @@ pub(super) struct Compiler<'m, 'p, 'n> {
     pub(super) build: Builder<'n>,
     pub(super) variables: Vec<Val>,
     pub(super) declared: HashMap<DeclarationId, Flags>,
+    pub(super) group: Option<&'m Group>,
+    /// Whether a part treats symmetric model values differently.
+    pub(super) uneven: bool,
     pub(super) infos: HashMap<*const Expr<'p>, Rc<Info<'p>>>,
     evaluator: Evaluator<'n>,
     empty: ValueFrame,
@@ -90,12 +94,16 @@ pub(super) struct Compiler<'m, 'p, 'n> {
 }
 
 impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
-    pub(super) fn new(model: &'m Model<'m, 'p, 'm, 'm>, native: Native<'n>) -> Self {
+    pub(super) fn new(
+        model: &'m Model<'m, 'p, 'm, 'm>,
+        native: Native<'n>,
+        group: Option<&'m Group>,
+    ) -> Self {
         let declarations = model.executable().program().declarations();
         let declared = declarations
             .iter()
             .map(|declaration| declaration.id)
-            .zip(declared_flags(model))
+            .zip(declared_flags(model, group))
             .collect();
         Self {
             model,
@@ -110,6 +118,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             },
             variables: Vec::new(),
             declared,
+            group,
+            uneven: false,
             infos: HashMap::new(),
             evaluator: Evaluator::new(native).with_work_limit(EVALUATION_WORK),
             empty: ValueFrame::new(),
@@ -129,6 +139,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         self.build.facts.clear();
         // A set that is empty so far can get elements in a later round.
         self.build.mixes = false;
+        self.uneven = false;
         self.globals.clear();
         self.variables.clear();
         self.depth = 0;
@@ -334,13 +345,19 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             return Ok(None);
         };
         let mut results = Vec::with_capacity(rows.len());
-        for row in rows {
-            let bindings: Vec<_> = names.iter().copied().zip(row).collect();
+        for row in &rows {
+            let bindings: Vec<_> = names.iter().copied().zip(row.iter().cloned()).collect();
             match self.evaluate(expr, &bindings)? {
                 Evaluated::Value(value) => results.push(Some(value)),
                 Evaluated::Failed => results.push(None),
                 Evaluated::Symbolic => return Ok(None),
             }
+        }
+        if let Some(group) = self.group
+            && !self.uneven
+            && info.flags.has(Flags::PICKS)
+        {
+            self.uneven = !group.respects(self.build.native, &rows, &results);
         }
         self.build.meet(results.iter().flatten())?;
         self.build.lookup(&results, index).map(Some)

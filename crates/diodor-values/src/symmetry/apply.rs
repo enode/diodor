@@ -53,6 +53,13 @@ impl ModelPermutation {
         Ok(Self(renamed))
     }
 
+    /// The model names that move, each with its image.
+    pub fn moved(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0
+            .iter()
+            .map(|(name, image)| (name.as_ref(), image.as_ref()))
+    }
+
     /// Returns the image of a model name, or the name itself when fixed.
     #[must_use]
     pub fn image_name<'a>(&'a self, name: &'a str) -> &'a str {

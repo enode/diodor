@@ -25,6 +25,7 @@ mod member;
 mod plan;
 mod scope;
 mod search;
+mod symmetry;
 mod times;
 mod value;
 
@@ -32,6 +33,7 @@ use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::thread::{available_parallelism, scope};
 
+use diodor_eval::Evaluator;
 use diodor_eval::vm::{VmMode, vm_mode};
 use diodor_model::{BehaviorSelection, Model};
 use diodor_search::{
@@ -41,6 +43,8 @@ use diodor_search::{
 use diodor_values::Value;
 
 use crate::provider::{ConfiguredProvider, Diagnostic};
+
+use symmetry::Group;
 
 use plan::{Draft, Plan, Subject, compile};
 use search::{Counts, run};
@@ -179,12 +183,12 @@ fn worker_count(workers: Workers) -> usize {
 
 fn eligible(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<()> {
     let model = provider.model();
-    let reductions = model.view.is_some() || model.symmetry.is_some();
-    let checks = !model.properties.is_empty()
+    let checks = model.view.is_some()
+        || !model.properties.is_empty()
         || !model.action_constraints.is_empty()
         || model.alias.is_some()
         || model.postcondition.is_some();
-    if reductions || checks {
+    if checks {
         return Err(Decline("configuration beyond invariants and constraints"));
     }
     if matches!(model.behavior.selected, BehaviorSelection::None) || model.variables().len() == 0 {
@@ -202,8 +206,18 @@ fn eligible(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<()> {
 /// Compile for a sample of the initial states before generating them all.
 fn prepare(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<Plan> {
     with_stack(|| {
+        let model = provider.model();
+        let mut evaluator = Evaluator::new(provider.native_values());
+        let group = match model.symmetry_group(&mut evaluator) {
+            Ok(group) => group.map(Group::new).transpose()?,
+            Err(_) => return Err(Decline("symmetry with an error")),
+        };
+        if !evaluator.take_effects().is_empty() {
+            return Err(Decline("symmetry that prints"));
+        }
+        let group = group.as_ref();
         let sample = initial_states(provider, SAMPLE)?;
-        let draft = compile_for(provider, &sample)?;
+        let draft = compile_for(provider, &sample, group)?;
         if sample.len() < SAMPLE {
             return Ok(draft.into_plan());
         }
@@ -216,7 +230,7 @@ fn prepare(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<Plan> {
                 initial,
                 ..draft.into_plan()
             }),
-            None => compile_for(provider, &all).map(Draft::into_plan),
+            None => compile_for(provider, &all, group).map(Draft::into_plan),
         }
     })
 }
@@ -224,12 +238,14 @@ fn prepare(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<Plan> {
 fn compile_for(
     provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
     initial: &[Vec<Value>],
+    group: Option<&Group>,
 ) -> Result<Draft> {
     let model: &Model<'_, '_, '_, '_> = provider.model();
     compile(&Subject {
         model,
         native: provider.native_values(),
         initial,
+        group,
     })
 }
 

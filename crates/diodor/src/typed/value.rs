@@ -28,7 +28,7 @@ pub(super) struct Universe {
     index: HashMap<ValueKey, usize>,
     /// How TLC holds the sets over this universe, all of them together. An
     /// element does not tell: `{1} \cup [a : {}]` converts an item to a record.
-    origin: Origin,
+    pub(super) origin: Origin,
 }
 
 impl Universe {
