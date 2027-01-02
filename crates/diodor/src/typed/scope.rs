@@ -175,21 +175,15 @@ pub(super) fn declared_flags<'m>(
         if let Some(body) = executable.body(declaration.id) {
             visit(body, &mut |expr| {
                 own = own.or(direct_flags(expr));
+                own = own.or(literal_flags(model, group, expr));
                 let target = global_name(expr).and_then(|name| self::declaration(model, name));
                 called.extend(target.and_then(|id| positions.get(&id)));
             });
-        } else if let Some(group) = group {
-            let alike = model.literal(declaration.id).map_or_else(
-                || {
-                    declaration
-                        .name
-                        .is_none_or(|name| !TELLS_APART.contains(&name))
-                },
-                |value| group.preserves(value),
-            );
-            if !alike {
-                own = Flags::PICKS;
-            }
+        } else if declaration
+            .name
+            .is_some_and(|name| TELLS_APART.contains(&name))
+        {
+            own = Flags::PICKS;
         }
         flags.push(own);
         calls.push(called);
@@ -225,6 +219,17 @@ fn global_name<'p>(expr: &Expr<'p>) -> Option<&'p str> {
     }
 }
 
+/// Whether an expression names a model value that symmetry moves.
+fn literal_flags(model: &Model<'_, '_, '_, '_>, group: Option<&Group>, expr: &Expr<'_>) -> Flags {
+    let value = global_name(expr)
+        .and_then(|name| model.executable().reference(name))
+        .and_then(|id| model.literal(id));
+    match (group, value) {
+        (Some(group), Some(value)) if !group.preserves(value) => Flags::PICKS,
+        _ => Flags::default(),
+    }
+}
+
 fn direct_flags(expr: &Expr<'_>) -> Flags {
     let next_state = Flags::STATE.or(Flags::PRIMED);
     match &expr.kind {
@@ -252,9 +257,10 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         }
         let mut info = Info::default();
         let model = self.model;
-        let declared = &self.declared;
+        let (declared, group) = (&self.declared, self.group);
         visit(expr, &mut |expr| {
             info.flags = info.flags.or(direct_flags(expr));
+            info.flags = info.flags.or(literal_flags(model, group, expr));
             match &expr.kind {
                 ExprKind::Identifier(name) => info.names.push(name),
                 ExprKind::At => info.names.push("@"),
