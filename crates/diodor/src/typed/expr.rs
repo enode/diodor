@@ -8,7 +8,7 @@ use diodor_values::{Origin, Value};
 
 use super::compile::{Compiler, Place};
 use super::graph::{Node, Op};
-use super::partial::{Partial, numbered};
+use super::partial::{Partial, numbered, same_blank};
 use super::scope::{
     Binding, Callee, Flags, Frame, Scope, bind, bind_element, declaration, define, find, ungroup,
 };
@@ -445,12 +445,18 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 self.build.select(matches, &value_there, value)?
             });
         }
+        let is_blank = old.is_blank
+            && old
+                .values
+                .iter()
+                .zip(&values)
+                .all(|(a, b)| same_blank(a, b));
         let value = self.build.build_partial(Partial {
             keys: std::rc::Rc::clone(&old.keys),
             present: old.present,
             values,
             is_sequence: old.is_sequence,
-            is_blank: old.is_blank,
+            is_blank,
         })?;
         self.build.only_where(hit, &value)
     }

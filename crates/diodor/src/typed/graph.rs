@@ -267,7 +267,7 @@ impl Graph {
             return b;
         }
         match *self.op(b) {
-            Op::And(x, y) if a == x || a == y => return b,
+            Op::And(x, y) if a == x || (a == y && !self.can_fail(a)) => return b,
             _ => {}
         }
         match *self.op(a) {

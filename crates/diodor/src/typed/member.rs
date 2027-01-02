@@ -342,7 +342,6 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 | Special::Functions(..)
                 | Special::Records(_)
                 | Special::Tuples(_)
-                | Special::Subsets(_)
                 | Special::Sequences(_)
         );
         if is_other && item.shape() == Shape::Atom && !Builder::is_function(item) {

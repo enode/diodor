@@ -40,6 +40,37 @@ const fn is_function(value: &Value) -> bool {
     matches!(value.kind(), Kind::Function | Kind::Tuple | Kind::Record)
 }
 
+/// Whether TLC can stop when it compares two domains with some of these keys. It
+/// does for an interval and a set with a model value.
+pub(super) fn mixes_keys(keys: &[Value]) -> bool {
+    keys.iter().any(|key| key.as_int().is_some())
+        && keys.iter().any(|key| key.model_type().is_some())
+}
+
+/// Whether the zero bits of a missing value stand for the same value in both.
+pub(super) fn same_blank(a: &Val, b: &Val) -> bool {
+    match (a, b) {
+        (Val::Truth(_), Val::Truth(_)) | (Val::Set(..), Val::Set(..)) => true,
+        (Val::Int(low, ..), Val::Int(least, ..)) => low == least,
+        (Val::Atom(one, _), Val::Atom(other, _)) => {
+            match (one.values.first(), other.values.first()) {
+                (Some(a), Some(b)) => a.key() == b.key(),
+                _ => false,
+            }
+        }
+        (Val::Map(one), Val::Map(other)) => {
+            one.values.len() == other.values.len()
+                && one
+                    .values
+                    .iter()
+                    .zip(&other.values)
+                    .all(|(a, b)| same_blank(a, b))
+        }
+        (Val::Part(one), Val::Part(other)) => one.is_blank && other.is_blank,
+        _ => false,
+    }
+}
+
 /// The keys of a function type, whether one of them can be missing, and
 /// whether it is a sequence.
 type Parts = (Rc<Universe>, Vec<Type>, bool);
@@ -199,11 +230,20 @@ impl Builder<'_> {
         Ok(result)
     }
 
+    /// The keys of two functions that can meet in a comparison.
+    fn merge_keys(&self, a: &Rc<Universe>, b: &Rc<Universe>) -> Result<Rc<Universe>> {
+        let keys = self.merge(a, b)?;
+        if mixes_keys(&keys.values) {
+            return Err(Decline("functions of integers and of model values"));
+        }
+        Ok(keys)
+    }
+
     pub(super) fn equal_partial(&mut self, a: &Val, b: &Val) -> Result<Node> {
         let (Ok(x), Ok(y)) = (self.partial(a), self.partial(b)) else {
             return self.equal_kinds(a, b);
         };
-        let keys = self.merge(&x.keys, &y.keys)?;
+        let keys = self.merge_keys(&x.keys, &y.keys)?;
         full_mask(keys.len())?;
         let first = self.lift(x.present, &x.keys, &keys)?;
         let second = self.lift(y.present, &y.keys, &keys)?;
@@ -226,7 +266,7 @@ impl Builder<'_> {
 
     pub(super) fn select_partial(&mut self, condition: Node, a: &Val, b: &Val) -> Result<Val> {
         let (x, y) = (self.partial(a)?, self.partial(b)?);
-        let keys = self.merge(&x.keys, &y.keys)?;
+        let keys = self.merge_keys(&x.keys, &y.keys)?;
         full_mask(keys.len())?;
         let first = self.lift(x.present, &x.keys, &keys)?;
         let second = self.lift(y.present, &y.keys, &keys)?;
@@ -279,7 +319,8 @@ impl Builder<'_> {
                 index = self.graph.select(reached, node, index);
             }
         }
-        Some((all, index))
+        // An empty sequence can fail as well.
+        Some((all, self.graph.after(partial.present, index)))
     }
 
     fn any_keys(
@@ -310,7 +351,7 @@ impl Builder<'_> {
             }
             all.push(constant_map(&keys, values)?);
         }
-        Some((all, index))
+        Some((all, self.graph.after(partial.present, index)))
     }
 
     /// Whether the value is always a function.
@@ -351,7 +392,7 @@ impl Builder<'_> {
     }
 
     pub(super) fn join_parts(&mut self, a: &Parts, b: &Parts) -> Result<Type> {
-        let keys = self.merge(&a.0, &b.0)?;
+        let keys = self.merge_keys(&a.0, &b.0)?;
         if keys.len() > MAX_KEYS {
             return Err(Decline("function with many keys that can be missing"));
         }
@@ -413,8 +454,8 @@ impl Builder<'_> {
         let most = i64::try_from(partial.keys.len()).unwrap_or(i64::MAX);
         let length = self.graph.count(partial.present);
         Ok(match self.graph.known(length) {
-            Some(_) => Val::Const(Value::int(
-                i32::try_from(most).map_err(|_| Decline("long sequence"))?,
+            Some(known) => Val::Const(Value::int(
+                i32::try_from(known).map_err(|_| Decline("long sequence"))?,
             )),
             None => Val::Int(0, most, length),
         })
@@ -443,7 +484,13 @@ impl Builder<'_> {
                 None => value.clone(),
             });
         }
-        let is_blank = old.is_blank && keys.len() == old.keys.len();
+        let is_blank = old.is_blank
+            && keys.len() == old.keys.len()
+            && old
+                .values
+                .iter()
+                .zip(&values)
+                .all(|(a, b)| same_blank(a, b));
         self.bounds.guessed |= high >= self.bounds.longest;
         // A bit past the end is never set, as the length has an upper bound.
         let up = |at: usize| u8::try_from((at + 1).min(keys.len() - 1)).unwrap_or(0);
@@ -491,7 +538,7 @@ impl Builder<'_> {
     /// The function `a @@ b`, which has the values of `a` where both have a key.
     pub(super) fn combine_functions(&mut self, a: &Val, b: &Val) -> Result<Val> {
         let (x, y) = (self.partial(a)?, self.partial(b)?);
-        let keys = self.merge(&x.keys, &y.keys)?;
+        let keys = self.merge_keys(&x.keys, &y.keys)?;
         full_mask(keys.len())?;
         let first = self.lift(x.present, &x.keys, &keys)?;
         let second = self.lift(y.present, &y.keys, &keys)?;
@@ -549,7 +596,17 @@ impl Builder<'_> {
         self.bounds.guessed |= most > self.bounds.longest;
         let masks = (0..=most.min(self.bounds.longest)).map(|length| full_mask(length).map(Some));
         let masks = masks.collect::<Result<_>>()?;
-        Ok(self.graph.table(length, masks))
+        let present = self.graph.table(length, masks);
+        if most <= self.bounds.longest {
+            return Ok(present);
+        }
+        // The table has no entry to fail with there.
+        let limit = i64::try_from(self.bounds.longest).unwrap_or(0);
+        let limit = self.graph.int(limit);
+        let too_long = self.graph.less(limit, length);
+        let (yes, no) = (self.graph.truth(true), self.graph.fail());
+        let fits = self.graph.select(too_long, no, yes);
+        Ok(self.graph.after(fits, present))
     }
 
     pub(super) fn concatenate(&mut self, a: &Val, b: &Val) -> Result<Val> {

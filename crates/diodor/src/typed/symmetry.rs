@@ -113,7 +113,10 @@ impl Group {
     /// without a type can be compared with everything.
     fn is_ordered(of: &Type) -> bool {
         match of {
-            Type::Map(_, parts) | Type::Part(_, parts, _) => parts.iter().all(Self::is_ordered),
+            Type::Map(_, parts) => parts.iter().all(Self::is_ordered),
+            Type::Part(keys, parts, _) => {
+                !super::partial::mixes_keys(&keys.values) && parts.iter().all(Self::is_ordered)
+            }
             Type::Either(parts) => match &parts[..] {
                 [Type::Atom(names), other] => {
                     let mut names = names.values.iter();

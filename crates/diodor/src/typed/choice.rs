@@ -95,7 +95,15 @@ impl Builder<'_> {
             let values = universe.values.iter();
             let values = values.map(|value| Some(if own(value) { value } else { spare }.clone()));
             let values: Vec<_> = values.collect();
-            pieces.push((self.graph.table(index, here), self.lookup(&values, index)?));
+            let mut piece = self.lookup(&values, index)?;
+            // Functions with other keys are one of a list of values.
+            if rank == 4 && self::rank(piece.shape()) != rank {
+                piece = Val::Part(self.partial(&piece)?);
+            }
+            if self::rank(piece.shape()) != rank {
+                return Err(Decline("value of several kinds"));
+            }
+            pieces.push((self.graph.table(index, here), piece));
         }
         Ok(pieces)
     }
@@ -104,7 +112,13 @@ impl Builder<'_> {
     pub(super) fn one_of(&mut self, pieces: &[(Node, Val)]) -> Result<Val> {
         let mut parts: Vec<(usize, Val)> = Vec::new();
         let mut which = Vec::new();
+        let mut single = Vec::with_capacity(pieces.len());
         for (here, value) in pieces {
+            for (own, piece) in self.pieces(value)? {
+                single.push((self.graph.and(*here, own), piece));
+            }
+        }
+        for (here, value) in &single {
             if self.graph.is_false(*here) {
                 continue;
             }
@@ -327,6 +341,13 @@ impl Builder<'_> {
         out: &mut Vec<(u32, Node)>,
     ) -> Result<()> {
         let pieces = self.pieces(value)?;
+        let fits = |piece: &Val| {
+            let own = rank(piece.shape());
+            parts.iter().any(|part| type_rank(part) == own)
+        };
+        if !pieces.iter().all(|(_, piece)| fits(piece)) {
+            return Err(Decline("value of another kind than its type"));
+        }
         let mut which = self.graph.constant(0);
         let mut values = Vec::with_capacity(parts.len());
         for (position, part) in parts.iter().enumerate() {
