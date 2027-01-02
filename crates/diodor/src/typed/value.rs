@@ -450,13 +450,19 @@ impl Builder<'_> {
         if !self.graph.can_fail(node) {
             return None;
         }
-        if let Op::After(first, rest) = *self.graph.op(node) {
+        if let Some(known) = self.graph.failure_of(node) {
+            return Some(known);
+        }
+        let failure = if let Op::After(first, rest) = *self.graph.op(node) {
             // Often the same for all the parts of a value.
             let (first, rest) = (self.node_failure(first), self.node_failure(rest));
-            return self.either_failure(first, rest);
-        }
-        let yes = self.graph.truth(true);
-        Some(self.graph.after(node, yes))
+            self.either_failure(first, rest)?
+        } else {
+            let yes = self.graph.truth(true);
+            self.graph.after(node, yes)
+        };
+        self.graph.set_failure(node, failure);
+        Some(failure)
     }
 
     pub(super) fn either_failure(&mut self, a: Option<Node>, b: Option<Node>) -> Option<Node> {

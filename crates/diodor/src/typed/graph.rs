@@ -140,6 +140,9 @@ pub(super) fn remap_bits(word: Word, to: &[u8]) -> Word {
 pub(super) struct Graph {
     ops: Vec<Op>,
     fails: Vec<bool>,
+    /// Nodes that fail where another one does and are true elsewhere, by that
+    /// other node.
+    failures: HashMap<Node, Node>,
     /// Nodes on the longest path below each node, and the longest of all.
     depths: Vec<usize>,
     deepest: usize,
@@ -164,6 +167,14 @@ impl Graph {
 
     pub(super) fn ops(&self) -> &[Op] {
         &self.ops
+    }
+
+    pub(super) fn failure_of(&self, node: Node) -> Option<Node> {
+        self.failures.get(&node).copied()
+    }
+
+    pub(super) fn set_failure(&mut self, node: Node, failure: Node) {
+        self.failures.insert(node, failure);
     }
 
     /// Whether evaluating `node` can fail in some state.
