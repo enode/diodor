@@ -118,11 +118,17 @@ impl<'c> Machine<'c> {
         mask & live
     }
 
+    #[inline]
     fn truth(&mut self, node: Node) -> Mask {
         let at = node.index();
         if self.truth_at[at] == self.block {
             return self.truth[at];
         }
+        self.new_truth(node)
+    }
+
+    fn new_truth(&mut self, node: Node) -> Mask {
+        let at = node.index();
         let plan = self.plan;
         let (mask, fails) = match &plan.ops[at] {
             Op::Const(word) => (if *word == 0 { 0 } else { Mask::MAX }, 0),
@@ -218,12 +224,17 @@ impl<'c> Machine<'c> {
         }
     }
 
-    /// Compute the column of a node.
+    /// Compute the column of a node, unless it is there. Most calls are for one
+    /// that is, so the work is not in this function.
+    #[inline]
     fn column(&mut self, node: Node) {
-        let at = node.index();
-        if self.column_at[at] == self.block {
-            return;
+        if self.column_at[node.index()] != self.block {
+            self.new_column(node);
         }
+    }
+
+    fn new_column(&mut self, node: Node) {
+        let at = node.index();
         if let Op::After(first, value) = &self.plan.ops[at]
             && !self.plan.truth[at]
         {
@@ -233,6 +244,12 @@ impl<'c> Machine<'c> {
             self.column_at[at] = self.block;
             return;
         }
+        self.fill_column(node);
+    }
+
+    #[inline(never)]
+    fn fill_column(&mut self, node: Node) {
+        let at = node.index();
         let mut out = self.low[at].take().unwrap_or_else(|| Box::new(ZEROS));
         if self.plan.truth[at] {
             let mask = self.truth(node);
