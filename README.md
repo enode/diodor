@@ -65,7 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 On these 24 specs, `diodor` in its default exact mode is faster than TLC on 23, than `everystate` on 13, and than `tla-ts` on 15 of the 22 it accepts. `sTLA+`, which compiles each spec to machine code, is the fastest checker on 23 of the 24, and about 6 times as fast as `diodor` on average (geometric mean).
 
-| Benchmark | Workers | Distinct states | `diodor` (exact) | `diodor` (`--fingerprint`) | `sTLA+ v1.55.0` | `everystate v0.4.14` | `tla-ts v0.0.37` | TLC `v1.8.0` |
+| Benchmark | Workers | Distinct states | `diodor v0.3.0` (exact) | `diodor v0.3.0` (`--fingerprint`) | `sTLA+ v1.55.0` | `everystate v0.4.14` | `tla-ts v0.0.37` | TLC `v1.8.0` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `queue` *(MIT, `tla-ts`)* | 1w | 44,044 | `0.049s` | `0.050s` | **`0.020s`** | `0.040s` | `0.239s` | `0.923s` |
 | `philosophers` *(MIT, `tla-ts`)* | 1w | 128,889 | `0.056s` | `0.057s` | **`0.036s`** | `0.162s` | `0.299s` | `2.17s` |

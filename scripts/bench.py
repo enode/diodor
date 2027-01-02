@@ -297,6 +297,11 @@ def parse_distinct(output: str) -> int | None:
     return None
 
 
+def diodor_version(binary: str) -> str:
+    output = subprocess.run([binary, "--version"], capture_output=True, text=True, check=True).stdout
+    return output.split()[-1]
+
+
 def fastest(runs: list[RunResult]) -> RunResult:
     """Return the first failure, or the fastest of runs that agree on the result."""
     for run in runs:
@@ -646,9 +651,10 @@ def main(argv: list[str]) -> int:
     tla_ts_cmd = resolve_cmd(args.tla_ts)
     stla_cmd = resolve_cmd(args.stla)
 
-    headers = ["Benchmark", "Workers", "Distinct states", "diodor (exact)"]
+    diodor = f"`diodor v{diodor_version(args.diodor)}`"
+    headers = ["Benchmark", "Workers", "Distinct states", f"{diodor} (exact)"]
     if not args.no_fp:
-        headers.append("diodor (`--fingerprint`)")
+        headers.append(f"{diodor} (`--fingerprint`)")
     if everystate_cmd:
         headers.append("everystate")
         headers.append("vs everystate")

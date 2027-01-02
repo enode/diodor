@@ -114,8 +114,20 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
           key: ${{ runner.os }}-${{ matrix.target }}-release-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Check out the specifications to profile
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tlaplus/Examples
+          ref: b4f5c74b7cdd9cc7735ed9451858901d330b7815
+          path: tlaplus-examples
+          persist-credentials: false
       - name: Build release binary
-        run: cargo build --release --locked --bin diodor
+        run: |
+          set -euo pipefail
+          rustup component add llvm-tools
+          bash scripts/pgo-build.sh tlaplus-examples
+          mkdir -p target/release
+          cp target/pgo/diodor target/release/diodor
       - name: Smoke-test binary
         run: ./target/release/diodor --help >/dev/null
       - name: Package release archive

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- The engine for safety checks supports `SYMMETRY`, recursion that the state decides (up to 32 calls deep), and specifications with fairness that no property uses. `QuorumVotes` checks in 0.7 seconds on one worker instead of 15. A specification that treats symmetric model values differently, for example because it names one of them, still uses the ordinary engine.
+
+### Changed
+- The release binaries are built with a profile of 16 specifications from `tlaplus/Examples`. None of them is in the README benchmarks. `scripts/pgo-build.sh` makes the same build.
+- A specification with 64 or more initial states is no longer compiled twice, and compiling takes less work. `GameOfLife` checks in a fifth of the instructions.
+- The README benchmarks show which version of `diodor` they measure.
+
 ## [0.3.0] - 2027-01-01
 
 ### Added
