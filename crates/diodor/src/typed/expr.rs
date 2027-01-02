@@ -8,7 +8,7 @@ use diodor_values::{Origin, Value};
 
 use super::compile::{Compiler, Place};
 use super::graph::{Node, Op};
-use super::partial::Partial;
+use super::partial::{Partial, numbered};
 use super::scope::{
     Binding, Callee, Flags, Frame, Scope, bind, bind_element, declaration, define, find, ungroup,
 };
@@ -872,7 +872,26 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         if failure.is_none() && presence.iter().all(|present| graph.is_true(*present)) {
             return self.build.map(keys, values);
         }
-        self.partial_function(keys, (presence, values), failure)
+        let counts = self.counts_from_one(bounds, at)?;
+        self.partial_function(keys, (presence, values), (failure, counts))
+    }
+
+    /// Whether the bounds are `1..n` or the domain of a sequence, which makes a
+    /// function over them a sequence.
+    fn counts_from_one(&mut self, bounds: &'m [Bound<'p>], at: &Place<'m, 'p>) -> Result<bool> {
+        let [bound] = bounds else {
+            return Ok(false);
+        };
+        if let ExprKind::Prefix { operator, operand } = &ungroup(&bound.domain).kind
+            && operator.kind == OperatorKind::Domain
+        {
+            let of = self.expression(operand, at)?;
+            return Ok(matches!(of, Val::Part(partial) if partial.is_sequence));
+        }
+        Ok(match self.interval_start(&bound.domain, at)? {
+            Some(Val::Const(low)) => low.as_int() == Some(1),
+            _ => false,
+        })
     }
 
     /// A function whose domain depends on the state.
@@ -880,7 +899,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         &mut self,
         keys: Vec<Value>,
         (presence, values): (Vec<Node>, Vec<Val>),
-        failure: Option<Node>,
+        (failure, counts): (Option<Node>, bool),
     ) -> Result<Val> {
         let universe = self.build.universe(keys.clone())?;
         super::value::full_mask(universe.len())?;
@@ -897,11 +916,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             present = self.build.graph.join(present, own);
         }
         let values = ordered.into_iter().collect::<Option<_>>();
+        let is_numbered = numbered(&universe.values);
         let value = self.build.build_partial(Partial {
             keys: universe,
             present,
             values: values.ok_or(Decline("function key"))?,
-            is_sequence: false,
+            is_sequence: counts && is_numbered,
             is_blank: false,
         })?;
         self.build.guarded(failure, value)

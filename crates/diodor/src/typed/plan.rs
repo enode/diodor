@@ -81,6 +81,8 @@ impl Draft {
 }
 
 struct Compiled {
+    /// Whether every successor fits the types. One that does not has no writes.
+    is_complete: bool,
     step: Step<Vec<(u32, Node)>>,
     layout: Layout,
 }
@@ -103,7 +105,8 @@ pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Draft> {
         if let Some(group) = subject.group {
             group.close(&mut compiler.build, &mut grown)?;
         }
-        let settled = grown.iter().zip(&types).all(|(new, old)| same(new, old));
+        let settled =
+            relation.is_complete && grown.iter().zip(&types).all(|(new, old)| same(new, old));
         if settled {
             let plan = finish(compiler, subject, &types, relation)?;
             return Ok(Draft { types, plan });
@@ -188,6 +191,7 @@ fn compile_round<'m, 'p>(
     };
     let mut grown = types.to_vec();
     let mut branches = 0;
+    let mut is_complete = true;
     // Only states that meet the constraints have successors, which can bound
     // what the variables hold.
     let constraints = compiler.model.constraints.iter();
@@ -198,19 +202,28 @@ fn compile_round<'m, 'p>(
             if branches > MAX_BRANCHES {
                 return Err(Decline("next-state relation with many branches"));
             }
-            emit(this, successor, (types, &starts), &mut grown).map(Step::Emit)
+            let writes = emit(this, successor, (types, &starts), &mut grown)?;
+            is_complete &= writes.is_some();
+            Ok(Step::Emit(writes.unwrap_or_default()))
         })
     })?;
-    Ok((Compiled { step, layout }, grown))
+    let compiled = Compiled {
+        is_complete,
+        step,
+        layout,
+    };
+    Ok((compiled, grown))
 }
 
+/// The writes of a successor, or nothing if it does not fit the types.
 fn emit(
     compiler: &mut Compiler<'_, '_, '_>,
     successor: &Successor,
     (types, starts): (&[Type], &[u32]),
     grown: &mut [Type],
-) -> Result<Vec<(u32, Node)>> {
+) -> Result<Option<Vec<(u32, Node)>>> {
     let mut writes = Vec::new();
+    let mut all_fit = true;
     for (slot, value) in successor.iter().enumerate() {
         let value = value
             .as_ref()
@@ -222,6 +235,7 @@ fn emit(
         }
         let fits = same(&joined, &types[slot]);
         grown[slot] = joined;
+        all_fit &= fits;
         if fits {
             let mut at = starts[slot];
             compiler
@@ -229,7 +243,7 @@ fn emit(
                 .write(&types[slot], value, &mut at, &mut writes)?;
         }
     }
-    Ok(writes)
+    Ok(all_fit.then_some(writes))
 }
 
 /// Integers near those that the relation compares with, in order.
@@ -257,7 +271,7 @@ fn finish<'m, 'p>(
     mut compiler: Compiler<'m, 'p, '_>,
     subject: &Subject<'m, 'p, '_>,
     types: &[Type],
-    Compiled { step, layout }: Compiled,
+    Compiled { step, layout, .. }: Compiled,
 ) -> Result<Plan> {
     let model = subject.model;
     let constraints = model

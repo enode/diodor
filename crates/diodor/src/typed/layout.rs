@@ -344,7 +344,13 @@ impl Builder<'_> {
             }
             _ => {
                 let functions = match (self.type_parts(a)?, self.type_parts(b)?) {
-                    (Some(one), Some(other)) if one.2 && other.2 => {
+                    // A partial function stays one, or the types of a round
+                    // could change back and forth.
+                    (Some(one), Some(other))
+                        if one.2 && other.2
+                            || matches!(a, Type::Part(..))
+                            || matches!(b, Type::Part(..)) =>
+                    {
                         return self.join_parts(&one, &other);
                     }
                     (Some(one), Some(other)) => Some((one, other)),

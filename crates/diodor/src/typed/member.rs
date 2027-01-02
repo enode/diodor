@@ -151,6 +151,18 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         })
     }
 
+    /// The first element of a set written as an interval.
+    pub(super) fn interval_start(
+        &mut self,
+        set: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Option<Val>> {
+        Ok(match self.special(set, at)? {
+            Some((Special::Interval(low, _), place)) => Some(self.expression(low, &place)?),
+            _ => None,
+        })
+    }
+
     fn special_call(
         &mut self,
         name: &str,
