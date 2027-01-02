@@ -561,7 +561,6 @@ Act == x' \in P"#,
     let plain = format!("{constants}INIT Init\nNEXT Next\n");
     for (cfg, expected) in [
         (format!("{plain}INVARIANT Loud\n"), 0),
-        (format!("{plain}SYMMETRY Sym\n"), 0),
         (format!("{plain}VIEW View\n"), 0),
         (format!("{plain}ACTION_CONSTRAINT Act\n"), 0),
     ] {
@@ -656,5 +655,99 @@ fn many_initial_states_can_need_other_types_than_the_first() {
         );
         let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
         spec.assert_counts(&format!("{last} initial states"), generated, generated);
+    }
+}
+
+/// Three nodes that `SYMMETRY` makes interchangeable.
+fn symmetric(body: &str, symmetry: bool) -> Spec {
+    let body = format!("CONSTANTS P, n1, n2, n3, None\nSym == Permutations(P)\n{body}");
+    let constants =
+        "CONSTANTS\nn1 = n1\nn2 = n2\nn3 = n3\nNone = None\nP = {n1, n2, n3}\nINVARIANT Inv\n";
+    let symmetry = if symmetry { "SYMMETRY Sym\n" } else { "" };
+    Spec::new(&module(&body), &format!("{CFG}{constants}{symmetry}"))
+}
+
+#[test]
+fn symmetric_states_are_counted_once() {
+    let choice = |guard: &str| {
+        format!(
+            "VARIABLES h, w\nInit == h = None /\\ w = {{}}\nNext == (\\E p \\in P : {guard} /\\ w' = w \\cup {{p}} /\\ UNCHANGED h) \\/ (w # {{}} /\\ h' = (CHOOSE p \\in w : TRUE) /\\ w' = {{}})\nInv == TRUE"
+        )
+    };
+    for (label, body, generated, distinct) in [
+        (
+            "set of all nodes",
+            "VARIABLES h\nQ == {n1, n2, n3}\nInit == h = [p \\in Q |-> 0]\nNext == \\E p \\in Q : h[p] < 2 /\\ h' = [h EXCEPT ![p] = @ + 1]\nInv == h \\in [P -> 0..2]",
+            21,
+            10,
+        ),
+        (
+            "set of records",
+            "VARIABLES m\nInit == m = {}\nNext == \\E p, q \\in P : p # q /\\ Cardinality(m) < 3 /\\ m' = m \\cup {[from |-> p, to |-> q]}\nInv == \\A x \\in m : x.from # x.to",
+            37,
+            10,
+        ),
+        (
+            "function of functions",
+            "VARIABLES f\nInit == f = [p \\in P |-> [q \\in P |-> FALSE]]\nNext == \\E p, q \\in P : f' = [f EXCEPT ![p][q] = ~@]\nInv == TRUE",
+            937,
+            104,
+        ),
+        (
+            "set of sets",
+            "VARIABLES s\nInit == s = {}\nNext == \\E q \\in SUBSET P : s' = (IF q \\in s THEN s \\ {q} ELSE s \\cup {q})\nInv == TRUE",
+            641,
+            80,
+        ),
+        (
+            "tuple",
+            "VARIABLES t\nInit == t = <<None, None, 0>>\nNext == (\\E p \\in P, i \\in 1..2 : t' = [t EXCEPT ![i] = p]) \\/ (t[1] = t[2] /\\ t' = [t EXCEPT ![3] = 1 - @])\nInv == TRUE",
+            65,
+            10,
+        ),
+        (
+            "node or model value",
+            "VARIABLES f\nInit == f = [p \\in P |-> None]\nNext == \\E p, q \\in P : f[p] = None /\\ f' = [f EXCEPT ![p] = q]\nInv == TRUE",
+            40,
+            16,
+        ),
+        (
+            "uneven initial state",
+            "VARIABLES f\nInit == f = [p \\in P |-> IF p = n1 THEN 1 ELSE 0]\nNext == \\E p \\in P : f[p] < 2 /\\ f' = [f EXCEPT ![p] = @ + 1]\nInv == TRUE",
+            18,
+            9,
+        ),
+        ("the only choice", &choice("Cardinality(w) < 1"), 10, 5),
+    ] {
+        symmetric(body, true).assert_counts(label, generated, distinct);
+    }
+}
+
+/// What TLC counts then depends on the order in which it finds the states.
+#[test]
+fn a_specification_that_tells_symmetric_values_apart_is_declined() {
+    let next = |step: &str| {
+        format!(
+            "VARIABLES h, w\nF == CHOOSE p \\in P : TRUE\nInit == h = None /\\ w = {{}}\nNext == (\\E p \\in P : w' = w \\cup {{p}} /\\ UNCHANGED h) \\/ ({step})\nInv == TRUE"
+        )
+    };
+    let uneven = "not treated alike";
+    for (step, reason, generated) in [
+        ("F \\in w /\\ h' = F /\\ w' = {}", uneven, 37),
+        ("n1 \\in w /\\ h' = None /\\ w' = {n1}", uneven, 0),
+        (
+            "w # {} /\\ h' = (CHOOSE p \\in w : TRUE) /\\ w' = {}",
+            STOPPED,
+            39,
+        ),
+    ] {
+        symmetric(&next(step), true).assert_declined(step, reason, 0);
+        let plain = symmetric(&next(step), false).run("only", "1");
+        assert_eq!(plain.0, Some(0), "{step} without symmetry\n{}", plain.1);
+        if generated > 0 {
+            let counted = symmetric(&next(step), true).run("", "1").1;
+            let expected = format!("{generated} states generated");
+            assert!(counted.contains(&expected), "{step}\n{counted}");
+        }
     }
 }
