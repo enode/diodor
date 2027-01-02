@@ -599,10 +599,10 @@ impl Builder<'_> {
         };
         self.converts = true;
         let held = Held::of(found);
-        if equal.len() > 1 && !converting.all(|other| held.is_as(&Held::of(other))) {
+        if equal.len() > 1 && !converting.all(|other| held.is_as(Held::of(other))) {
             return Err(Decline("equal sets that TLC holds in different ways"));
         }
-        if equal.len() > 1 && !held.is_as(&held) {
+        if equal.len() > 1 && !held.is_as(held) {
             return Err(Decline("values with a set that TLC does not list"));
         }
         Ok((*found).clone())
@@ -733,7 +733,7 @@ impl Held {
     }
 
     /// Whether both are known to convert the same items.
-    pub(super) fn is_as(&self, other: &Self) -> bool {
+    pub(super) const fn is_as(self, other: Self) -> bool {
         !self.within && !other.within && self.origin.converts_as(other.origin)
     }
 }

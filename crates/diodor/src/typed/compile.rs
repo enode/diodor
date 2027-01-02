@@ -400,7 +400,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         // The image does not tell how TLC holds the value.
         let expected = expected.zip(result.map(Held::of));
         let same = |known: &Option<(ValueKey, Held)>| match (known, &expected) {
-            (Some((key, held)), Some((other, own))) => key == other && held.is_as(own),
+            (Some((key, held)), Some((other, own))) => key == other && held.is_as(*own),
             (None, None) => true,
             _ => false,
         };
