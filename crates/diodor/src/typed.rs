@@ -42,7 +42,7 @@ use diodor_values::Value;
 
 use crate::provider::{ConfiguredProvider, Diagnostic};
 
-use plan::{Plan, Subject, compile};
+use plan::{Draft, Plan, Subject, compile};
 use search::{Counts, run};
 
 /// Why a specification is left to the ordinary engine.
@@ -187,11 +187,8 @@ fn eligible(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<()> {
     if reductions || checks {
         return Err(Decline("configuration beyond invariants and constraints"));
     }
-    if matches!(model.behavior.selected, BehaviorSelection::None)
-        || !model.behavior.temporal.is_empty()
-        || model.variables().len() == 0
-    {
-        return Err(Decline("behavior with fairness or without variables"));
+    if matches!(model.behavior.selected, BehaviorSelection::None) || model.variables().len() == 0 {
+        return Err(Decline("behavior without variables"));
     }
     if provider.is_reference_mode()
         || provider.requires_serial_evaluation()
@@ -206,22 +203,28 @@ fn eligible(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<()> {
 fn prepare(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<Plan> {
     with_stack(|| {
         let sample = initial_states(provider, SAMPLE)?;
+        let draft = compile_for(provider, &sample)?;
         if sample.len() < SAMPLE {
-            return compile_for(provider, &sample);
+            return Ok(draft.into_plan());
         }
-        compile_for(provider, &sample)?;
         let all = initial_states(provider, MAX_INITIAL)?;
         if all.len() == MAX_INITIAL {
             return Err(Decline("many initial states"));
         }
-        compile_for(provider, &all)
+        match draft.pack(&all) {
+            Some(initial) => Ok(Plan {
+                initial,
+                ..draft.into_plan()
+            }),
+            None => compile_for(provider, &all).map(Draft::into_plan),
+        }
     })
 }
 
 fn compile_for(
     provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
     initial: &[Vec<Value>],
-) -> Result<Plan> {
+) -> Result<Draft> {
     let model: &Model<'_, '_, '_, '_> = provider.model();
     compile(&Subject {
         model,

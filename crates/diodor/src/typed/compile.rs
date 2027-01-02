@@ -10,13 +10,18 @@ use diodor_values::{Native, Value};
 
 use super::graph::{Graph, Node, Op, to_int};
 use super::scope::{Binding, Flags, Info, Lazy, Scope, declaration, declared_flags, find};
-use super::value::{Builder, Fact, Shape, Val};
+use super::value::{Builder, Fact, Memo, Shape, Val};
 use super::{Decline, Result};
 
-/// Compilation steps before a specification is left to the ordinary engine.
+/// Compilation steps before a specification is left to the ordinary engine, for
+/// one choice of types and for all that are tried.
 const STEP_LIMIT: usize = 400_000;
+const TOTAL_LIMIT: usize = 3 * STEP_LIMIT;
 const NODE_LIMIT: usize = 100_000;
-const DEPTH_LIMIT: usize = 250;
+const DEPTH_LIMIT: usize = 400;
+/// Calls of an operator inside itself where the state decides whether it ends.
+/// States that need more fail, which leaves the search to the ordinary engine.
+const MAX_UNROLLED: usize = 32;
 const GRAPH_DEPTH: usize = 50_000;
 /// Evaluations of one constant expression, one for each case of its names.
 const CASE_LIMIT: usize = 512;
@@ -72,13 +77,16 @@ pub(super) struct Compiler<'m, 'p, 'n> {
     pub(super) infos: HashMap<*const Expr<'p>, Rc<Info<'p>>>,
     evaluator: Evaluator<'n>,
     empty: ValueFrame,
-    globals: HashMap<DeclarationId, (Val, u32)>,
-    /// Identifies the facts in force. Values computed under them are reused
-    /// only there. Zero means that none are.
-    facts: u32,
-    last_facts: u32,
+    globals: HashMap<DeclarationId, Memo>,
+    last_fact: u32,
     steps: usize,
+    /// Steps of the rounds before this one.
+    spent: usize,
     depth: usize,
+    /// Conditions around the current part that depend on the state.
+    undecided: usize,
+    /// Bodies being compiled, and the conditions undecided where they began.
+    calls: Vec<(*const Expr<'p>, usize)>,
 }
 
 impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
@@ -97,6 +105,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 facts: Vec::new(),
                 converts: false,
                 mixes: false,
+                consulted: Vec::new(),
+                recording: 0,
             },
             variables: Vec::new(),
             declared,
@@ -104,10 +114,12 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             evaluator: Evaluator::new(native).with_work_limit(EVALUATION_WORK),
             empty: ValueFrame::new(),
             globals: HashMap::new(),
-            facts: 0,
-            last_facts: 0,
+            last_fact: 0,
             steps: 0,
+            spent: 0,
             depth: 0,
+            undecided: 0,
+            calls: Vec::new(),
         }
     }
 
@@ -119,8 +131,9 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         self.build.mixes = false;
         self.globals.clear();
         self.variables.clear();
-        self.facts = 0;
         self.depth = 0;
+        self.spent += self.steps;
+        self.steps = 0;
     }
 
     /// Whether evaluating constants printed anything.
@@ -140,7 +153,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
     /// Keep compilation short, and evaluation within its stack.
     pub(super) const fn within_limits(&self) -> Result<()> {
         let graph = &self.build.graph;
-        if self.steps > STEP_LIMIT || graph.len() > NODE_LIMIT || graph.deepest() > GRAPH_DEPTH {
+        let long = self.steps > STEP_LIMIT || self.spent + self.steps > TOTAL_LIMIT;
+        if long || graph.len() > NODE_LIMIT || graph.deepest() > GRAPH_DEPTH {
             return Err(Decline("specification too large to specialize"));
         }
         Ok(())
@@ -154,6 +168,24 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         self.steps = self.steps.saturating_add(steps);
     }
 
+    /// Compile the body of an operator or function. `None` where it has called
+    /// itself so often that the states that get there have to fail.
+    pub(super) fn unrolled(
+        &mut self,
+        body: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Option<Val>> {
+        let key = std::ptr::from_ref(body);
+        let outermost = self.calls.iter().find(|(called, _)| *called == key);
+        if outermost.is_some_and(|(_, before)| self.undecided - before >= MAX_UNROLLED) {
+            return Ok(None);
+        }
+        self.calls.push((key, self.undecided));
+        let value = self.expression(body, at)?;
+        self.calls.pop();
+        Ok(Some(value))
+    }
+
     /// Compile a part that is reached only where `condition` is `holds`.
     pub(super) fn assuming<T>(
         &mut self,
@@ -161,21 +193,26 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         holds: bool,
         part: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let (count, outer) = (self.build.facts.len(), self.facts);
+        let count = self.build.facts.len();
         self.learn(condition, holds);
-        if self.build.facts.len() > count {
-            self.last_facts += 1;
-            self.facts = self.last_facts;
-        }
+        let undecided = usize::from(self.build.graph.known(condition).is_none());
+        self.undecided += undecided;
         let result = part(self);
+        self.undecided -= undecided;
         self.build.facts.truncate(count);
-        self.facts = outer;
         result
     }
 
     fn learn(&mut self, condition: Node, holds: bool) {
         let graph = &self.build.graph;
-        let fact = |node, low, high| Fact { node, low, high };
+        self.last_fact += 1;
+        let id = self.last_fact;
+        let fact = |node, low, high| Fact {
+            id,
+            node,
+            low,
+            high,
+        };
         let found = match *graph.op(condition) {
             Op::Not(inner) => return self.learn(inner, !holds),
             Op::After(_, inner) => return self.learn(inner, holds),
@@ -203,6 +240,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         };
         let shifted = match *graph.op(found.node) {
             Op::Offset(base, by) => Fact {
+                id,
                 node: base,
                 low: found.low.saturating_sub(by),
                 high: found.high.saturating_sub(by),
@@ -212,17 +250,25 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         self.build.facts.push(shifted);
     }
 
-    const fn usable(&self, computed_under: u32) -> bool {
-        computed_under == 0 || computed_under == self.facts
+    pub(super) fn cached_global(&mut self, id: DeclarationId) -> Option<Val> {
+        self.build.recall(self.globals.get(&id)?)
     }
 
-    pub(super) fn cached_global(&self, id: DeclarationId) -> Option<Val> {
-        let (value, facts) = self.globals.get(&id)?;
-        self.usable(*facts).then(|| value.clone())
+    pub(super) fn cache_global(&mut self, id: DeclarationId, memo: Memo) {
+        self.globals.insert(id, memo);
     }
 
-    pub(super) fn cache_global(&mut self, id: DeclarationId, value: &Val) {
-        self.globals.insert(id, (value.clone(), self.facts));
+    /// Compile an expression whose value can be reused.
+    pub(super) fn recorded(
+        &mut self,
+        expr: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<(Val, Memo)> {
+        let start = self.build.consulted.len();
+        self.build.recording += 1;
+        let value = self.expression(expr, at)?;
+        let memo = self.build.recorded(&value, start);
+        Ok((value, memo))
     }
 
     /// The value of a definition or argument, computed when first read.
@@ -231,13 +277,13 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         if at.primed || self.lazy_flags(lazy).has(Flags::PRIMED) {
             return self.expression(lazy.expr, &place);
         }
-        if let Some((value, facts)) = lazy.memo.borrow().as_ref()
-            && self.usable(*facts)
+        if let Some(memo) = lazy.memo.borrow().as_ref()
+            && let Some(value) = self.build.recall(memo)
         {
-            return Ok(value.clone());
+            return Ok(value);
         }
-        let value = self.expression(lazy.expr, &place)?;
-        *lazy.memo.borrow_mut() = Some((value.clone(), self.facts));
+        let (value, memo) = self.recorded(lazy.expr, &place)?;
+        *lazy.memo.borrow_mut() = Some(memo);
         Ok(value)
     }
 

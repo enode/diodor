@@ -560,7 +560,6 @@ Act == x' \in P"#,
     let constants = "CONSTANT P = {a, b}\nCHECK_DEADLOCK FALSE\n";
     let plain = format!("{constants}INIT Init\nNEXT Next\n");
     for (cfg, expected) in [
-        (format!("{constants}SPECIFICATION Live\n"), 0),
         (format!("{plain}INVARIANT Loud\n"), 0),
         (format!("{plain}SYMMETRY Sym\n"), 0),
         (format!("{plain}VIEW View\n"), 0),
@@ -568,8 +567,11 @@ Act == x' \in P"#,
     ] {
         Spec::new(&spec, &cfg).assert_declined(&cfg, "", expected);
     }
-    let supported = format!("{constants}SPECIFICATION Spec\nINVARIANT Inv\n");
-    Spec::new(&spec, &supported).assert_counts("specification", 6, 2);
+    // Fairness only matters to a temporal property, and there is none.
+    for name in ["Spec", "Live"] {
+        let supported = format!("{constants}SPECIFICATION {name}\nINVARIANT Inv\n");
+        Spec::new(&spec, &supported).assert_counts(name, 6, 2);
+    }
 }
 
 /// The ordinary engine stops where TLC cannot convert an item.
@@ -594,5 +596,65 @@ fn an_item_that_cannot_be_converted_is_declined() {
             &format!("{CFG}INVARIANT Inv\n"),
         );
         spec.assert_declined(condition, reason, 75);
+    }
+}
+
+/// The state decides how often these operators call themselves.
+#[test]
+fn recursion_that_depends_on_the_state_is_unrolled() {
+    let walk = r#"VARIABLES p, q
+I == 1..4
+RECURSIVE Up(_)
+Up(i) == IF i = 0 THEN TRUE ELSE IF q[i] = "a" THEN Up(p[i]) ELSE FALSE
+RECURSIVE Path(_)
+Path(i) == IF p[i] = 0 THEN {i} ELSE {i} \cup Path(p[i])
+Init == p = [i \in I |-> 0] /\ q = [i \in I |-> "a"]
+Next == \E i \in I :
+  \/ \E j \in 0..(i - 1) : p' = [p EXCEPT ![i] = j] /\ UNCHANGED q
+  \/ q' = [q EXCEPT ![i] = IF Up(i) THEN "b" ELSE "a"] /\ UNCHANGED p
+Inv == \A i \in I : Cardinality(Path(i)) <= i /\ i \in Path(i)"#;
+    let sum = r"VARIABLES s, t
+RECURSIVE Sum(_)
+Sum(S) == IF S = {} THEN 0 ELSE LET x == CHOOSE y \in S : TRUE IN x + Sum(S \ {x})
+Init == s = {} /\ t = 0
+Next == \E x \in 1..5 : /\ s' = (IF x \in s THEN s \ {x} ELSE s \cup {x})
+                       /\ t' = Sum(s')
+Inv == t = Sum(s)";
+    let function = r"VARIABLES p, k
+U == LET F[i \in 0..4] == IF i = 0 THEN 0 ELSE 1 + F[p[i]] IN F[k]
+Init == p = [i \in 1..4 |-> 0] /\ k = 0
+Next == \/ k' \in 0..4 /\ UNCHANGED p
+        \/ \E i \in 1..4, j \in 0..3 : j < i /\ p' = [p EXCEPT ![i] = j] /\ UNCHANGED k
+Inv == U <= k";
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    for (label, body, generated, distinct) in [
+        ("walk", walk, 5377, 384),
+        ("sum", sum, 161, 32),
+        ("function", function, 1801, 120),
+        ("as deep as supported", &down(30), 31, 31),
+    ] {
+        Spec::new(&module(body), &cfg).assert_counts(label, generated, distinct);
+    }
+    // A state that needs more calls leaves the search to the ordinary engine.
+    let deep = Spec::new(&module(&down(60)), &cfg);
+    deep.assert_declined("too deep", STOPPED, 0);
+}
+
+fn down(to: u32) -> String {
+    format!(
+        "VARIABLES n, m\nRECURSIVE Down(_)\nDown(i) == IF i = 0 THEN 0 ELSE Down(i - 1)\nInit == n = 0 /\\ m = 0\nNext == n < {to} /\\ n' = n + 1 /\\ m' = Down(n)\nInv == Down(n) = 0"
+    )
+}
+
+/// The relation is compiled for the first 64 initial states. Later ones can
+/// have values of their own.
+#[test]
+fn many_initial_states_can_need_other_types_than_the_first() {
+    for (last, generated) in [(60, 60), (64, 64), (70, 70), (99, 128)] {
+        let body = format!(
+            "VARIABLES x, y\nInit == x \\in 1..{last} /\\ y = IF x > 70 THEN \"late\" ELSE \"early\"\nNext == y = \"late\" /\\ y' = \"early\" /\\ x' = x\nInv == x > 0 /\\ (y = \"late\" => x > 70)"
+        );
+        let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+        spec.assert_counts(&format!("{last} initial states"), generated, generated);
     }
 }

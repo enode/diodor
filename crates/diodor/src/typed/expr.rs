@@ -194,10 +194,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         if !parameters.is_empty() {
             return Err(Decline("operator as a value"));
         }
-        let value = self.expression(body, &at.within(None))?;
-        if !primed {
-            self.cache_global(id, &value);
+        let place = at.within(None);
+        if primed {
+            return self.expression(body, &place);
         }
+        let (value, memo) = self.recorded(body, &place)?;
+        self.cache_global(id, memo);
         Ok(value)
     }
 
@@ -209,7 +211,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 scope,
             } => {
                 let scope = self.pass(&parameters, arguments, &scope, &at.scope)?;
-                self.expression(body, &at.within(scope))
+                let value = self.unrolled(body, &at.within(scope))?;
+                Ok(value.unwrap_or(Val::Fail))
             }
             Callee::Standard(name) => {
                 let values = self.expressions(arguments, at)?;
@@ -256,7 +259,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         let inside = self.member_of(argument, &bound.domain, &place)?;
         let fields = Builder::fields(argument);
         let scope = bind_element(&place.scope, &bound.binder, 0, argument, fields.as_deref())?;
-        let value = self.expression(body, &place.within(scope))?;
+        let Some(value) = self.unrolled(body, &place.within(scope))? else {
+            return Ok(Val::Fail);
+        };
         self.build.only_where(inside, &value)
     }
 

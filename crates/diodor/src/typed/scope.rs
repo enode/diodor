@@ -12,7 +12,7 @@ use diodor_syntax::{
 use diodor_values::Value;
 
 use super::compile::Compiler;
-use super::value::Val;
+use super::value::{Memo, Val};
 use super::{Decline, Result};
 
 /// The names visible at an expression, innermost first.
@@ -29,8 +29,7 @@ pub(super) struct Frame<'m, 'p> {
 pub(super) struct Lazy<'m, 'p> {
     pub(super) expr: &'m Expr<'p>,
     pub(super) scope: Scope<'m, 'p>,
-    /// The value and the facts it was computed under.
-    pub(super) memo: Rc<RefCell<Option<(Val, u32)>>>,
+    pub(super) memo: Rc<RefCell<Option<Memo>>>,
     flags: Rc<Cell<Option<Flags>>>,
     /// Whether TLC evaluates this to a value, so that a condition in it does not
     /// branch for each way it holds.

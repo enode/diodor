@@ -49,12 +49,34 @@ pub(super) struct Subject<'m, 'p, 'n> {
     pub(super) initial: &'m [Vec<Value>],
 }
 
+/// A plan and the types it was compiled for.
+pub(super) struct Draft {
+    types: Vec<Type>,
+    plan: Plan,
+}
+
+impl Draft {
+    /// The plan for the initial states it was compiled for.
+    pub(super) fn into_plan(self) -> Plan {
+        self.plan
+    }
+
+    /// The rows of other initial states, if the plan is right for them too.
+    pub(super) fn pack(&self, initial: &[Vec<Value>]) -> Option<Vec<u64>> {
+        // A set that converts items is part of what a plan is compiled for.
+        if initial.iter().flatten().any(Value::holds_converting) {
+            return None;
+        }
+        rows(&self.types, &self.plan.leaves, self.plan.words, initial)
+    }
+}
+
 struct Compiled {
     step: Step<Vec<(u32, Node)>>,
     layout: Layout,
 }
 
-pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Plan> {
+pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Draft> {
     let mut compiler = Compiler::new(subject.model, subject.native);
     let mut types = initial_types(&mut compiler, subject.initial)?;
     let Predicate::Expression(next) = &subject.model.behavior.next.action else {
@@ -64,7 +86,8 @@ pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Plan> {
         let (relation, mut grown) = compile_round(&mut compiler, next, &types)?;
         let settled = grown.iter().zip(&types).all(|(new, old)| same(new, old));
         if settled {
-            return finish(compiler, subject, &types, relation);
+            let plan = finish(compiler, subject, &types, relation)?;
+            return Ok(Draft { types, plan });
         }
         if round >= SMALL_ROUNDS {
             let constants = if round < CONSTANT_ROUNDS {
@@ -223,13 +246,8 @@ fn finish<'m, 'p>(
         return Err(Decline("constant that prints"));
     }
     let words = layout.words();
-    let mut initial = vec![0; words * subject.initial.len()];
-    for (state, row) in subject.initial.iter().zip(initial.chunks_exact_mut(words)) {
-        let mut leaves = layout.leaves.iter();
-        for (of, value) in types.iter().zip(state) {
-            encode(of, value, &mut leaves, row).ok_or(Decline("initial state"))?;
-        }
-    }
+    let initial = rows(types, &layout.leaves, words, subject.initial);
+    let initial = initial.ok_or(Decline("initial state"))?;
     let (ops, name) = reachable(&compiler.build.graph, &step, &[&constraints, &invariants]);
     let (truth, wide) = forms(&ops, &layout.leaves);
     let rename = |nodes: Vec<Node>| nodes.into_iter().map(|node| name[node.index()]).collect();
@@ -244,6 +262,18 @@ fn finish<'m, 'p>(
         words,
         initial,
     })
+}
+
+/// Pack states one after another, unless a value does not fit its type.
+fn rows(types: &[Type], leaves: &[Leaf], words: usize, states: &[Vec<Value>]) -> Option<Vec<u64>> {
+    let mut rows = vec![0; words * states.len()];
+    for (state, row) in states.iter().zip(rows.chunks_exact_mut(words)) {
+        let mut leaves = leaves.iter();
+        for (of, value) in types.iter().zip(state) {
+            encode(of, value, &mut leaves, row)?;
+        }
+    }
+    Some(rows)
 }
 
 fn conditions<'m, 'p: 'm>(
