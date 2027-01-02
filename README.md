@@ -63,36 +63,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Benchmarks
 
-On these 24 specs, `diodor` in its default exact mode is faster than TLC on 23, than `everystate` on 13, and than `tla-ts` on 15 of the 22 it accepts. `sTLA+`, which compiles each spec to machine code, is the fastest checker on 23 of the 24, and about 6 times as fast as `diodor` on average (geometric mean).
+On these 24 specs, `diodor` in its default exact mode is faster than TLC on all of them, than `everystate` on 15, and than `tla-ts` on 18 of the 22 it accepts. `sTLA+`, which compiles each spec to machine code, is the fastest checker on 22 of the 24, and about 4.5 times as fast as `diodor` on average (geometric mean).
 
-| Benchmark | Workers | Distinct states | `diodor v0.3.0` (exact) | `diodor v0.3.0` (`--fingerprint`) | `sTLA+ v1.55.0` | `everystate v0.4.14` | `tla-ts v0.0.37` | TLC `v1.8.0` |
+| Benchmark | Workers | Distinct states | `diodor v0.3.1` (exact) | `diodor v0.3.1` (`--fingerprint`) | `sTLA+ v1.60.0` | `everystate v0.4.14` | `tla-ts v0.0.37` | TLC `v1.8.0` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `queue` *(MIT, `tla-ts`)* | 1w | 44,044 | `0.049s` | `0.050s` | **`0.020s`** | `0.040s` | `0.239s` | `0.923s` |
-| `philosophers` *(MIT, `tla-ts`)* | 1w | 128,889 | `0.056s` | `0.057s` | **`0.036s`** | `0.162s` | `0.299s` | `2.17s` |
-| `commit` *(MIT, `tla-ts`)* | 1w | 282,251 | `0.078s` | `0.078s` | **`0.054s`** | `0.436s` | `0.421s` | `6.65s` |
-| `MCDisruptor_SPMC` | 4w | 8,496 | `0.159s` | `0.158s` | **`0.061s`** | `0.281s` | `0.429s` | `1.71s` |
-| `MCDisruptor_MPMC` | 4w | 112,929 | `0.579s` | `0.518s` | **`0.110s`** | `0.617s` | `1.19s` | `2.76s` |
-| `ReadersWriters` *(temporal)* | 4w | 21,527 | `0.191s` | — | **`0.097s`** | `0.202s` | `0.520s` | `2.73s` |
-| `SlidingPuzzles` *(goal trace)* | 4w | ~24,000 | `0.408s` | `0.369s` | **`0.084s`** | `0.485s` | `0.920s` | `1.93s` |
-| `FastPaxos` *(`SYMMETRY`)* | 4w | 25,617 | `0.711s` | `0.635s` | **`0.187s`** | `0.966s` | `2.09s` | `16.25s` |
-| `MCLamportMutex` | 4w | 724,274 | `0.590s` | `0.451s` | **`0.123s`** | `2.11s` | `2.32s` | `9.14s` |
-| `TLCSailfish1` *(`INSTANCE` + DAG)* | 4w | 109,604 | `1.52s` | `1.44s` | **`0.424s`** | `12.07s` | `8.30s` | `20.79s` |
-| `BufferedRandomAccessFile` *(multi-module + props)* | 4w | 3,316 | **`0.371s`** | — | `0.524s` | `13.35s` | `3.75s` | `23.06s` |
-| `PaxosCommit` | 4w | 1,321,761 | `0.863s` | `0.871s` | **`0.326s`** | `9.62s` | `9.32s` | `52.78s` |
-| `QuorumVotes` *(synthetic, `SYMMETRY`)* | 4w | 829,648 | `21.69s` | `17.22s` | **`1.14s`** | `18.29s` | `10.97s` | `66.99s` |
-| `AllocatorImplementation` *(temporal)* | 4w | 17,701 | `4.54s` | — | **`0.182s`** | `2.47s` | `2.13s` | `6.03s` |
-| `CoffeeCan1000Beans` *(temporal)* | 4w | 501,500 | `4.67s` | — | **`0.175s`** | `2.95s` | `4.20s` | `20.22s` |
-| `GameOfLife` | 4w | 65,536 | `0.360s` | `0.361s` | **`0.032s`** | `0.541s` | `0.825s` | `6.59s` |
-| `SlushSmall` | 4w | 274,678 | `0.155s` | `0.156s` | **`0.073s`** | `0.751s` | `1.52s` | `5.02s` |
-| `LeastCircularSubstring` | 4w | 1,007,232 | `3.20s` | `2.75s` | **`0.667s`** | `0.708s` | `2.83s` | `115.79s` |
-| `CheckpointCoordination` | 4w | 901,692 | `39.26s` | `37.26s` | **`1.46s`** | `28.40s` | `10.20s` | `103.82s` |
-| `Percolator` | 4w | 773,718 | `6.55s` | `5.59s` | **`0.333s`** | `6.15s` | `3.85s` | `15.13s` |
-| `RaftMerge` | 4w | 908,413 | `34.25s` | `32.69s` | **`0.725s`** | `8.88s` | `13.86s` | `31.75s` |
-| `CCFSingleNodeReads` | 4w | 210,806 | `4.58s` | `4.43s` | **`0.957s`** | `3.95s` | rejected | `9.04s` |
-| `LedgerChaining` | 4w | 375,963 | `1.14s` | `1.96s` | **`0.127s`** | `0.971s` | rejected | `6.20s` |
-| `NeonProposerAcceptor` | 4w | 61,403 | `7.32s` | `6.86s` | **`0.463s`** | `4.81s` | `13.53s` | `11.58s` |
+| `queue` *(MIT, `tla-ts`)* | 1w | 44,044 | `0.044s` | `0.046s` | **`0.020s`** | `0.044s` | `0.252s` | `1.04s` |
+| `philosophers` *(MIT, `tla-ts`)* | 1w | 128,889 | `0.055s` | `0.055s` | **`0.036s`** | `0.179s` | `0.321s` | `2.37s` |
+| `commit` *(MIT, `tla-ts`)* | 1w | 282,251 | `0.074s` | `0.074s` | **`0.052s`** | `0.500s` | `0.469s` | `7.21s` |
+| `MCDisruptor_SPMC` | 4w | 8,496 | `0.143s` | `0.142s` | **`0.060s`** | `0.321s` | `0.478s` | `1.98s` |
+| `MCDisruptor_MPMC` | 4w | 112,929 | `0.559s` | `0.519s` | **`0.112s`** | `0.698s` | `1.26s` | `2.94s` |
+| `ReadersWriters` *(temporal)* | 4w | 21,527 | `0.147s` | — | **`0.106s`** | `0.215s` | `0.556s` | `2.78s` |
+| `SlidingPuzzles` *(goal trace)* | 4w | ~24,000 | `0.354s` | `0.326s` | **`0.087s`** | `0.528s` | `0.945s` | `2.11s` |
+| `FastPaxos` *(`SYMMETRY`)* | 4w | 25,617 | `0.670s` | `0.610s` | **`0.172s`** | `1.07s` | `2.06s` | `19.11s` |
+| `MCLamportMutex` | 4w | 724,274 | `0.565s` | `0.466s` | **`0.108s`** | `2.16s` | `2.62s` | `9.53s` |
+| `TLCSailfish1` *(`INSTANCE` + DAG)* | 4w | 109,604 | `1.43s` | `1.30s` | **`0.450s`** | `13.98s` | `8.69s` | `23.82s` |
+| `BufferedRandomAccessFile` *(multi-module + props)* | 4w | 3,316 | **`0.383s`** | — | `0.623s` | `15.11s` | `4.12s` | `28.11s` |
+| `PaxosCommit` | 4w | 1,321,761 | `0.874s` | `0.868s` | **`0.283s`** | `10.08s` | `10.28s` | `56.84s` |
+| `QuorumVotes` *(synthetic, `SYMMETRY`)* | 4w | 829,648 | **`0.645s`** | `0.647s` | `1.08s` | `22.19s` | `11.87s` | `75.72s` |
+| `AllocatorImplementation` *(temporal)* | 4w | 17,701 | `3.62s` | — | **`0.196s`** | `2.93s` | `2.70s` | `6.45s` |
+| `CoffeeCan1000Beans` *(temporal)* | 4w | 501,500 | `4.07s` | — | **`0.141s`** | `3.04s` | `4.55s` | `23.99s` |
+| `GameOfLife` | 4w | 65,536 | `0.080s` | `0.079s` | **`0.032s`** | `0.614s` | `0.911s` | `7.06s` |
+| `SlushSmall` | 4w | 274,678 | `0.146s` | `0.146s` | **`0.066s`** | `0.808s` | `1.67s` | `5.57s` |
+| `LeastCircularSubstring` | 4w | 1,007,232 | `2.93s` | `2.57s` | **`0.647s`** | `0.706s` | `3.04s` | `112.89s` |
+| `CheckpointCoordination` | 4w | 901,692 | `39.18s` | `35.91s` | **`1.60s`** | `32.46s` | `12.96s` | `113.02s` |
+| `Percolator` | 4w | 773,718 | `6.68s` | `5.72s` | **`0.332s`** | `6.25s` | `4.62s` | `15.95s` |
+| `RaftMerge` | 4w | 908,413 | `33.86s` | `32.57s` | **`0.749s`** | `8.83s` | `15.30s` | `34.90s` |
+| `CCFSingleNodeReads` | 4w | 210,806 | `4.19s` | `4.08s` | **`1.01s`** | `4.54s` | rejected | `10.85s` |
+| `LedgerChaining` | 4w | 375,963 | `1.37s` | `2.25s` | **`0.120s`** | `1.03s` | rejected | `6.82s` |
+| `NeonProposerAcceptor` | 4w | 61,403 | `7.72s` | `7.14s` | **`0.506s`** | `5.26s` | `16.59s` | `12.22s` |
 
-Measured on 2027-01-01 with `diodor` 0.3.0 on a GitHub-hosted `ubuntu-24.04` runner (4 vCPUs of an Intel Xeon Platinum 8573C), fastest of three runs each. Bold marks the fastest checker, leaving out `--fingerprint`. The other checkers are [`sTLA+`](https://github.com/vjeux/stlaplus), [`everystate`](https://github.com/mattzcarey/everystate), [`tla-ts`](https://github.com/aidenybai/tla-ts) on Node 26, and the TLC `v1.8.0` build of 2026-12-31 on Java 21 with `-XX:+UseParallelGC`. All of them report the same number of distinct states wherever the search is exhaustive.
+Measured on 2027-01-02 with a release build of `diodor` 0.3.1 on a GitHub-hosted `ubuntu-24.04` runner (4 vCPUs of an AMD EPYC 7763), fastest of three runs each. Bold marks the fastest checker, leaving out `--fingerprint`. The other checkers are [`sTLA+`](https://github.com/vjeux/stlaplus), [`everystate`](https://github.com/mattzcarey/everystate), [`tla-ts`](https://github.com/aidenybai/tla-ts) on Node 26, and the TLC `v1.8.0` build of 2026-12-31 on Java 21 with `-XX:+UseParallelGC`. All of them report the same number of distinct states wherever the search is exhaustive.
 
 Notes:
 - `--fingerprint` is safety-only, so it is left out (`—`) on specs with temporal or action properties.
