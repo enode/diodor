@@ -142,7 +142,7 @@ impl Group {
                 let moved = universe(keys)?;
                 let mut ordered = vec![None; parts.len()];
                 for (key, part) in keys.values.iter().zip(parts) {
-                    let key = image(self, permutation, build.native, key)?;
+                    let key = self.image(permutation, build.native, key)?;
                     let at = moved.position(&key).ok_or(Decline("function key"))?;
                     ordered[at] = Some(self.moved_type(build, permutation, part)?);
                 }
@@ -322,7 +322,7 @@ impl Relation<'_> {
             (Type::Atom(universe), Type::Atom(other)) => {
                 match (universe.values.first(), other.values.first()) {
                     (Some(first), Some(blank)) => {
-                        let first = image(self.group, self.permutation, self.native, first)?;
+                        let first = self.group.image(self.permutation, self.native, first)?;
                         first.key() == blank.key()
                     }
                     _ => false,
