@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use diodor_values::{Enumeration, Kind, Native, Origin, Value, ValueKey};
 
+use super::choice::Choice;
 use super::graph::{Graph, Node, Op, Word};
 use super::keys::clash;
 use super::partial::Partial;
@@ -86,6 +87,8 @@ pub(super) enum Val {
     Map(Rc<Fields>),
     /// A function that does not always have the same keys.
     Part(Rc<Partial>),
+    /// A value that is not always of the same kind.
+    Either(Rc<Choice>),
     /// Evaluation always fails.
     Fail,
 }
@@ -106,7 +109,7 @@ impl Val {
         match self {
             Self::Truth(_) => Shape::Truth,
             Self::Int(..) => Shape::Int,
-            Self::Atom(..) => Shape::Atom,
+            Self::Atom(..) | Self::Either(_) => Shape::Atom,
             Self::Set(..) => Shape::Set,
             Self::Map(_) | Self::Part(_) => Shape::Map,
             Self::Fail => Shape::Fail,
@@ -348,6 +351,7 @@ impl Builder<'_> {
                 None => self.graph.fail(),
             }),
             Val::Fail => Ok(self.graph.fail()),
+            _ if let Some(value) = self.with_shape(value, Shape::Truth)? => self.truth(&value),
             _ => Err(Decline("condition that is not a truth value")),
         }
     }
@@ -362,6 +366,7 @@ impl Builder<'_> {
                 let value = i64::from(value);
                 Ok((value, value, self.graph.int(value)))
             }
+            _ if let Some(value) = self.with_shape(value, Shape::Int)? => self.int(&value),
             _ => Err(Decline("arithmetic on a value that is not an integer")),
         }
     }
@@ -375,6 +380,7 @@ impl Builder<'_> {
                 let node = self.graph.constant(mask);
                 Ok((self.universe_of(elements, value.origin())?, node))
             }
+            _ if let Some(value) = self.with_shape(value, Shape::Set)? => self.set(&value),
             _ => Err(Decline("set operation on a value that is not a set")),
         }
     }
@@ -425,6 +431,7 @@ impl Builder<'_> {
                 all
             }
             Val::Part(partial) => self.partial_failure(partial),
+            Val::Either(choice) => self.choice_failure(choice),
         }
     }
 
@@ -444,6 +451,7 @@ impl Builder<'_> {
             Val::Fail => return Ok(value),
             Val::Map(fields) => return self.guarded_fields(first, fields),
             Val::Part(partial) => return self.guarded_partial(first, partial),
+            Val::Either(choice) => return self.guarded_choice(first, choice),
             Val::Const(constant) => match value.shape() {
                 Shape::Truth => self.truth(&value)?,
                 Shape::Int => self.int(&value)?.2,
@@ -546,6 +554,7 @@ impl Builder<'_> {
                 Some((values, node))
             }
             Val::Part(partial) => self.partial_every(partial, limit),
+            Val::Either(choice) => self.choice_cases(choice, limit),
             Val::Fail => None,
         }
     }

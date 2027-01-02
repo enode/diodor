@@ -13,6 +13,7 @@
 //! evaluation is not known.
 
 mod action;
+mod choice;
 mod compare;
 mod compile;
 mod distinct;

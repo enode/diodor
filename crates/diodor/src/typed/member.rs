@@ -258,6 +258,14 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             let set = self.expression(set, at)?;
             return self.build.member(item, &set);
         };
+        if let Val::Either(_) = item {
+            // TLC only tests what it has to.
+            let mut parts = Vec::new();
+            for (here, piece) in self.build.pieces(item)? {
+                parts.push((here, self.member_settled(&piece, set, at)?));
+            }
+            return Ok(self.build.quantify(&parts, false));
+        }
         match special {
             Special::Functions(domain, range) => self.member_functions(item, domain, range, &place),
             Special::Records(fields) => self.member_records(item, fields, &place),

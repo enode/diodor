@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use diodor_values::{Kind, Members, ModelType, Origin, Value};
 
+use super::choice::MAX_MIXED;
 use super::graph::{Node, Word};
 use super::value::{Builder, Fields, MAX_CASES, Shape, Universe, Val};
 use super::{Decline, Result};
@@ -47,6 +48,12 @@ impl Builder<'_> {
             self.even_failure()?;
             return Ok(self.graph.fail());
         }
+        if matches!(a, Val::Either(_)) || matches!(b, Val::Either(_)) {
+            if a.is_fail() || b.is_fail() {
+                return Ok(self.graph.fail());
+            }
+            return self.equal_kinds(a, b);
+        }
         match (a.shape(), b.shape()) {
             (Shape::Fail, _) | (_, Shape::Fail) => Ok(self.graph.fail()),
             (Shape::Truth, Shape::Truth) => {
@@ -67,6 +74,13 @@ impl Builder<'_> {
             }
             (Shape::Map, Shape::Map) => self.equal_maps(a, b),
             _ if matches!(a, Val::Part(_)) || matches!(b, Val::Part(_)) => self.equal_partial(a, b),
+            (x, y)
+                if x != y
+                    && (self.cases(a, MAX_MIXED).is_none()
+                        || self.cases(b, MAX_MIXED).is_none()) =>
+            {
+                self.equal_kinds(a, b)
+            }
             _ => self.equal_cases(a, b),
         }
     }
@@ -167,6 +181,15 @@ impl Builder<'_> {
     }
 
     fn member_parts(&mut self, item: &Val, set: &Val) -> Result<Node> {
+        if let Val::Either(_) = item
+            && self.cases(item, MAX_MIXED).is_none()
+        {
+            let mut parts = Vec::new();
+            for (here, piece) in self.pieces(item)? {
+                parts.push((here, self.member(&piece, set)?));
+            }
+            return Ok(self.quantify(&parts, false));
+        }
         if let Val::Const(set) = set {
             if let Val::Int(..) = item
                 && !set.origin().converts()
@@ -248,7 +271,9 @@ impl Builder<'_> {
                 let entries = fields.keys.iter().map(|key| (key.clone(), Value::int(0)));
                 Value::function(entries).into_iter().collect()
             }
-            Val::Part(_) => return Err(Decline("item that TLC cannot convert")),
+            Val::Part(_) | Val::Either(_) => {
+                return Err(Decline("item that TLC cannot convert"));
+            }
             Val::Fail => return Ok(()),
         };
         if any.is_empty() || any.iter().any(|item| origin.admit(item).is_err()) {
@@ -351,6 +376,13 @@ impl Builder<'_> {
         }
         if self.prefers_partial(a, b) {
             return self.select_partial(condition, a, b);
+        }
+        let either = matches!(a, Val::Either(_)) || matches!(b, Val::Either(_));
+        if either || a.shape() != b.shape() {
+            let few = |this: &mut Self, value| this.cases(value, MAX_MIXED).is_some();
+            if either || !few(self, a) || !few(self, b) {
+                return self.select_kinds(condition, a, b);
+            }
         }
         let ((ua, a), (ub, b)) = (self.atom(a)?, self.atom(b)?);
         let universe = self.merge(&ua, &ub)?;

@@ -7,7 +7,9 @@ use diodor_values::{Kind, Value};
 
 use super::graph::{Arith, Node, Op, Word};
 use super::layout::Type;
-use super::value::{Builder, Cases, Fields, MAX_CASES, Universe, Val, constant_map, full_mask};
+use super::value::{
+    Builder, Cases, Fields, MAX_CASES, Shape, Universe, Val, constant_map, full_mask,
+};
 use super::{Decline, Result};
 
 /// Longest sequence. A state that needs a longer one fails.
@@ -48,6 +50,9 @@ impl Builder<'_> {
             Val::Part(partial) => return Ok(Rc::clone(partial)),
             Val::Atom(universe, index) if universe.values.iter().all(is_function) => {
                 return self.partial_cases(&universe.values, *index);
+            }
+            _ if let Some(value) = self.with_shape(value, Shape::Map)? => {
+                return self.partial(&value);
             }
             _ => {}
         }
@@ -554,11 +559,12 @@ impl Builder<'_> {
                 constant_map(keys, values).ok_or(Decline("function value"))?
             }
             Type::Part(..) => constant_map(&[], Vec::new()).ok_or(Decline("function value"))?,
+            Type::Either(parts) => return Self::blank(parts.first().ok_or(Decline("choice"))?),
         }))
     }
 
     /// Whether `value` is what the row already has from leaf `at` on.
-    fn is_kept(&self, of: &Type, value: &Val, at: &mut u32) -> bool {
+    pub(super) fn is_kept(&self, of: &Type, value: &Val, at: &mut u32) -> bool {
         let mut leaf = |node: Node, bits: bool| {
             let own = !bits || self.graph.op(node) == &Op::Leaf(*at);
             *at += u32::from(bits);
@@ -588,6 +594,14 @@ impl Builder<'_> {
                     && parts
                         .iter()
                         .zip(&partial.values)
+                        .all(|(part, value)| self.is_kept(part, value, at))
+            }
+            (Type::Either(parts), Val::Either(choice)) => {
+                parts.len() == choice.parts.len()
+                    && leaf(choice.which, true)
+                    && parts
+                        .iter()
+                        .zip(&choice.parts)
                         .all(|(part, value)| self.is_kept(part, value, at))
             }
             _ => false,

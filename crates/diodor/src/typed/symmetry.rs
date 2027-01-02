@@ -133,6 +133,11 @@ impl Group {
                 let parts = parts.map(|part| self.moved_type(build, permutation, part));
                 Type::Map(keys.collect::<Result<_>>()?, parts.collect::<Result<_>>()?)
             }
+            Type::Either(parts) => {
+                let parts = parts.iter();
+                let parts = parts.map(|part| self.moved_type(build, permutation, part));
+                Type::Either(parts.collect::<Result<_>>()?)
+            }
             Type::Part(keys, parts, is_sequence) => {
                 let moved = universe(keys)?;
                 let mut ordered = vec![None; parts.len()];
@@ -243,6 +248,22 @@ impl Relation<'_> {
                 }
                 return Ok(());
             }
+            (Type::Either(parts), Type::Either(theirs)) if parts.len() == theirs.len() => {
+                let bits = usize::try_from(self.leaves[at].width).unwrap_or(0);
+                for bit in 0..bits {
+                    self.move_bit((at, bit), (to_at, bit), out);
+                }
+                let (mut from, mut to) = (at + 1, to_at + 1);
+                for (part, other) in parts.iter().zip(theirs) {
+                    if !self.keeps_blank(part, other)? {
+                        return Err(Decline("symmetric values of several kinds"));
+                    }
+                    self.add((part, from), (other, to), out)?;
+                    from += leaf_count(part);
+                    to += leaf_count(other);
+                }
+                return Ok(());
+            }
             (Type::Part(keys, parts, _), Type::Part(others, theirs, _))
                 if keys.len() == others.len() =>
             {
@@ -307,7 +328,8 @@ impl Relation<'_> {
                     _ => false,
                 }
             }
-            (Type::Map(_, parts), Type::Map(_, others))
+            (Type::Either(parts), Type::Either(others))
+            | (Type::Map(_, parts), Type::Map(_, others))
             | (Type::Part(_, parts, _), Type::Part(_, others, _)) => {
                 let mut pairs = parts
                     .iter()

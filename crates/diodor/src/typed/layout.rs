@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use diodor_values::{Kind, Value};
 
+use super::choice::{Choice, MAX_MIXED, type_rank};
 use super::graph::{Node, Op, Word, high, low};
 use super::partial::Partial;
 use super::value::{Builder, Fields, MAX_CASES, Universe, Val, full_mask};
@@ -26,6 +27,8 @@ pub(super) enum Type {
     /// A function that can miss some of these keys, and whether it is a
     /// sequence.
     Part(Rc<Universe>, Vec<Self>, bool),
+    /// Values of several kinds, one type for each.
+    Either(Vec<Self>),
 }
 
 /// Bits of a row that hold one leaf. An integer is stored above its `low`.
@@ -153,6 +156,7 @@ pub(super) fn leaf_count(of: &Type) -> usize {
         Type::Part(keys, parts, _) => {
             usize::from(keys.len() > 0) + parts.iter().map(leaf_count).sum::<usize>()
         }
+        Type::Either(parts) => 1 + parts.iter().map(leaf_count).sum::<usize>(),
     }
 }
 
@@ -165,6 +169,9 @@ pub(super) fn same(a: &Type, b: &Type) -> bool {
         }
         (Type::Map(k, a), Type::Map(l, b)) => {
             k.len() == l.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        (Type::Either(a), Type::Either(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
         }
         (Type::Part(k, a, one), Type::Part(l, b, other)) => {
             one == other
@@ -194,6 +201,14 @@ pub(super) fn widen(new: &mut Type, old: &Type, constants: &[i64]) {
         (Type::Map(_, new), Type::Map(_, old)) if new.len() == old.len() => {
             for (new, old) in new.iter_mut().zip(old) {
                 widen(new, old, constants);
+            }
+        }
+        (Type::Either(new), Type::Either(old)) => {
+            for new in new {
+                let old = old.iter().find(|old| type_rank(old) == type_rank(new));
+                if let Some(old) = old {
+                    widen(new, old, constants);
+                }
             }
         }
         (Type::Part(keys, new, _), Type::Part(others, old, _)) => {
@@ -263,6 +278,10 @@ impl Builder<'_> {
                 }
                 _ => Ok(Type::Atom(self.universe(vec![constant.clone()])?)),
             },
+            Val::Either(choice) => {
+                let parts = choice.parts.iter().map(|part| self.type_of(part));
+                Ok(Type::Either(parts.collect::<Result<_>>()?))
+            }
             Val::Fail => Err(Decline("variable whose value always fails")),
         }
     }
@@ -316,9 +335,17 @@ impl Builder<'_> {
                         return self.join_parts(&one, &other);
                     }
                 }
-                let mut values = self.type_values(a)?;
-                values.extend(self.type_values(b)?);
-                Ok(Type::Atom(self.universe(values)?))
+                let (one, other) = (self.type_values(a), self.type_values(b));
+                let is_either = matches!(a, Type::Either(_)) || matches!(b, Type::Either(_));
+                match (one, other) {
+                    (Ok(mut values), Ok(more))
+                        if !is_either && values.len() + more.len() <= MAX_MIXED =>
+                    {
+                        values.extend(more);
+                        Ok(Type::Atom(self.universe(values)?))
+                    }
+                    _ => self.join_kinds(a, b),
+                }
             }
         }
     }
@@ -353,6 +380,10 @@ impl Builder<'_> {
                     is_sequence: *is_sequence,
                 }))
             }
+            Type::Either(parts) => Val::Either(Rc::new(Choice {
+                which: node,
+                parts: parts.iter().map(|part| self.placeholder(part)).collect(),
+            })),
         }
     }
 
@@ -393,6 +424,12 @@ impl Builder<'_> {
                     is_sequence: *is_sequence,
                 }))
             }
+            Type::Either(parts) => {
+                let which = leaf(width(u64::try_from(parts.len()).unwrap_or(0)), 0);
+                let parts = parts.iter().map(|part| self.read(part, layout));
+                let parts = parts.collect();
+                Val::Either(Rc::new(Choice { which, parts }))
+            }
         }
     }
 
@@ -428,6 +465,14 @@ impl Builder<'_> {
             }
             Type::Part(keys, parts, _) => {
                 return self.write_partial((keys, parts), value, at, out);
+            }
+            Type::Either(parts) => {
+                let mut end = *at;
+                if self.is_kept(of, value, &mut end) {
+                    *at = end;
+                    return Ok(());
+                }
+                return self.write_choice(parts, value, at, out);
             }
         };
         if bits > 0 {
@@ -465,6 +510,18 @@ pub(super) fn encode(
         Type::Map(keys, types) => {
             for (value, part) in parts(value, keys)?.into_iter().zip(types) {
                 encode(part, value, leaves, row)?;
+            }
+            return Some(());
+        }
+        Type::Either(parts) => {
+            let own = super::choice::part_of(parts, value)?;
+            leaves.next()?.store(row, Word::try_from(own).ok()?);
+            for (at, part) in parts.iter().enumerate() {
+                if at == own {
+                    encode(part, value, leaves, row)?;
+                } else {
+                    leaves.by_ref().take(leaf_count(part)).for_each(drop);
+                }
             }
             return Some(());
         }
