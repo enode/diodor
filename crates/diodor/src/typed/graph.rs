@@ -255,6 +255,14 @@ impl Graph {
         if self.is_true(a) || (self.is_false(b) && !self.can_fail(a)) {
             return b;
         }
+        match *self.op(b) {
+            Op::And(x, y) if a == x || a == y => return b,
+            _ => {}
+        }
+        match *self.op(a) {
+            Op::And(x, y) if (b == x || b == y) && !self.can_fail(a) => return a,
+            _ => {}
+        }
         self.add(Op::And(a, b))
     }
 
@@ -264,6 +272,16 @@ impl Graph {
         }
         if self.is_false(a) || (self.is_true(b) && !self.can_fail(a)) {
             return b;
+        }
+        if !self.can_fail(a) && !self.can_fail(b) {
+            // `a \/ b` where one is part of the other.
+            for (whole, part) in [(a, b), (b, a)] {
+                match *self.op(whole) {
+                    Op::Or(x, y) if part == x || part == y => return whole,
+                    Op::And(x, y) if part == x || part == y => return part,
+                    _ => {}
+                }
+            }
         }
         self.add(Op::Or(a, b))
     }
