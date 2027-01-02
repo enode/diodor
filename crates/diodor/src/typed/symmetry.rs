@@ -15,8 +15,6 @@ use super::{Decline, Result};
 
 /// Largest group that every state is permuted by.
 const MAX_ORDER: usize = 5040;
-/// A model value that no specification can have.
-const BLANK: &str = "!";
 /// Bits of a row that one table moves, unless a single value needs more.
 const PIECE: u32 = 8;
 const MAX_PIECE: u32 = 12;
@@ -126,7 +124,9 @@ impl Group {
                         .first()
                         .is_some_and(|first| !self.fixes(first)) =>
             {
-                *universe = build.universe_after(Value::model(BLANK), &universe.values)?;
+                let mut values = universe.values.clone();
+                values.push(super::value::blank_value());
+                *universe = build.universe(values)?;
             }
             _ => {}
         }

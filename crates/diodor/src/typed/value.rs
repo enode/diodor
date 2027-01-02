@@ -300,7 +300,17 @@ impl Builder<'_> {
             return Err(Decline("element with a set that TLC does not list"));
         }
         self.meet(&values)?;
-        let values = self.elements(&Value::set(values))?;
+        // The placeholder has no place in TLC's order of names. It comes first,
+        // as a value that is missing has the index zero.
+        let blank = blank_value();
+        let count = values.len();
+        let mut values = values;
+        values.retain(|value| value.key() != blank.key());
+        let has_blank = values.len() < count;
+        let mut values = self.elements(&Value::set(values))?;
+        if has_blank {
+            values.insert(0, blank);
+        }
         let index = values
             .iter()
             .enumerate()
@@ -310,25 +320,6 @@ impl Builder<'_> {
             values,
             index,
             origin,
-        }))
-    }
-
-    /// A universe with one value before the others, which keep their order.
-    pub(super) fn universe_after(&self, first: Value, others: &[Value]) -> Result<Rc<Universe>> {
-        let key = first.key();
-        let others = others.iter().filter(|value| value.key() != key).cloned();
-        let values: Vec<Value> = std::iter::once(first).chain(others).collect();
-        // The order of an index into a universe has no meaning.
-        let sorted = self.universe(values.clone())?;
-        if sorted.len() != values.len() {
-            return Err(Decline("value that is equal to another one"));
-        }
-        let index = values.iter().enumerate();
-        let index = index.map(|(at, value)| (value.key(), at)).collect();
-        Ok(Rc::new(Universe {
-            values,
-            index,
-            origin: sorted.origin,
         }))
     }
 
@@ -814,6 +805,12 @@ impl Builder<'_> {
             .collect();
         self.graph.table(node, positions)
     }
+}
+
+/// A model value that no specification can have. It stands for a value that is
+/// missing where permutations move all the others.
+pub(super) fn blank_value() -> Value {
+    Value::model("!")
 }
 
 /// A constant tuple, record or function, whichever its keys make it.

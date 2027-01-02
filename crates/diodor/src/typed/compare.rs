@@ -423,9 +423,10 @@ impl Builder<'_> {
                 .ok_or(Decline("set element with too many cases"))?;
             cases.push((*condition, values, index));
         }
-        let all = cases
-            .iter()
-            .flat_map(|(_, values, _)| values.iter().cloned());
+        // A value that is there is never the placeholder.
+        let blank = super::value::blank_value().key();
+        let all = cases.iter().flat_map(|(_, values, _)| values.iter());
+        let all = all.filter(|value| value.key() != blank).cloned();
         let universe = self.universe(all.collect())?;
         super::value::full_mask(universe.len())?;
         let none = self.graph.constant(0);
