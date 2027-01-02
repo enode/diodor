@@ -258,15 +258,29 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             let set = self.expression(set, at)?;
             return self.build.member(item, &set);
         };
-        if let Val::Either(_) = item {
-            // TLC only tests what it has to.
-            let mut parts = Vec::new();
-            for (here, piece) in self.build.pieces(item)? {
-                parts.push((here, self.member_settled(&piece, set, at)?));
+        if let Val::Either(_) | Val::Atom(..) = item {
+            let pieces = self.build.pieces(item)?;
+            if pieces.len() > 1 {
+                // TLC only tests what it has to.
+                let mut parts = Vec::with_capacity(pieces.len());
+                for (here, piece) in pieces {
+                    parts.push((here, self.member_settled(&piece, set, at)?));
+                }
+                return Ok(self.build.quantify(&parts, false));
             }
-            return Ok(self.build.quantify(&parts, false));
         }
-        if let (Special::Integers | Special::Naturals, Shape::Atom) = (&special, item.shape()) {
+        let is_other = matches!(
+            special,
+            Special::Integers
+                | Special::Naturals
+                | Special::Functions(..)
+                | Special::Records(_)
+                | Special::Tuples(_)
+                | Special::Subsets(_)
+                | Special::Sequences(_)
+        );
+        if is_other && item.shape() == Shape::Atom && !self.build.is_function(item) {
+            // A model value is in none of these, and TLC converts nothing else.
             let integer = Val::Const(Value::int(0));
             return Ok(self.build.unlike(item, &integer));
         }

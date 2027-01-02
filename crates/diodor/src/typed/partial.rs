@@ -308,6 +308,16 @@ impl Builder<'_> {
         Some((all, index))
     }
 
+    /// Whether the value is always a function.
+    pub(super) fn is_function(&self, value: &Val) -> bool {
+        match value {
+            Val::Atom(universe, _) => universe.values.iter().all(is_function),
+            Val::Map(_) | Val::Part(_) => true,
+            Val::Const(value) => is_function(value),
+            _ => false,
+        }
+    }
+
     /// The keys and part types of a function type.
     pub(super) fn type_parts(&mut self, of: &Type) -> Result<Option<Parts>> {
         Ok(match of {
