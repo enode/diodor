@@ -855,3 +855,44 @@ fn a_nested_set_keeps_the_items_it_converts() {
     let body = "VARIABLE x\nSafe(t) == t[1] \\in P /\\ 1 \\notin t[2]\nInit == \\E p \\in P : x = <<p, [f : {}]>>\nNext == UNCHANGED x\nInv == Safe(x)";
     symmetric(body, true).assert_declined("symmetric", "", 75);
 }
+
+/// The same where the set is an element, or a part of one.
+#[test]
+fn an_element_keeps_the_items_it_converts() {
+    for (first, second, test) in [
+        ("{{}}", "{[f : {}]}", "\\A s \\in x : 1 \\notin s"),
+        (
+            "{<<{}>>}",
+            "{<<[f : {}]>>}",
+            "\\A s \\in x : 1 \\notin s[1]",
+        ),
+        (
+            "<<{{}}>>",
+            "<<{[f : {}]}>>",
+            "\\A s \\in x[1] : 1 \\notin s",
+        ),
+    ] {
+        let init = |rest: &str| format!("Init == x = {first} /\\ done = FALSE{rest}");
+        let next = |rest: &str| format!("Next == x' = {second} /\\ done' = TRUE{rest}");
+        let plain = format!(
+            "VARIABLES x, done\n{}\n{}\nInv == {test}",
+            init(""),
+            next("")
+        );
+        let ordinary = Spec::new(&module(&plain), &format!("{CFG}INVARIANT Inv\n"));
+        let (code, out) = ordinary.run("off", "1");
+        assert!(matches!(code, Some(75 | 76)), "{second}\n{out}");
+        assert_eq!(ordinary.run("", "1"), (code, out), "{second}");
+        assert_eq!(ordinary.run("only", "1").0, Some(3), "{second}");
+        let even = format!(
+            "VARIABLES x, done, p\n{}\n{}\nInv == {test}",
+            init(" /\\ p \\in P"),
+            next(" /\\ UNCHANGED p")
+        );
+        assert_eq!(
+            symmetric(&even, true).run("only", "1").0,
+            Some(3),
+            "{second}"
+        );
+    }
+}

@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The README benchmarks show which version of `diodor` they measure.
 
 ### Fixed
-- **A hidden error since 0.3.0.** TLC converts an item that it tests against `[a : {}]` to a record, and does not for `{}`, although the two are equal. Where the state chose between such sets, as in `1 \notin (IF x = 1 THEN {} ELSE [a : {}])`, the engine for safety checks could pass a specification that TLC stops on. The same happened where a variable held such a set inside a tuple, record or function.
+- **A hidden error since 0.3.0.** TLC converts an item that it tests against `[a : {}]` to a record, and does not for `{}`, although the two are equal. Where the state chose between such sets, as in `1 \notin (IF x = 1 THEN {} ELSE [a : {}])`, the engine for safety checks could pass a specification that TLC stops on. The same happened where a variable held such a set inside a tuple, record, function or set.
 - The engine for safety checks supports operators that read a variable and are passed as an argument, as in `Apply(Op, 0)`. It left these specifications to the ordinary engine.
 
 ## [0.3.0] - 2027-01-01

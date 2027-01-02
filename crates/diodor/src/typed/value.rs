@@ -130,10 +130,7 @@ impl Val {
     /// item. Its possible values, listed one by one, no longer tell that.
     pub(super) fn holds_computed_converting(&self) -> bool {
         match self {
-            Self::Set(universe, _) => {
-                universe.origin.converts() || universe.values.iter().any(Value::holds_converting)
-            }
-            Self::Atom(universe, _) => universe.values.iter().any(Value::holds_converting),
+            Self::Set(universe, _) => universe.origin.converts(),
             Self::Map(fields) => fields.values.iter().any(Self::holds_computed_converting),
             _ => false,
         }
@@ -273,6 +270,11 @@ impl Builder<'_> {
     }
 
     pub(super) fn universe_of(&self, values: Vec<Value>, origin: Origin) -> Result<Rc<Universe>> {
+        // Values are told apart by what they equal, which leaves out how TLC
+        // holds a set in them.
+        if values.iter().any(Value::holds_converting) {
+            return Err(Decline("element with a set that TLC does not list"));
+        }
         self.meet(&values)?;
         let values = self.elements(&Value::set(values))?;
         let index = values
