@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A specification with 64 or more initial states is no longer compiled twice, and compiling takes less work. `GameOfLife` checks in a fifth of the instructions.
 - The README benchmarks show which version of `diodor` they measure.
 
+### Fixed
+- The engine for safety checks supports operators that read a variable and are passed as an argument, as in `Apply(Op, 0)`. It left these specifications to the ordinary engine.
+
 ## [0.3.0] - 2027-01-01
 
 ### Added
