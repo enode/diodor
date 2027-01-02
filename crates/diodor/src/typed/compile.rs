@@ -118,6 +118,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 facts: Vec::new(),
                 converts: false,
                 mixes: false,
+                symmetric: group.is_some(),
                 consulted: Vec::new(),
                 recording: 0,
             },

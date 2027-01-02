@@ -29,12 +29,24 @@ impl Builder<'_> {
         failure.map_or(node, |failure| self.graph.after(failure, node))
     }
 
+    /// Decline a comparison that TLC cannot make, if it matters which of several
+    /// symmetric states it is made in.
+    const fn even_failure(&self) -> Result<()> {
+        if self.symmetric {
+            return Err(Decline("comparison that can fail, with symmetry"));
+        }
+        Ok(())
+    }
+
     fn equal_parts(&mut self, a: &Val, b: &Val) -> Result<Node> {
         if let (Val::Const(a), Val::Const(b)) = (a, b) {
             self.meet([a, b])?;
             return Ok(match self.native.eq(a, b) {
                 Ok(equal) => self.graph.truth(equal),
-                Err(_) => self.graph.fail(),
+                Err(_) => {
+                    self.even_failure()?;
+                    self.graph.fail()
+                }
             });
         }
         match (a.shape(), b.shape()) {
@@ -118,7 +130,10 @@ impl Builder<'_> {
         let entries = rows
             .iter()
             .map(|row| self.native.eq(&row[0], &row[1]).ok().map(Word::from))
-            .collect();
+            .collect::<Vec<_>>();
+        if entries.contains(&None) {
+            self.even_failure()?;
+        }
         Ok(self.graph.table(index, entries))
     }
 
@@ -168,7 +183,10 @@ impl Builder<'_> {
             let entries = values
                 .iter()
                 .map(|value| self.native.contains(set, value).ok().map(Word::from))
-                .collect();
+                .collect::<Vec<_>>();
+            if entries.contains(&None) {
+                self.even_failure()?;
+            }
             return Ok(self.graph.table(index, entries));
         }
         let (universe, bits) = self.set(set)?;

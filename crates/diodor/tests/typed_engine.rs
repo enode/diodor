@@ -936,3 +936,27 @@ fn a_choice_of_sets_that_convert_items_is_declined() {
     let spec = Spec::new(&module(body), &format!("{CFG}INVARIANT Inv\n"));
     spec.assert_declined("domain", "", 75);
 }
+
+/// TLC compares functions key by key, and stops at the first difference.
+#[test]
+fn a_comparison_that_fails_for_some_symmetric_states_is_declined() {
+    let one = "[p \\in P |-> <<p = x, \"s\">>]";
+    let other = "[p \\in P |-> <<FALSE, 1>>]";
+    for test in [
+        format!("{one} \\notin {{{other}}}"),
+        format!("{one} # {other}"),
+        format!("\\A f \\in {{{other}}} : f # {one}"),
+    ] {
+        let body = format!(
+            "VARIABLE x\nFirst == CHOOSE p \\in P : TRUE\nInit == x = CHOOSE p \\in P : p # First\nNext == UNCHANGED x\nInv == {test}"
+        );
+        symmetric(&body, true).assert_declined(&test, "", 75);
+    }
+}
+
+#[test]
+fn function_keys_that_convert_items_are_declined() {
+    let body = "VARIABLES x, y\nF(v) == IF v = 1 THEN [k \\in {{}} |-> y] ELSE [k \\in {[f : {}]} |-> y + 1]\nInit == x = 1 /\\ y = 0\nNext == x' = 3 - x /\\ y' = 1 - y\nInv == \\A s \\in DOMAIN F(x) : 1 \\notin s";
+    let spec = Spec::new(&module(body), &format!("{CFG}INVARIANT Inv\n"));
+    spec.assert_declined("state-dependent values", "", 75);
+}

@@ -165,6 +165,10 @@ pub(super) struct Builder<'n> {
     pub(super) converts: bool,
     /// Whether an item is tested against elements of another type.
     pub(super) mixes: bool,
+    /// Whether symmetric states count as one. TLC compares the parts of values in
+    /// an order that depends on the names of model values, so a comparison that
+    /// fails for one of them can end before that for another.
+    pub(super) symmetric: bool,
     /// Integers whose bounds were read for the values being recorded.
     pub(super) consulted: Vec<Node>,
     /// Values being computed that will be reused.
@@ -478,6 +482,9 @@ impl Builder<'_> {
     /// A function, tuple or record. TLC builds it in full, so reading any part
     /// fails where another part does.
     pub(super) fn map(&mut self, keys: Vec<Value>, values: Vec<Val>) -> Result<Val> {
+        if keys.iter().any(Value::holds_converting) {
+            return Err(Decline("function key with a set that TLC does not list"));
+        }
         if values.iter().any(Val::is_fail) {
             return Ok(Val::Fail);
         }
