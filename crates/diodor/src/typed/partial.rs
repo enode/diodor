@@ -713,7 +713,7 @@ impl Builder<'_> {
         };
         functions(a)
             && functions(b)
-            && (self.cases(a, MAX_CASES).is_none() || self.cases(b, MAX_CASES).is_none())
+            && (self.count_cases(a) > MAX_CASES || self.count_cases(b) > MAX_CASES)
     }
 }
 

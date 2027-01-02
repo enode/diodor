@@ -76,8 +76,7 @@ impl Builder<'_> {
             _ if matches!(a, Val::Part(_)) || matches!(b, Val::Part(_)) => self.equal_partial(a, b),
             (x, y)
                 if x != y
-                    && (self.cases(a, MAX_MIXED).is_none()
-                        || self.cases(b, MAX_MIXED).is_none()) =>
+                    && (self.count_cases(a) > MAX_MIXED || self.count_cases(b) > MAX_MIXED) =>
             {
                 self.equal_kinds(a, b)
             }
@@ -182,7 +181,7 @@ impl Builder<'_> {
 
     fn member_parts(&mut self, item: &Val, set: &Val) -> Result<Node> {
         if let Val::Either(_) = item
-            && self.cases(item, MAX_MIXED).is_none()
+            && self.count_cases(item) > MAX_MIXED
         {
             let mut parts = Vec::new();
             for (here, piece) in self.pieces(item)? {
@@ -379,7 +378,7 @@ impl Builder<'_> {
         }
         let either = matches!(a, Val::Either(_)) || matches!(b, Val::Either(_));
         if either || a.shape() != b.shape() {
-            let few = |this: &mut Self, value| this.cases(value, MAX_MIXED).is_some();
+            let few = |this: &mut Self, value| this.count_cases(value) <= MAX_MIXED;
             if either || !few(self, a) || !few(self, b) {
                 return self.select_kinds(condition, a, b);
             }

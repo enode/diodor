@@ -545,8 +545,47 @@ impl Builder<'_> {
         self.guarded(failure, value)
     }
 
+    /// How many values `value` can take. Counting them is much less work than
+    /// listing them.
+    pub(super) fn count_cases(&mut self, value: &Val) -> usize {
+        match value {
+            Val::Const(_) => 1,
+            Val::Truth(_) => 2,
+            Val::Int(low, high, node) => {
+                let (low, high) = self.narrowed(*low, *high, *node);
+                usize::try_from(high - low).map_or(usize::MAX, |count| count.saturating_add(1))
+            }
+            Val::Atom(universe, _) => universe.len(),
+            Val::Set(universe, _) => {
+                let bits = u32::try_from(universe.len()).unwrap_or(u32::MAX);
+                1_usize.checked_shl(bits).unwrap_or(usize::MAX)
+            }
+            Val::Map(fields) => fields.values.iter().fold(1, |count: usize, value| {
+                count.saturating_mul(self.count_cases(value))
+            }),
+            Val::Part(partial) if partial.is_sequence => {
+                let (mut all, mut own) = (1_usize, 1_usize);
+                for value in &partial.values {
+                    own = own.saturating_mul(self.count_cases(value));
+                    all = all.saturating_add(own);
+                }
+                all
+            }
+            Val::Part(partial) => partial.values.iter().fold(1, |count: usize, value| {
+                count.saturating_mul(self.count_cases(value).saturating_add(1))
+            }),
+            Val::Either(choice) => choice.parts.iter().fold(0, |count: usize, part| {
+                count.saturating_add(self.count_cases(part))
+            }),
+            Val::Fail => 1,
+        }
+    }
+
     /// Every value `value` can take, if there are at most `limit`.
     pub(super) fn cases(&mut self, value: &Val, limit: usize) -> Option<Cases> {
+        if self.count_cases(value) > limit {
+            return None;
+        }
         match value {
             Val::Const(value) => Some((vec![value.clone()], self.graph.constant(0))),
             Val::Truth(node) => Some((vec![Value::bool(false), Value::bool(true)], *node)),

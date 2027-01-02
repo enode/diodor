@@ -392,6 +392,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         expected: &'m [diodor_syntax::RecordField<'p>],
         at: &Place<'m, 'p>,
     ) -> Result<Node> {
+        if let Val::Part(partial) = item {
+            return self.member_partial_records(partial, expected, at);
+        }
         let fields = Builder::fields(item)
             .filter(|fields| fields.keys.iter().all(|key| key.as_str().is_some()))
             .ok_or(Decline("record set membership of another value"))?;
@@ -410,6 +413,44 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             parts.push((yes, holds));
         }
         Ok(self.build.quantify(&parts, true))
+    }
+
+    /// The same for a record that does not always have the same fields.
+    fn member_partial_records(
+        &mut self,
+        item: &Partial,
+        expected: &'m [diodor_syntax::RecordField<'p>],
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        if item.keys.values.iter().any(|key| key.as_str().is_none()) {
+            return Err(Decline("record set membership of another value"));
+        }
+        let (mut wanted, mut has_all) = (0, true);
+        let mut parts = Vec::with_capacity(expected.len());
+        for field in expected {
+            let key = item.keys.position(&Value::string(field.name.text));
+            // Not in any of them, but the others can still fail.
+            let Some(position) = key else {
+                has_all = false;
+                continue;
+            };
+            wanted |= 1 << position;
+            let present = self.build.present(item, position);
+            let holds = self.member_settled(&item.values[position], &field.value, at)?;
+            parts.push((present, holds));
+        }
+        let wanted = self.build.graph.constant(wanted);
+        let same = if has_all {
+            self.build.graph.eq(item.present, wanted)
+        } else {
+            self.build.graph.truth(false)
+        };
+        let every = self.build.quantify(&parts, true);
+        // TLC can test a field that both have before it finds one that is not
+        // expected.
+        let failure = self.build.failure(&Val::Truth(every));
+        let both = self.build.graph.and(same, every);
+        Ok(self.build.guarded_node(failure, both))
     }
 
     fn member_tuples(
