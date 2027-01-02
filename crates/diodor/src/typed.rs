@@ -37,7 +37,7 @@ use std::thread::{available_parallelism, scope};
 
 use diodor_eval::Evaluator;
 use diodor_eval::vm::{VmMode, vm_mode};
-use diodor_model::{BehaviorSelection, Model};
+use diodor_model::BehaviorSelection;
 use diodor_search::{
     Counters, Generation, Graph, Observer, Options, Outcome, Preprocess, ProviderError, Report,
     TransitionProvider as _, Workers,
@@ -56,6 +56,24 @@ use search::{Counts, run};
 struct Decline(&'static str);
 
 type Result<T> = std::result::Result<T, Decline>;
+
+/// Bounds for values that the specification does not bound.
+#[derive(Clone, Copy, Debug)]
+struct Guess {
+    /// Bits of an integer.
+    bits: u32,
+    /// Length of a sequence.
+    length: usize,
+}
+
+const GUESSES: [Guess; 3] = [
+    Guess { bits: 4, length: 4 },
+    Guess { bits: 6, length: 8 },
+    Guess {
+        bits: 8,
+        length: 16,
+    },
+];
 
 /// Initial states that are compiled for before the rest are generated.
 const SAMPLE: usize = 64;
@@ -142,7 +160,8 @@ pub(crate) fn try_check<'m, 'c, 'p, 'ast, 'src>(
 
 fn check(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>, options: Options) -> Result<Counts> {
     eligible(provider)?;
-    let plan = prepare(provider)?;
+    let mut inputs = with_stack(|| Inputs::new(provider))?;
+    let mut plan = with_stack(|| inputs.prepare(provider, None));
     let mut printed = false;
     let ready = provider.preprocess(&mut |_| printed = true);
     if printed || !matches!(ready, Ok(Preprocess::Search)) {
@@ -157,7 +176,22 @@ fn check(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>, options: Options) ->
             .build()
             .ok(),
     };
-    with_stack(|| run(&plan, check_deadlock, pool.as_ref()))
+    // Guess bounds where the specification does not show any. A state outside
+    // them fails like one with an error.
+    let mut guesses = GUESSES.iter();
+    loop {
+        let result = match &plan {
+            Ok(plan) => with_stack(|| run(plan, check_deadlock, pool.as_ref())),
+            Err(decline) => Err(*decline),
+        };
+        let guessed = plan.as_ref().map_or(true, |plan| plan.guessed);
+        match (result, guesses.next()) {
+            (Err(_), Some(guess)) if guessed => {
+                plan = with_stack(|| inputs.prepare(provider, Some(*guess)));
+            }
+            (result, _) => return result,
+        }
+    }
 }
 
 /// Compilation recurses with the specification's expressions, and evaluation
@@ -202,9 +236,16 @@ fn eligible(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Compile for a sample of the initial states before generating them all.
-fn prepare(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<Plan> {
-    with_stack(|| {
+/// What every attempt to compile starts from.
+struct Inputs {
+    group: Option<Group>,
+    sample: Vec<Vec<Value>>,
+    /// All initial states, if there are more than the sample.
+    all: Option<Vec<Vec<Value>>>,
+}
+
+impl Inputs {
+    fn new(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<Self> {
         let model = provider.model();
         let mut evaluator = Evaluator::new(provider.native_values());
         let group = match model.symmetry_group(&mut evaluator) {
@@ -214,38 +255,49 @@ fn prepare(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<Plan> {
         if !evaluator.take_effects().is_empty() {
             return Err(Decline("symmetry that prints"));
         }
-        let group = group.as_ref();
-        let sample = initial_states(provider, SAMPLE)?;
-        let draft = compile_for(provider, &sample, group)?;
-        if sample.len() < SAMPLE {
+        Ok(Self {
+            group,
+            sample: initial_states(provider, SAMPLE)?,
+            all: None,
+        })
+    }
+
+    /// Compile for a sample of the initial states before generating them all.
+    fn prepare(
+        &mut self,
+        provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
+        guess: Option<Guess>,
+    ) -> Result<Plan> {
+        let group = self.group.as_ref();
+        let compile_for = |initial: &[Vec<Value>]| {
+            compile(&Subject {
+                model: provider.model(),
+                native: provider.native_values(),
+                initial,
+                group,
+                guess,
+            })
+        };
+        let draft = compile_for(&self.sample)?;
+        if self.sample.len() < SAMPLE {
             return Ok(draft.into_plan());
         }
-        let all = initial_states(provider, MAX_INITIAL)?;
-        if all.len() == MAX_INITIAL {
-            return Err(Decline("many initial states"));
+        if self.all.is_none() {
+            let all = initial_states(provider, MAX_INITIAL)?;
+            if all.len() == MAX_INITIAL {
+                return Err(Decline("many initial states"));
+            }
+            self.all = Some(all);
         }
-        match draft.pack(&all) {
+        let all = self.all.as_deref().unwrap_or_default();
+        match draft.pack(all) {
             Some(initial) => Ok(Plan {
                 initial,
                 ..draft.into_plan()
             }),
-            None => compile_for(provider, &all, group).map(Draft::into_plan),
+            None => compile_for(all).map(Draft::into_plan),
         }
-    })
-}
-
-fn compile_for(
-    provider: &ConfiguredProvider<'_, '_, '_, '_, '_>,
-    initial: &[Vec<Value>],
-    group: Option<&Group>,
-) -> Result<Draft> {
-    let model: &Model<'_, '_, '_, '_> = provider.model();
-    compile(&Subject {
-        model,
-        native: provider.native_values(),
-        initial,
-        group,
-    })
+    }
 }
 
 /// Up to `limit` initial states, as the values of the variables' slots.

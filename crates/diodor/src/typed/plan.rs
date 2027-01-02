@@ -9,11 +9,11 @@ use diodor_values::{Native, Value};
 use super::action::Step;
 use super::compile::{Compiler, Place, Successor};
 use super::graph::{Graph, Node, Op, Word, high, to_int};
-use super::layout::{Layout, Leaf, Type, encode, same, widen};
+use super::layout::{Layout, Leaf, Type, clamp, encode, same, widen};
 use super::scope::Scope;
 use super::symmetry::{Group, RowGroup};
 use super::value::Val;
-use super::{Decline, Result};
+use super::{Decline, Guess, Result};
 
 /// Rounds before the bounds of a growing integer are widened to constants
 /// that the relation compares with, and before they are given up.
@@ -42,6 +42,8 @@ pub(super) struct Plan {
     pub(super) initial: Vec<u64>,
     /// Permutations that lead to states that count as the same.
     pub(super) symmetry: Option<RowGroup>,
+    /// Whether a larger guess could help a state that fails.
+    pub(super) guessed: bool,
 }
 
 /// What the types are inferred from and checked against.
@@ -51,6 +53,7 @@ pub(super) struct Subject<'m, 'p, 'n> {
     /// Each initial state's values, in the order of the variables' slots.
     pub(super) initial: &'m [Vec<Value>],
     pub(super) group: Option<&'m Group>,
+    pub(super) guess: Option<Guess>,
 }
 
 /// A plan and the types it was compiled for.
@@ -82,6 +85,10 @@ struct Compiled {
 
 pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Draft> {
     let mut compiler = Compiler::new(subject.model, subject.native, subject.group);
+    if let Some(guess) = subject.guess {
+        compiler.build.longest = guess.length;
+        compiler.build.bits = Some(guess.bits);
+    }
     let mut types = initial_types(&mut compiler, subject.initial)?;
     if let Some(group) = subject.group {
         group.close(&mut compiler.build, &mut types)?;
@@ -204,7 +211,10 @@ fn emit(
             .as_ref()
             .ok_or(Decline("successor that leaves a variable unassigned"))?;
         let own = compiler.build.type_of(value)?;
-        let joined = compiler.build.join_types(&grown[slot], &own)?;
+        let mut joined = compiler.build.join_types(&grown[slot], &own)?;
+        if let Some(bits) = compiler.build.bits {
+            compiler.build.guessed |= clamp(&mut joined, bits);
+        }
         let fits = same(&joined, &types[slot]);
         grown[slot] = joined;
         if fits {
@@ -259,6 +269,9 @@ fn finish<'m, 'p>(
     if compiler.build.converts && compiler.build.mixes {
         return Err(Decline("test against a set that TLC does not list"));
     }
+    if !compiler.build.wrong_kinds.is_empty() {
+        return Err(Decline("operand of several kinds"));
+    }
     if compiler.uneven {
         return Err(Decline("model values that are not treated alike"));
     }
@@ -286,6 +299,7 @@ fn finish<'m, 'p>(
         words,
         initial,
         symmetry,
+        guessed: compiler.build.guessed,
     })
 }
 

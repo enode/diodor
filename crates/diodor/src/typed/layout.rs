@@ -12,9 +12,6 @@ use super::{Decline, Result};
 
 /// Largest number of keys a function in a variable is split by.
 const MAX_KEYS: usize = 128;
-/// Largest number of functions with different keys that are told apart by an
-/// index, and not key by key.
-const MAX_CHOICE: usize = 256;
 
 /// Every value a variable has had so far, as a shape.
 #[derive(Clone, Debug)]
@@ -222,6 +219,26 @@ pub(super) fn widen(new: &mut Type, old: &Type, constants: &[i64]) {
     }
 }
 
+/// Bound integers to ranges that fill this many bits, so that no other value
+/// fits in them. Returns whether that left any out.
+pub(super) fn clamp(of: &mut Type, bits: u32) -> bool {
+    match of {
+        Type::Int(low, high) => {
+            let size = 1_i64 << bits;
+            if *high - *low < size {
+                return false;
+            }
+            *low = (*low).max(-(size / 2));
+            *high = *low + size - 1;
+            true
+        }
+        Type::Map(_, parts) | Type::Part(_, parts, _) | Type::Either(parts) => parts
+            .iter_mut()
+            .fold(false, |any, part| clamp(part, bits) || any),
+        _ => false,
+    }
+}
+
 /// `parts`, listed under `keys`, in the order of the same keys in `like`.
 fn reordered<'t>(like: &[Value], keys: &[Value], parts: &'t [Type]) -> Option<Vec<&'t Type>> {
     if like.len() != keys.len() {
@@ -326,15 +343,13 @@ impl Builder<'_> {
                 Ok(Type::Map(Rc::clone(keys), parts))
             }
             _ => {
-                if let (Some(one), Some(other)) = (self.type_parts(a)?, self.type_parts(b)?) {
-                    let small = |this: &mut Self, of| {
-                        let values = this.type_values(of);
-                        values.is_ok_and(|values| values.len() <= MAX_CHOICE)
-                    };
-                    if (one.2 && other.2) || !small(self, a) || !small(self, b) {
+                let functions = match (self.type_parts(a)?, self.type_parts(b)?) {
+                    (Some(one), Some(other)) if one.2 && other.2 => {
                         return self.join_parts(&one, &other);
                     }
-                }
+                    (Some(one), Some(other)) => Some((one, other)),
+                    _ => None,
+                };
                 let (one, other) = (self.type_values(a), self.type_values(b));
                 let is_either = matches!(a, Type::Either(_)) || matches!(b, Type::Either(_));
                 match (one, other) {
@@ -344,7 +359,10 @@ impl Builder<'_> {
                         values.extend(more);
                         Ok(Type::Atom(self.universe(values)?))
                     }
-                    _ => self.join_kinds(a, b),
+                    _ => match functions {
+                        Some((one, other)) => self.join_parts(&one, &other),
+                        None => self.join_kinds(a, b),
+                    },
                 }
             }
         }

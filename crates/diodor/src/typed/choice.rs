@@ -55,6 +55,16 @@ pub(super) fn part_of(parts: &[Type], value: &Value) -> Option<usize> {
 }
 
 impl Builder<'_> {
+    /// Fails where an operand since `start` was of another kind than it had to.
+    pub(super) fn wrong_kinds(&mut self, start: usize) -> Option<Node> {
+        let wrong = self.wrong_kinds.split_off(start);
+        let mut all = None;
+        for node in wrong {
+            all = self.either_failure(all, Some(node));
+        }
+        all
+    }
+
     fn is_part(&mut self, which: Node, at: usize) -> Node {
         let at = self.graph.constant(Word::try_from(at).unwrap_or(Word::MAX));
         self.graph.eq(which, at)
@@ -148,9 +158,17 @@ impl Builder<'_> {
         };
         let pieces = self.pieces(value)?;
         let piece = pieces.iter().find(|(_, piece)| piece.shape() == shape);
-        piece
-            .map(|(here, piece)| self.only_where(*here, piece))
-            .transpose()
+        let Some((here, piece)) = piece else {
+            return Ok(None);
+        };
+        // What the value is used for need not read it, as in `x < 9` where `x`
+        // is at most 5, so the expression has to fail too.
+        let (yes, no) = (self.graph.truth(true), self.graph.fail());
+        let wrong = self.graph.select(*here, yes, no);
+        if self.graph.can_fail(wrong) {
+            self.wrong_kinds.push(wrong);
+        }
+        self.only_where(*here, piece).map(Some)
     }
 
     pub(super) fn choice_failure(&mut self, choice: &Choice) -> Option<Node> {
@@ -216,7 +234,7 @@ impl Builder<'_> {
 
     /// Compare values of different kinds. Only a model value can be compared
     /// with any other one.
-    fn unlike(&mut self, a: &Val, b: &Val) -> Node {
+    pub(super) fn unlike(&mut self, a: &Val, b: &Val) -> Node {
         for side in [a, b] {
             let words = |values: &[Value]| {
                 let is_untyped = |value: &Value| value.model_type() == Some(ModelType::Untyped);
@@ -257,6 +275,13 @@ impl Builder<'_> {
             }
             if rank == 0 {
                 pieces.push(Type::Atom(self.universe(own)?));
+                continue;
+            }
+            if rank == 4 {
+                let functions = Type::Atom(self.universe(own)?);
+                let parts = self.type_parts(&functions)?;
+                let (keys, parts, is_sequence) = parts.ok_or(Decline("function value"))?;
+                pieces.push(Type::Part(keys, parts, is_sequence));
                 continue;
             }
             let mut all: Option<Type> = None;

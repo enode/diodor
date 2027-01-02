@@ -266,6 +266,10 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             }
             return Ok(self.build.quantify(&parts, false));
         }
+        if let (Special::Integers | Special::Naturals, Shape::Atom) = (&special, item.shape()) {
+            let integer = Val::Const(Value::int(0));
+            return Ok(self.build.unlike(item, &integer));
+        }
         match special {
             Special::Functions(domain, range) => self.member_functions(item, domain, range, &place),
             Special::Records(fields) => self.member_records(item, fields, &place),

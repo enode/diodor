@@ -45,12 +45,14 @@ struct Images {
 impl<'m, 'p> Compiler<'m, 'p, '_> {
     pub(super) fn expression(&mut self, expr: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Val> {
         self.enter()?;
+        let start = self.build.wrong_kinds.len();
         let value = match self.closed(expr, at)? {
             Some(value) => value,
             None => self.open(expr, at)?,
         };
         self.leave();
-        Ok(value)
+        let wrong = self.build.wrong_kinds(start);
+        self.build.guarded(wrong, value)
     }
 
     pub(super) fn condition(&mut self, expr: &'m Expr<'p>, at: &Place<'m, 'p>) -> Result<Node> {

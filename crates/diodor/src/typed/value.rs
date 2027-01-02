@@ -179,6 +179,15 @@ pub(super) struct Builder<'n> {
     pub(super) consulted: Vec<Node>,
     /// Values being computed that will be reused.
     pub(super) recording: usize,
+    /// Longest sequence. A state that needs a longer one fails.
+    pub(super) longest: usize,
+    /// Bits of an integer that the specification does not bound. A state that
+    /// needs more fails.
+    pub(super) bits: Option<u32>,
+    /// Whether a value outside a guessed bound fails somewhere.
+    pub(super) guessed: bool,
+    /// Fail where an operand is of another kind than the operator needs.
+    pub(super) wrong_kinds: Vec<Node>,
 }
 
 /// A value to reuse wherever the same facts hold for the integers it was

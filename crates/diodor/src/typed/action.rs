@@ -68,9 +68,13 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         then: Then<'_, 'm, 'p, 'n, L>,
     ) -> Result<Step<L>> {
         self.enter()?;
+        let start = self.build.wrong_kinds.len();
         let step = self.action_here(expr, place, then)?;
         self.leave();
-        Ok(step)
+        Ok(match self.build.wrong_kinds(start) {
+            Some(wrong) => Step::When(wrong, Box::new(step)),
+            None => step,
+        })
     }
 
     fn action_here<L>(

@@ -121,6 +121,10 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 symmetric: group.is_some(),
                 consulted: Vec::new(),
                 recording: 0,
+                longest: super::partial::MAX_LENGTH,
+                bits: None,
+                guessed: false,
+                wrong_kinds: Vec::new(),
             },
             variables: Vec::new(),
             declared,
@@ -146,6 +150,8 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         self.build.facts.clear();
         // A set that is empty so far can get elements in a later round.
         self.build.mixes = false;
+        self.build.guessed = false;
+        self.build.wrong_kinds.clear();
         self.uneven = false;
         self.globals.clear();
         self.variables.clear();

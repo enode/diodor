@@ -355,7 +355,7 @@ impl Builder<'_> {
                 }
             }
             (Type::Part(keys, parts, true), Type::Part(old, ..)) if keys.len() > old.len() => {
-                let length = (keys.len() + 1).next_power_of_two().min(MAX_LENGTH);
+                let length = (keys.len() + 1).next_power_of_two().min(self.longest);
                 let Some(last) = parts.last().cloned() else {
                     return Ok(());
                 };
@@ -399,7 +399,7 @@ impl Builder<'_> {
 
     pub(super) fn append(&mut self, sequence: &Val, value: &Val) -> Result<Val> {
         let (old, (low, high, length)) = self.sequence(sequence)?;
-        let keys = self.positions((high + 1).min(MAX_LENGTH))?;
+        let keys = self.positions((high + 1).min(self.longest))?;
         let mut values = Vec::with_capacity(keys.len());
         for at in 0..keys.len() {
             values.push(match old.values.get(at) {
@@ -411,6 +411,7 @@ impl Builder<'_> {
                 None => value.clone(),
             });
         }
+        self.guessed |= high >= self.longest;
         // A bit past the end is never set, as the length has an upper bound.
         let up = |at: usize| u8::try_from((at + 1).min(keys.len() - 1)).unwrap_or(0);
         let up: Arc<[u8]> = (0..old.keys.len()).map(up).collect();
@@ -423,10 +424,10 @@ impl Builder<'_> {
             is_sequence: true,
         };
         let result = self.build_partial(partial)?;
-        if high < MAX_LENGTH {
+        if high < self.longest {
             return Ok(result);
         }
-        let most = self.graph.int(i64::try_from(MAX_LENGTH).unwrap_or(0));
+        let most = self.graph.int(i64::try_from(self.longest).unwrap_or(0));
         let fits = self.graph.less(length, most);
         self.only_where(fits, &result)
     }
@@ -458,7 +459,8 @@ impl Builder<'_> {
 
     /// The `present` bits for each length up to `most`. Longer ones fail.
     fn prefix(&mut self, length: Node, most: usize) -> Result<Node> {
-        let masks = (0..=most.min(MAX_LENGTH)).map(|length| full_mask(length).map(Some));
+        self.guessed |= most > self.longest;
+        let masks = (0..=most.min(self.longest)).map(|length| full_mask(length).map(Some));
         let masks = masks.collect::<Result<_>>()?;
         Ok(self.graph.table(length, masks))
     }
@@ -466,7 +468,7 @@ impl Builder<'_> {
     pub(super) fn concatenate(&mut self, a: &Val, b: &Val) -> Result<Val> {
         let (x, (low, high, length)) = self.sequence(a)?;
         let (y, (_, more, other)) = self.sequence(b)?;
-        let keys = self.positions((high + more).min(MAX_LENGTH))?;
+        let keys = self.positions((high + more).min(self.longest))?;
         let mut values = Vec::with_capacity(keys.len());
         for at in 0..keys.len() {
             let mut value = Val::Fail;
