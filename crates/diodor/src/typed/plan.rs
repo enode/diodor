@@ -115,6 +115,9 @@ pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Draft> {
             for (new, old) in grown.iter_mut().zip(&types) {
                 widen(new, old, &constants);
                 compiler.build.lengthen(new, old)?;
+                if let Some(bits) = compiler.build.bits {
+                    clamp(new, bits);
+                }
             }
         }
         types = grown;
