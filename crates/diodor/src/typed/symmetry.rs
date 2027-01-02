@@ -15,6 +15,8 @@ use super::{Decline, Result};
 
 /// Largest group that every state is permuted by.
 const MAX_ORDER: usize = 5040;
+/// A model value that no specification can have.
+const BLANK: &str = "!";
 /// Bits of a row that one table moves, unless a single value needs more.
 const PIECE: u32 = 8;
 const MAX_PIECE: u32 = 12;
@@ -98,6 +100,35 @@ impl Group {
                 *of = wider;
                 wider = self.join_moved(build, of)?;
             }
+            self.reserve_blank(build, of, false)?;
+        }
+        Ok(())
+    }
+
+    /// Give values that can be missing a first value that no permutation moves,
+    /// for the rows where they are.
+    fn reserve_blank(&self, build: &Builder<'_>, of: &mut Type, can_miss: bool) -> Result<()> {
+        match of {
+            Type::Map(_, parts) => {
+                for part in parts {
+                    self.reserve_blank(build, part, can_miss)?;
+                }
+            }
+            Type::Part(_, parts, _) | Type::Either(parts) => {
+                for part in parts {
+                    self.reserve_blank(build, part, true)?;
+                }
+            }
+            Type::Atom(universe)
+                if can_miss
+                    && universe
+                        .values
+                        .first()
+                        .is_some_and(|first| !self.fixes(first)) =>
+            {
+                *universe = build.universe_after(Value::model(BLANK), &universe.values)?;
+            }
+            _ => {}
         }
         Ok(())
     }

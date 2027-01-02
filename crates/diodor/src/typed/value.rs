@@ -313,6 +313,25 @@ impl Builder<'_> {
         }))
     }
 
+    /// A universe with one value before the others, which keep their order.
+    pub(super) fn universe_after(&self, first: Value, others: &[Value]) -> Result<Rc<Universe>> {
+        let key = first.key();
+        let others = others.iter().filter(|value| value.key() != key).cloned();
+        let values: Vec<Value> = std::iter::once(first).chain(others).collect();
+        // The order of an index into a universe has no meaning.
+        let sorted = self.universe(values.clone())?;
+        if sorted.len() != values.len() {
+            return Err(Decline("value that is equal to another one"));
+        }
+        let index = values.iter().enumerate();
+        let index = index.map(|(at, value)| (value.key(), at)).collect();
+        Ok(Rc::new(Universe {
+            values,
+            index,
+            origin: sorted.origin,
+        }))
+    }
+
     pub(super) fn merge(&self, a: &Rc<Universe>, b: &Rc<Universe>) -> Result<Rc<Universe>> {
         if Rc::ptr_eq(a, b) || a.covers(b) {
             return Ok(Rc::clone(a));
