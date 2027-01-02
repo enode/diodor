@@ -270,6 +270,14 @@ impl Value {
         }
     }
 
+    /// Whether an element of this set holds a set for which TLC can fail to
+    /// convert an item.
+    #[must_use]
+    pub fn has_converting_element(&self) -> bool {
+        let elements = self.explicit_set_raw().unwrap_or_default();
+        elements.iter().any(Self::holds_converting)
+    }
+
     /// Whether the value is or holds a set that TLC only stops converting items
     /// for once a state has it. Before that, it still converts them.
     #[must_use]

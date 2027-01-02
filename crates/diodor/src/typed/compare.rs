@@ -280,12 +280,16 @@ impl Builder<'_> {
             Some(_) => return Ok(a.clone()),
             None => {}
         }
+        for side in [a, b] {
+            if matches!(side, Val::Const(value) if value.holds_converting()) {
+                return Err(Decline("choice of a set that TLC does not list"));
+            }
+        }
         if let (Val::Const(x), Val::Const(y)) = (a, b)
             && x.key() == y.key()
         {
             let failure = self.failure(&Val::Truth(condition));
-            let value = self.one_constant(&[x, y])?;
-            return self.guarded(failure, Val::Const(value));
+            return self.guarded(failure, a.clone());
         }
         match (a.shape(), b.shape()) {
             (Shape::Fail, Shape::Fail) => Ok(Val::Fail),

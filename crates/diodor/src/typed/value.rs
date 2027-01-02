@@ -576,8 +576,7 @@ impl Builder<'_> {
         };
         if listed.len() == entries.len() && listed.iter().all(|v| v.key() == first.key()) {
             let failure = self.failure(&Val::Truth(index));
-            let value = self.one_constant(&listed)?;
-            return self.guarded(failure, Val::Const(value));
+            return self.guarded(failure, Val::Const(first.clone()));
         }
         let all = |kind| listed.iter().all(|value| value.kind() == kind);
         if all(Kind::Bool) {
@@ -601,26 +600,6 @@ impl Builder<'_> {
             .collect();
         let node = self.graph.table(index, positions);
         Ok(Val::Atom(universe, node))
-    }
-
-    /// One constant for several that are equal. TLC can still hold them in
-    /// different ways, as `{}` and `[a : {}]`, and then convert an item for only
-    /// some of them. The result converts it where any of them does.
-    pub(super) fn one_constant(&mut self, equal: &[&Value]) -> Result<Value> {
-        let first = *equal.first().ok_or(Decline("choice between no values"))?;
-        let mut converting = equal.iter().filter(|value| value.holds_converting());
-        let Some(found) = converting.next() else {
-            return Ok(first.clone());
-        };
-        self.converts = true;
-        let held = Held::of(found);
-        if equal.len() > 1 && !converting.all(|other| held.is_as(Held::of(other))) {
-            return Err(Decline("equal sets that TLC holds in different ways"));
-        }
-        if equal.len() > 1 && !held.is_as(held) {
-            return Err(Decline("values with a set that TLC does not list"));
-        }
-        Ok((*found).clone())
     }
 
     fn lookup_truth(&mut self, entries: &[Option<Value>], index: Node) -> Val {
@@ -724,32 +703,6 @@ impl Builder<'_> {
             .map(|value| Word::try_from(to.position(value)?).ok())
             .collect();
         self.graph.table(node, positions)
-    }
-}
-
-/// How TLC holds a value, apart from which value it is.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Held {
-    origin: Origin,
-    /// Whether a part of the value is a set that converts items.
-    within: bool,
-}
-
-impl Held {
-    pub(super) fn of(value: &Value) -> Self {
-        let within = match value.explicit_set_raw() {
-            Some(elements) => elements.iter().any(Value::holds_converting),
-            None => value.holds_converting(),
-        };
-        Self {
-            origin: value.origin(),
-            within,
-        }
-    }
-
-    /// Whether both are known to convert the same items.
-    pub(super) const fn is_as(self, other: Self) -> bool {
-        !self.within && !other.within && self.origin.converts_as(other.origin)
     }
 }
 

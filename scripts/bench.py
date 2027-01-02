@@ -679,7 +679,11 @@ def main(argv: list[str]) -> int:
     for spec in selected:
         resolved = resolve_spec_paths(spec, args.public_dir)
         if resolved is None:
-            missing_external.append(spec.name)
+            if spec.source == "bundled":
+                print(f"ERROR: {spec.name}: bundled files are missing", file=sys.stderr)
+                run_failures += 1
+            else:
+                missing_external.append(spec.name)
             continue
         tla, cfg = resolved
         workers = args.workers if args.workers is not None else spec.workers

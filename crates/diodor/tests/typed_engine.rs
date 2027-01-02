@@ -912,3 +912,27 @@ fn a_filter_in_an_argument_converts_items() {
         spec.assert_declined(argument, "", 75);
     }
 }
+
+/// Equal sets that are made in other ways test an item in other ways too.
+#[test]
+fn a_choice_of_sets_that_convert_items_is_declined() {
+    let union = "([d : {0}, aa : {0}] \\cup [d : {1}, aa : {0}])";
+    let whole = "[d : {0, 1}, aa : {0}]";
+    let item = "[d |-> \"s\", bb |-> 0]";
+    for (one, other) in [(union, whole), (whole, union)] {
+        let set = format!("IF v = 1 THEN {one} ELSE {other}");
+        for test in [
+            format!("{item} \\notin F(x)"),
+            format!("{item} \\notin (LET v == x IN {set})"),
+        ] {
+            let body = format!(
+                "VARIABLE x\nF(v) == {set}\nInit == x = 1\nNext == x' = 3 - x\nInv == {test}"
+            );
+            let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+            spec.assert_declined(&test, "", 75);
+        }
+    }
+    let body = "VARIABLE x\nF(v) == IF v = 1 THEN [k \\in {{}} |-> 1] ELSE [k \\in {[f : {}]} |-> 2]\nInit == x = 1\nNext == x' = 3 - x\nInv == \\A s \\in DOMAIN F(x) : 1 \\notin s";
+    let spec = Spec::new(&module(body), &format!("{CFG}INVARIANT Inv\n"));
+    spec.assert_declined("domain", "", 75);
+}
