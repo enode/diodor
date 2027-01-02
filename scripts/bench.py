@@ -64,6 +64,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         tla_rel="benchmarks/public/tla-ts/queue/Queue.tla",
         cfg_rel="benchmarks/public/tla-ts/queue/Queue.cfg",
         workers=1,
+        expected_distinct=44_044,
     ),
     BenchmarkSpec(
         name="philosophers",
@@ -71,6 +72,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         tla_rel="benchmarks/public/tla-ts/philosophers/Philosophers.tla",
         cfg_rel="benchmarks/public/tla-ts/philosophers/Philosophers.cfg",
         workers=1,
+        expected_distinct=128_889,
     ),
     BenchmarkSpec(
         name="commit",
@@ -78,6 +80,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         tla_rel="benchmarks/public/tla-ts/commit/Commit.tla",
         cfg_rel="benchmarks/public/tla-ts/commit/Commit.cfg",
         workers=1,
+        expected_distinct=282_251,
     ),
     BenchmarkSpec(
         name="MCDisruptor_SPMC",

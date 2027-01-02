@@ -779,3 +779,30 @@ fn operators_as_arguments_keep_what_they_read() {
         Spec::new(&module(&body(next)), &cfg).assert_counts(next, 5, 2);
     }
 }
+
+/// TLC goes through the nodes in an order of its own, so an error that it meets
+/// for one of them can be hidden for another.
+#[test]
+fn an_error_that_depends_on_the_order_of_symmetric_values_is_declined() {
+    for safe in [
+        "\\E p \\in P : IF p = v THEN TRUE ELSE [q \\in {v} |-> TRUE][p]",
+        "~(\\A p \\in P : IF p = v THEN FALSE ELSE [q \\in {v} |-> TRUE][p])",
+        "[p \\in P |-> IF p = v THEN 1 ELSE \"s\"] # [p \\in P |-> 2]",
+    ] {
+        let body = format!(
+            "VARIABLE x\nSafe(v) == {safe}\nInit == x = CHOOSE p \\in P : p # (CHOOSE q \\in P : TRUE)\nNext == UNCHANGED x\nInv == Safe(x)"
+        );
+        symmetric(&body, true).assert_declined(safe, "not treated alike", 75);
+    }
+}
+
+#[test]
+fn only_calls_count_towards_the_depth_of_recursion() {
+    let body = |to: u32| {
+        format!(
+            "VARIABLES n, flag\nRECURSIVE Down(_)\nDown(i) == IF i = 0 THEN 0 ELSE IF flag THEN IF flag THEN Down(i - 1) ELSE 1 ELSE 1\nInit == n \\in 0..{to} /\\ flag = TRUE\nNext == UNCHANGED <<n, flag>>\nInv == Down(n) = 0"
+        )
+    };
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    Spec::new(&module(&body(20)), &cfg).assert_counts("20 calls", 42, 21);
+}

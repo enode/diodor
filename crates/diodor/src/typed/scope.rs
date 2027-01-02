@@ -12,7 +12,6 @@ use diodor_syntax::{
 use diodor_values::Value;
 
 use super::compile::Compiler;
-use super::symmetry::Group;
 use super::value::{Memo, Val};
 use super::{Decline, Result};
 
@@ -73,9 +72,7 @@ impl Flags {
     pub(super) const CHOOSE: Self = Self(4);
     /// Builds a set that TLC does not enumerate in normalized order.
     pub(super) const UNORDERED: Self = Self(8);
-    /// Can tell model values apart: makes a choice, or names one of them.
-    pub(super) const PICKS: Self = Self(16);
-    const ALL: Self = Self(31);
+    const ALL: Self = Self(15);
 
     /// Whether any flag of `other` is set.
     pub(super) const fn has(self, other: Self) -> bool {
@@ -141,25 +138,8 @@ pub(super) fn declaration(model: &Model<'_, '_, '_, '_>, name: &str) -> Option<D
     model.effective_declaration(model.executable().reference(name)?)
 }
 
-/// Standard operators whose result depends on the names of model values, or on
-/// more than the arguments.
-const TELLS_APART: [&str; 9] = [
-    "ToString",
-    "JavaTime",
-    "RandomElement",
-    "Random",
-    "TLCGet",
-    "TLCSet",
-    "TLCFP",
-    "Print",
-    "PrintT",
-];
-
 /// What each declared operator depends on, followed through its calls.
-pub(super) fn declared_flags<'m>(
-    model: &'m Model<'m, '_, 'm, 'm>,
-    group: Option<&Group>,
-) -> Vec<Flags> {
+pub(super) fn declared_flags<'m>(model: &'m Model<'m, '_, 'm, 'm>) -> Vec<Flags> {
     let executable = model.executable();
     let declarations = executable.program().declarations();
     let mut flags = Vec::with_capacity(declarations.len());
@@ -175,15 +155,9 @@ pub(super) fn declared_flags<'m>(
         if let Some(body) = executable.body(declaration.id) {
             visit(body, &mut |expr| {
                 own = own.or(direct_flags(expr));
-                own = own.or(literal_flags(model, group, expr));
                 let target = global_name(expr).and_then(|name| self::declaration(model, name));
                 called.extend(target.and_then(|id| positions.get(&id)));
             });
-        } else if declaration
-            .name
-            .is_some_and(|name| TELLS_APART.contains(&name))
-        {
-            own = Flags::PICKS;
         }
         flags.push(own);
         calls.push(called);
@@ -221,22 +195,11 @@ fn global_name<'p>(expr: &Expr<'p>) -> Option<&'p str> {
     }
 }
 
-/// Whether an expression names a model value that symmetry moves.
-fn literal_flags(model: &Model<'_, '_, '_, '_>, group: Option<&Group>, expr: &Expr<'_>) -> Flags {
-    let value = global_name(expr)
-        .and_then(|name| model.executable().reference(name))
-        .and_then(|id| model.literal(id));
-    match (group, value) {
-        (Some(group), Some(value)) if !group.preserves(value) => Flags::PICKS,
-        _ => Flags::default(),
-    }
-}
-
 fn direct_flags(expr: &Expr<'_>) -> Flags {
     let next_state = Flags::STATE.or(Flags::PRIMED);
     match &expr.kind {
         ExprKind::StateRead { .. } => Flags::STATE,
-        ExprKind::Choose { .. } => Flags::CHOOSE.or(Flags::PICKS),
+        ExprKind::Choose { .. } => Flags::CHOOSE,
         ExprKind::FunctionSet { .. }
         | ExprKind::RecordSet(_)
         | ExprKind::CartesianProduct { .. } => Flags::UNORDERED,
@@ -259,10 +222,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         }
         let mut info = Info::default();
         let model = self.model;
-        let (declared, group) = (&self.declared, self.group);
+        let declared = &self.declared;
         visit(expr, &mut |expr| {
             info.flags = info.flags.or(direct_flags(expr));
-            info.flags = info.flags.or(literal_flags(model, group, expr));
             match &expr.kind {
                 ExprKind::Identifier(name) if model.executable().reference(name).is_none() => {
                     info.names.push(name);

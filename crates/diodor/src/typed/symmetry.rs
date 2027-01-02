@@ -5,7 +5,7 @@
 //! too, and continues from the first that it finds. Here, the specification has
 //! to treat the model values alike, so that it does not matter which one it is.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use diodor_values::{ModelPermutation, Native, SymmetryGroup, Value};
 
@@ -67,7 +67,7 @@ impl Group {
         })
     }
 
-    fn generators(&self) -> impl Iterator<Item = &ModelPermutation> {
+    pub(super) fn generators(&self) -> impl Iterator<Item = &ModelPermutation> {
         let all: Vec<_> = self.permutations.permutations().collect();
         self.generators.iter().map(move |at| all[*at])
     }
@@ -77,35 +77,18 @@ impl Group {
         self.permutations.is_value_fixed(value)
     }
 
-    /// Whether permuting the model values in `value` leads back to it.
-    pub(super) fn preserves(&self, value: &Value) -> bool {
-        self.permutations.is_value_invariant(value)
-    }
-
-    /// Whether permuting the values in a row of `rows` permutes its result.
-    pub(super) fn respects(
+    /// A value with its model values permuted.
+    pub(super) fn image(
         &self,
+        permutation: &ModelPermutation,
         native: Native<'_>,
-        rows: &[Vec<Value>],
-        results: &[Option<Value>],
-    ) -> bool {
-        let keys = |row: &[Value]| row.iter().map(Value::key).collect::<Vec<_>>();
-        let positions: HashMap<_, _> = rows.iter().map(|row| keys(row)).zip(results).collect();
-        self.generators().all(|permutation| {
-            rows.iter().zip(results).all(|(row, result)| {
-                let image = |value: &Value| image(self, permutation, native, value).ok();
-                let Some(row) = row.iter().map(image).collect::<Option<Vec<_>>>() else {
-                    return false;
-                };
-                match (positions.get(&keys(&row)), result) {
-                    (Some(None), None) => true,
-                    (Some(Some(there)), Some(result)) => {
-                        image(result).is_some_and(|own| own.key() == there.key())
-                    }
-                    _ => false,
-                }
-            })
-        })
+        value: &Value,
+    ) -> Result<Value> {
+        if self.fixes(value) {
+            return Ok(value.clone());
+        }
+        let image = permutation.apply(value, native);
+        image.map_err(|_| Decline("value that cannot be permuted"))
     }
 
     /// Extend types to cover the permuted values too.
@@ -134,7 +117,7 @@ impl Group {
     ) -> Result<Type> {
         let universe = |universe: &Universe| {
             let values = universe.values.iter();
-            let values = values.map(|value| image(self, permutation, build.native, value));
+            let values = values.map(|value| self.image(permutation, build.native, value));
             build.universe_of(values.collect::<Result<_>>()?, universe.origin)
         };
         Ok(match of {
@@ -143,7 +126,7 @@ impl Group {
             Type::Set(values) => Type::Set(universe(values)?),
             Type::Map(keys, parts) => {
                 let keys = keys.iter();
-                let keys = keys.map(|key| image(self, permutation, build.native, key));
+                let keys = keys.map(|key| self.image(permutation, build.native, key));
                 let parts = parts.iter();
                 let parts = parts.map(|part| self.moved_type(build, permutation, part));
                 Type::Map(keys.collect::<Result<_>>()?, parts.collect::<Result<_>>()?)
@@ -208,19 +191,6 @@ fn reach(
     (path, seen)
 }
 
-fn image(
-    group: &Group,
-    permutation: &ModelPermutation,
-    native: Native<'_>,
-    value: &Value,
-) -> Result<Value> {
-    if group.fixes(value) {
-        return Ok(value.clone());
-    }
-    let image = permutation.apply(value, native);
-    image.map_err(|_| Decline("value that cannot be permuted"))
-}
-
 /// A few neighbouring bits of a row, and the row each of their values gives.
 struct Table {
     word: usize,
@@ -246,7 +216,7 @@ impl Relation<'_> {
         out: &mut Vec<Table>,
     ) -> Result<()> {
         const OTHER: Decline = Decline("symmetric parts of different types");
-        let image = |value: &Value| image(self.group, self.permutation, self.native, value);
+        let image = |value: &Value| self.group.image(self.permutation, self.native, value);
         match (from, to) {
             (Type::Map(keys, parts), Type::Map(others, theirs)) => {
                 let mut at = at;

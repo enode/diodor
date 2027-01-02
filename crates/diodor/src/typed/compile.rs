@@ -6,7 +6,7 @@ use std::rc::Rc;
 use diodor_eval::{Context, ErrorKind, Evaluator, ValueFrame};
 use diodor_model::{DeclarationId, Model};
 use diodor_syntax::Expr;
-use diodor_values::{Native, Value};
+use diodor_values::{ModelPermutation, Native, Value, ValueKey};
 
 use super::graph::{Graph, Node, Op, to_int};
 use super::scope::{Binding, Flags, Info, Lazy, Scope, declaration, declared_flags, find};
@@ -78,6 +78,8 @@ pub(super) struct Compiler<'m, 'p, 'n> {
     pub(super) group: Option<&'m Group>,
     /// Whether a part treats symmetric model values differently.
     pub(super) uneven: bool,
+    /// Results of expressions for permuted values.
+    permuted: HashMap<(*const Expr<'p>, Vec<ValueKey>), Option<ValueKey>>,
     pub(super) infos: HashMap<*const Expr<'p>, Rc<Info<'p>>>,
     evaluator: Evaluator<'n>,
     empty: ValueFrame,
@@ -103,7 +105,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         let declared = declarations
             .iter()
             .map(|declaration| declaration.id)
-            .zip(declared_flags(model, group))
+            .zip(declared_flags(model))
             .collect();
         Self {
             model,
@@ -120,6 +122,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             declared,
             group,
             uneven: false,
+            permuted: HashMap::new(),
             infos: HashMap::new(),
             evaluator: Evaluator::new(native).with_work_limit(EVALUATION_WORK),
             empty: ValueFrame::new(),
@@ -187,8 +190,13 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         at: &Place<'m, 'p>,
     ) -> Result<Option<Val>> {
         let key = std::ptr::from_ref(body);
-        let outermost = self.calls.iter().find(|(called, _)| *called == key);
-        if outermost.is_some_and(|(_, before)| self.undecided - before >= MAX_UNROLLED) {
+        // Count the calls that the state decides. Each is under more conditions
+        // than the one before it.
+        let calls = self.calls.iter().filter(|(called, _)| *called == key);
+        let mut calls: Vec<usize> = calls.map(|(_, undecided)| *undecided).collect();
+        calls.push(self.undecided);
+        calls.dedup();
+        if calls.len() > MAX_UNROLLED + 1 {
             return Ok(None);
         }
         self.calls.push((key, self.undecided));
@@ -346,8 +354,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         };
         let mut results = Vec::with_capacity(rows.len());
         for row in &rows {
-            let bindings: Vec<_> = names.iter().copied().zip(row.iter().cloned()).collect();
-            match self.evaluate(expr, &bindings)? {
+            match self.evaluate(expr, &names, row)? {
                 Evaluated::Value(value) => results.push(Some(value)),
                 Evaluated::Failed => results.push(None),
                 Evaluated::Symbolic => return Ok(None),
@@ -355,20 +362,65 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         }
         if let Some(group) = self.group
             && !self.uneven
-            && info.flags.has(Flags::PICKS)
         {
-            self.uneven = !group.respects(self.build.native, &rows, &results);
+            for (row, result) in rows.iter().zip(&results) {
+                for permutation in group.generators() {
+                    self.uneven |=
+                        !self.respects((expr, &names), row, result.as_ref(), permutation)?;
+                }
+            }
         }
         self.build.meet(results.iter().flatten())?;
         self.build.lookup(&results, index).map(Some)
     }
 
-    fn evaluate(&mut self, expr: &'m Expr<'p>, bindings: &[(&'p str, Value)]) -> Result<Evaluated> {
+    /// Whether permuting the values of the names permutes the result, which can
+    /// be an error. TLC goes through model values in an order of its own, so an
+    /// expression that makes a choice or stops early can tell them apart.
+    fn respects(
+        &mut self,
+        (expr, names): (&'m Expr<'p>, &[&'p str]),
+        row: &[Value],
+        result: Option<&Value>,
+        permutation: &ModelPermutation,
+    ) -> Result<bool> {
+        let Some(group) = self.group else {
+            return Ok(true);
+        };
+        if row.iter().chain(result).all(|value| group.fixes(value)) {
+            return Ok(true);
+        }
+        let native = self.build.native;
+        let image = |value: &Value| group.image(permutation, native, value);
+        let row = row.iter().map(image).collect::<Result<Vec<_>>>()?;
+        let expected = result.map(image).transpose()?.map(|value| value.key());
+        let keys = row.iter().map(Value::key).collect();
+        let key = (std::ptr::from_ref(expr), keys);
+        if let Some(known) = self.permuted.get(&key) {
+            return Ok(*known == expected);
+        }
+        let result = match self.evaluate(expr, names, &row)? {
+            Evaluated::Value(value) => Some(value.key()),
+            Evaluated::Failed => None,
+            Evaluated::Symbolic => return Ok(false),
+        };
+        let same = result == expected;
+        self.permuted.insert(key, result);
+        Ok(same)
+    }
+
+    fn evaluate(
+        &mut self,
+        expr: &'m Expr<'p>,
+        names: &[&'p str],
+        values: &[Value],
+    ) -> Result<Evaluated> {
         self.spend(20);
+        let bindings: Vec<_> = names.iter().copied().zip(values.iter().cloned()).collect();
         let context = Context::new(self.model.environment(), &self.empty);
         match self
             .evaluator
-            .evaluate_with_bindings(expr, context, bindings)
+            .evaluate_with_bindings(expr, context, &bindings)
         {
             Ok(value) => Ok(Evaluated::Value(value)),
             Err(error) => match error.kind {

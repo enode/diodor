@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - The release binaries are built with a profile of 16 specifications from `tlaplus/Examples`. None of them is in the README benchmarks. `scripts/pgo-build.sh` makes the same build.
-- A specification with 64 or more initial states is no longer compiled twice, and compiling takes less work. `GameOfLife` checks in a fifth of the instructions.
+- A specification with 64 or more initial states is compiled once if all of them fit the types of the first 64, and compiling takes less work. `GameOfLife` checks in a fifth of the instructions.
 - The README benchmarks show which version of `diodor` they measure.
 
 ### Fixed
