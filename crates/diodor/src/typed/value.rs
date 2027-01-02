@@ -28,7 +28,7 @@ pub(super) struct Universe {
     index: HashMap<ValueKey, usize>,
     /// How TLC holds the sets over this universe, all of them together. An
     /// element does not tell: `{1} \cup [a : {}]` converts an item to a record.
-    origin: Origin,
+    pub(super) origin: Origin,
 }
 
 impl Universe {
@@ -126,6 +126,16 @@ impl Val {
         }
     }
 
+    /// Whether a part is a computed set for which TLC can fail to convert an
+    /// item. Its possible values, listed one by one, no longer tell that.
+    pub(super) fn holds_computed_converting(&self) -> bool {
+        match self {
+            Self::Set(universe, _) => universe.origin.converts(),
+            Self::Map(fields) => fields.values.iter().any(Self::holds_computed_converting),
+            _ => false,
+        }
+    }
+
     pub(super) const fn is_fail(&self) -> bool {
         matches!(self, Self::Fail)
     }
@@ -137,6 +147,8 @@ pub(super) type Cases = (Vec<Value>, Node);
 /// Bounds of an integer node that hold in the part being compiled.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Fact {
+    /// Tells this fact from every other one.
+    pub(super) id: u32,
     pub(super) node: Node,
     pub(super) low: i64,
     pub(super) high: i64,
@@ -153,15 +165,71 @@ pub(super) struct Builder<'n> {
     pub(super) converts: bool,
     /// Whether an item is tested against elements of another type.
     pub(super) mixes: bool,
+    /// Whether symmetric states count as one. TLC compares the parts of values in
+    /// an order that depends on the names of model values, so a comparison that
+    /// fails for one of them can end before that for another.
+    pub(super) symmetric: bool,
+    /// Integers whose bounds were read for the values being recorded.
+    pub(super) consulted: Vec<Node>,
+    /// Values being computed that will be reused.
+    pub(super) recording: usize,
+}
+
+/// A value to reuse wherever the same facts hold for the integers it was
+/// computed from.
+#[derive(Debug)]
+pub(super) struct Memo {
+    value: Val,
+    consulted: Vec<Node>,
+    /// The last fact about one of them.
+    last: Option<u32>,
 }
 
 impl Builder<'_> {
+    /// The last fact in force about one of `nodes`, which are in order. Facts are
+    /// added and dropped at the end, so the ones before it are the same too.
+    fn last_fact(&self, nodes: &[Node]) -> Option<u32> {
+        let mut facts = self.facts.iter().rev();
+        facts
+            .find(|fact| nodes.binary_search(&fact.node).is_ok())
+            .map(|fact| fact.id)
+    }
+
+    /// Finish recording a value that began when `start` integers were read.
+    pub(super) fn recorded(&mut self, value: &Val, start: usize) -> Memo {
+        let mut consulted = self.consulted.split_off(start);
+        consulted.sort_unstable();
+        consulted.dedup();
+        self.recording -= 1;
+        if self.recording > 0 {
+            self.consulted.extend(&consulted);
+        }
+        Memo {
+            value: value.clone(),
+            last: self.last_fact(&consulted),
+            consulted,
+        }
+    }
+
+    pub(super) fn recall(&mut self, memo: &Memo) -> Option<Val> {
+        if self.last_fact(&memo.consulted) != memo.last {
+            return None;
+        }
+        if self.recording > 0 {
+            self.consulted.extend(&memo.consulted);
+        }
+        Some(memo.value.clone())
+    }
+
     /// The bounds of an integer, tightened by the facts in force.
-    fn narrowed(&self, low: i64, high: i64, node: Node) -> (i64, i64) {
+    fn narrowed(&mut self, low: i64, high: i64, node: Node) -> (i64, i64) {
         let (base, by) = match *self.graph.op(node) {
             Op::Offset(base, by) => (base, by),
             _ => (node, 0),
         };
+        if self.recording > 0 {
+            self.consulted.push(base);
+        }
         let mut bounds = (low, high);
         for fact in self.facts.iter().filter(|fact| fact.node == base) {
             bounds.0 = bounds.0.max(fact.low.saturating_add(by));
@@ -206,6 +274,11 @@ impl Builder<'_> {
     }
 
     pub(super) fn universe_of(&self, values: Vec<Value>, origin: Origin) -> Result<Rc<Universe>> {
+        // Values are told apart by what they equal, which leaves out how TLC
+        // holds a set in them.
+        if values.iter().any(Value::holds_converting) {
+            return Err(Decline("element with a set that TLC does not list"));
+        }
         self.meet(&values)?;
         let values = self.elements(&Value::set(values))?;
         let index = values
@@ -409,6 +482,9 @@ impl Builder<'_> {
     /// A function, tuple or record. TLC builds it in full, so reading any part
     /// fails where another part does.
     pub(super) fn map(&mut self, keys: Vec<Value>, values: Vec<Val>) -> Result<Val> {
+        if keys.iter().any(Value::holds_converting) {
+            return Err(Decline("function key with a set that TLC does not list"));
+        }
         if values.iter().any(Val::is_fail) {
             return Ok(Val::Fail);
         }
@@ -474,12 +550,16 @@ impl Builder<'_> {
         parts: &[Cases],
         limit: usize,
     ) -> Option<(Vec<Vec<Value>>, Node)> {
+        // Most calls fail here, so do not build the first parts' rows for them.
+        let count = parts.iter().fold(1_usize, |count, (values, _)| {
+            count.saturating_mul(values.len().max(1))
+        });
+        if count > limit {
+            return None;
+        }
         let mut rows = vec![Vec::new()];
         let mut node = self.graph.constant(0);
         for (values, part) in parts {
-            if rows.len().saturating_mul(values.len()) > limit {
-                return None;
-            }
             rows = rows
                 .iter()
                 .flat_map(|row| {
@@ -681,5 +761,6 @@ fn subsets(universe: &Universe, limit: usize) -> Option<Vec<Value>> {
             .filter(move |(at, _)| (mask >> at) & 1 == 1)
             .map(|(_, value)| value.clone())
     };
-    Some((0..count).map(|mask| Value::set(member(mask))).collect())
+    let set = |mask| Value::set(member(mask)).with_origin(universe.origin);
+    Some((0..count).map(set).collect())
 }

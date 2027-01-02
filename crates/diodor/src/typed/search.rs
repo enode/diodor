@@ -14,6 +14,8 @@ use super::plan::Plan;
 use super::{Decline, Result};
 
 type Row<const L: usize> = [u64; L];
+/// Rows on their way to a shard, each with its hash.
+type Batch<const L: usize> = Vec<(u64, Row<L>)>;
 
 /// The top bit of a stored row's last word. The layout never uses it.
 const PRESENT: u64 = 1 << 63;
@@ -86,7 +88,7 @@ impl<const L: usize> Shard<L> {
         self.table = table;
     }
 
-    fn insert_all(&mut self, rows: &mut Vec<(u64, Row<L>)>) {
+    fn insert_all(&mut self, rows: &mut Batch<L>) {
         self.reserve(rows.len());
         for (hash, row) in rows.drain(..) {
             let at = Self::find(&self.table, &row, hash);
@@ -103,7 +105,8 @@ impl<const L: usize> Shard<L> {
 #[derive(Debug)]
 struct Worker<'c, const L: usize> {
     machine: Machine<'c>,
-    outgoing: Vec<Vec<(u64, Row<L>)>>,
+    outgoing: Vec<Batch<L>>,
+    images: Vec<Row<L>>,
     generated: usize,
     distinct: usize,
 }
@@ -123,7 +126,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl<const L: usize> Search<'_, L> {
-    fn send(&self, outgoing: &mut [Vec<(u64, Row<L>)>], shard: usize) {
+    fn send(&self, outgoing: &mut [Batch<L>], shard: usize) {
         lock(&self.shards[shard]).insert_all(&mut outgoing[shard]);
     }
 
@@ -152,6 +155,7 @@ impl<const L: usize> Search<'_, L> {
         }
         let mut moved = 0;
         let (outgoing, generated) = (&mut worker.outgoing, &mut worker.generated);
+        let images = &mut worker.images;
         let step = &self.plan.step;
         machine.step(
             step,
@@ -159,7 +163,7 @@ impl<const L: usize> Search<'_, L> {
             &mut |rows: &[Column; L], live, times| {
                 moved |= live;
                 *generated += times.map_or_else(|| to_count(live), |times| sum(times, live));
-                self.collect(outgoing, rows, live);
+                self.collect((outgoing, images), rows, live);
             },
         );
         let stuck = self.check_deadlock && moved != inside;
@@ -169,7 +173,12 @@ impl<const L: usize> Search<'_, L> {
         worker.distinct += to_count(inside);
     }
 
-    fn collect(&self, outgoing: &mut [Vec<(u64, Row<L>)>], rows: &[Column; L], live: u64) {
+    fn collect(
+        &self,
+        (outgoing, images): (&mut [Batch<L>], &mut Vec<Row<L>>),
+        rows: &[Column; L],
+        live: u64,
+    ) {
         let mut rest = live;
         while rest != 0 {
             let at = usize::try_from(rest.trailing_zeros()).unwrap_or(0);
@@ -177,6 +186,11 @@ impl<const L: usize> Search<'_, L> {
             let mut row = [0; L];
             for (out, column) in row.iter_mut().zip(rows) {
                 *out = column[at];
+            }
+            if let Some(group) = &self.plan.symmetry {
+                // Parts that did not change still have the parent's bit.
+                row[L - 1] &= !PRESENT;
+                row = group.smallest(&row, images);
             }
             row[L - 1] |= PRESENT;
             let hash = hash(&row);
@@ -262,6 +276,7 @@ fn search<const L: usize>(
             Mutex::new(Worker {
                 machine: Machine::new(plan),
                 outgoing: vec![Vec::new(); shards],
+                images: Vec::new(),
                 generated: 0,
                 distinct: 0,
             })
@@ -317,7 +332,7 @@ fn add_initial<const L: usize>(search: &Search<'_, L>, plan: &Plan, counts: &mut
         }
         counts.generated += 1;
         let columns = row.map(|word| [word; BLOCK]);
-        search.collect(&mut outgoing, &columns, 1);
+        search.collect((&mut outgoing, &mut Vec::new()), &columns, 1);
     }
     for shard in 0..search.shards.len() {
         search.send(&mut outgoing, shard);

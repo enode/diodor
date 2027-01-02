@@ -64,6 +64,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         tla_rel="benchmarks/public/tla-ts/queue/Queue.tla",
         cfg_rel="benchmarks/public/tla-ts/queue/Queue.cfg",
         workers=1,
+        expected_distinct=44_044,
     ),
     BenchmarkSpec(
         name="philosophers",
@@ -71,6 +72,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         tla_rel="benchmarks/public/tla-ts/philosophers/Philosophers.tla",
         cfg_rel="benchmarks/public/tla-ts/philosophers/Philosophers.cfg",
         workers=1,
+        expected_distinct=128_889,
     ),
     BenchmarkSpec(
         name="commit",
@@ -78,6 +80,7 @@ BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         tla_rel="benchmarks/public/tla-ts/commit/Commit.tla",
         cfg_rel="benchmarks/public/tla-ts/commit/Commit.cfg",
         workers=1,
+        expected_distinct=282_251,
     ),
     BenchmarkSpec(
         name="MCDisruptor_SPMC",
@@ -295,6 +298,11 @@ def parse_distinct(output: str) -> int | None:
     if m:
         return int(m[-1].replace(",", ""))
     return None
+
+
+def diodor_version(binary: str) -> str:
+    output = subprocess.run([binary, "--version"], capture_output=True, text=True, check=True).stdout
+    return output.split()[-1]
 
 
 def fastest(runs: list[RunResult]) -> RunResult:
@@ -646,9 +654,10 @@ def main(argv: list[str]) -> int:
     tla_ts_cmd = resolve_cmd(args.tla_ts)
     stla_cmd = resolve_cmd(args.stla)
 
-    headers = ["Benchmark", "Workers", "Distinct states", "diodor (exact)"]
+    diodor = f"`diodor v{diodor_version(args.diodor)}`"
+    headers = ["Benchmark", "Workers", "Distinct states", f"{diodor} (exact)"]
     if not args.no_fp:
-        headers.append("diodor (`--fingerprint`)")
+        headers.append(f"{diodor} (`--fingerprint`)")
     if everystate_cmd:
         headers.append("everystate")
         headers.append("vs everystate")
@@ -670,7 +679,11 @@ def main(argv: list[str]) -> int:
     for spec in selected:
         resolved = resolve_spec_paths(spec, args.public_dir)
         if resolved is None:
-            missing_external.append(spec.name)
+            if spec.source == "bundled":
+                print(f"ERROR: {spec.name}: bundled files are missing", file=sys.stderr)
+                run_failures += 1
+            else:
+                missing_external.append(spec.name)
             continue
         tla, cfg = resolved
         workers = args.workers if args.workers is not None else spec.workers

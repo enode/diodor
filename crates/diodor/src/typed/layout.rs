@@ -135,6 +135,17 @@ fn parts<'v>(value: &'v Value, keys: &[Value]) -> Option<Vec<&'v Value>> {
         .collect()
 }
 
+/// Leaves that a value of this type takes up in a row.
+pub(super) fn leaf_count(of: &Type) -> usize {
+    match of {
+        Type::Truth => 1,
+        Type::Int(low, high) => usize::from(low != high),
+        Type::Atom(universe) => usize::from(universe.len() > 1),
+        Type::Set(universe) => usize::from(universe.len() > 0),
+        Type::Map(_, parts) => parts.iter().map(leaf_count).sum(),
+    }
+}
+
 pub(super) fn same(a: &Type, b: &Type) -> bool {
     match (a, b) {
         (Type::Truth, Type::Truth) => true,

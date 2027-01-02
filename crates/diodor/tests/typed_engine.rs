@@ -560,16 +560,17 @@ Act == x' \in P"#,
     let constants = "CONSTANT P = {a, b}\nCHECK_DEADLOCK FALSE\n";
     let plain = format!("{constants}INIT Init\nNEXT Next\n");
     for (cfg, expected) in [
-        (format!("{constants}SPECIFICATION Live\n"), 0),
         (format!("{plain}INVARIANT Loud\n"), 0),
-        (format!("{plain}SYMMETRY Sym\n"), 0),
         (format!("{plain}VIEW View\n"), 0),
         (format!("{plain}ACTION_CONSTRAINT Act\n"), 0),
     ] {
         Spec::new(&spec, &cfg).assert_declined(&cfg, "", expected);
     }
-    let supported = format!("{constants}SPECIFICATION Spec\nINVARIANT Inv\n");
-    Spec::new(&spec, &supported).assert_counts("specification", 6, 2);
+    // Fairness only matters to a temporal property, and there is none.
+    for name in ["Spec", "Live"] {
+        let supported = format!("{constants}SPECIFICATION {name}\nINVARIANT Inv\n");
+        Spec::new(&spec, &supported).assert_counts(name, 6, 2);
+    }
 }
 
 /// The ordinary engine stops where TLC cannot convert an item.
@@ -595,4 +596,367 @@ fn an_item_that_cannot_be_converted_is_declined() {
         );
         spec.assert_declined(condition, reason, 75);
     }
+}
+
+/// The state decides how often these operators call themselves.
+#[test]
+fn recursion_that_depends_on_the_state_is_unrolled() {
+    let walk = r#"VARIABLES p, q
+I == 1..4
+RECURSIVE Up(_)
+Up(i) == IF i = 0 THEN TRUE ELSE IF q[i] = "a" THEN Up(p[i]) ELSE FALSE
+RECURSIVE Path(_)
+Path(i) == IF p[i] = 0 THEN {i} ELSE {i} \cup Path(p[i])
+Init == p = [i \in I |-> 0] /\ q = [i \in I |-> "a"]
+Next == \E i \in I :
+  \/ \E j \in 0..(i - 1) : p' = [p EXCEPT ![i] = j] /\ UNCHANGED q
+  \/ q' = [q EXCEPT ![i] = IF Up(i) THEN "b" ELSE "a"] /\ UNCHANGED p
+Inv == \A i \in I : Cardinality(Path(i)) <= i /\ i \in Path(i)"#;
+    let sum = r"VARIABLES s, t
+RECURSIVE Sum(_)
+Sum(S) == IF S = {} THEN 0 ELSE LET x == CHOOSE y \in S : TRUE IN x + Sum(S \ {x})
+Init == s = {} /\ t = 0
+Next == \E x \in 1..5 : /\ s' = (IF x \in s THEN s \ {x} ELSE s \cup {x})
+                       /\ t' = Sum(s')
+Inv == t = Sum(s)";
+    let function = r"VARIABLES p, k
+U == LET F[i \in 0..4] == IF i = 0 THEN 0 ELSE 1 + F[p[i]] IN F[k]
+Init == p = [i \in 1..4 |-> 0] /\ k = 0
+Next == \/ k' \in 0..4 /\ UNCHANGED p
+        \/ \E i \in 1..4, j \in 0..3 : j < i /\ p' = [p EXCEPT ![i] = j] /\ UNCHANGED k
+Inv == U <= k";
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    for (label, body, generated, distinct) in [
+        ("walk", walk, 5377, 384),
+        ("sum", sum, 161, 32),
+        ("function", function, 1801, 120),
+        ("as deep as supported", &down(30), 31, 31),
+    ] {
+        Spec::new(&module(body), &cfg).assert_counts(label, generated, distinct);
+    }
+    // A state that needs more calls leaves the search to the ordinary engine.
+    let deep = Spec::new(&module(&down(60)), &cfg);
+    deep.assert_declined("too deep", STOPPED, 0);
+}
+
+fn down(to: u32) -> String {
+    format!(
+        "VARIABLES n, m\nRECURSIVE Down(_)\nDown(i) == IF i = 0 THEN 0 ELSE Down(i - 1)\nInit == n = 0 /\\ m = 0\nNext == n < {to} /\\ n' = n + 1 /\\ m' = Down(n)\nInv == Down(n) = 0"
+    )
+}
+
+/// The relation is compiled for the first 64 initial states. Later ones can
+/// have values of their own.
+#[test]
+fn many_initial_states_can_need_other_types_than_the_first() {
+    for (last, generated) in [(60, 60), (64, 64), (70, 70), (99, 128)] {
+        let body = format!(
+            "VARIABLES x, y\nInit == x \\in 1..{last} /\\ y = IF x > 70 THEN \"late\" ELSE \"early\"\nNext == y = \"late\" /\\ y' = \"early\" /\\ x' = x\nInv == x > 0 /\\ (y = \"late\" => x > 70)"
+        );
+        let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+        spec.assert_counts(&format!("{last} initial states"), generated, generated);
+    }
+}
+
+/// Three nodes that `SYMMETRY` makes interchangeable.
+fn symmetric(body: &str, symmetry: bool) -> Spec {
+    let body = format!("CONSTANTS P, n1, n2, n3, None\nSym == Permutations(P)\n{body}");
+    let constants =
+        "CONSTANTS\nn1 = n1\nn2 = n2\nn3 = n3\nNone = None\nP = {n1, n2, n3}\nINVARIANT Inv\n";
+    let symmetry = if symmetry { "SYMMETRY Sym\n" } else { "" };
+    Spec::new(&module(&body), &format!("{CFG}{constants}{symmetry}"))
+}
+
+#[test]
+fn symmetric_states_are_counted_once() {
+    let choice = |guard: &str| {
+        format!(
+            "VARIABLES h, w\nInit == h = None /\\ w = {{}}\nNext == (\\E p \\in P : {guard} /\\ w' = w \\cup {{p}} /\\ UNCHANGED h) \\/ (w # {{}} /\\ h' = (CHOOSE p \\in w : TRUE) /\\ w' = {{}})\nInv == TRUE"
+        )
+    };
+    for (label, body, generated, distinct) in [
+        (
+            "set of all nodes",
+            "VARIABLES h\nQ == {n1, n2, n3}\nInit == h = [p \\in Q |-> 0]\nNext == \\E p \\in Q : h[p] < 2 /\\ h' = [h EXCEPT ![p] = @ + 1]\nInv == h \\in [P -> 0..2]",
+            21,
+            10,
+        ),
+        (
+            "set of records",
+            "VARIABLES m\nInit == m = {}\nNext == \\E p, q \\in P : p # q /\\ Cardinality(m) < 3 /\\ m' = m \\cup {[from |-> p, to |-> q]}\nInv == \\A x \\in m : x.from # x.to",
+            37,
+            10,
+        ),
+        (
+            "function of functions",
+            "VARIABLES f\nInit == f = [p \\in P |-> [q \\in P |-> FALSE]]\nNext == \\E p, q \\in P : f' = [f EXCEPT ![p][q] = ~@]\nInv == TRUE",
+            937,
+            104,
+        ),
+        (
+            "set of sets",
+            "VARIABLES s\nInit == s = {}\nNext == \\E q \\in SUBSET P : s' = (IF q \\in s THEN s \\ {q} ELSE s \\cup {q})\nInv == TRUE",
+            641,
+            80,
+        ),
+        (
+            "tuple",
+            "VARIABLES t\nInit == t = <<None, None, 0>>\nNext == (\\E p \\in P, i \\in 1..2 : t' = [t EXCEPT ![i] = p]) \\/ (t[1] = t[2] /\\ t' = [t EXCEPT ![3] = 1 - @])\nInv == TRUE",
+            65,
+            10,
+        ),
+        (
+            "node or model value",
+            "VARIABLES f\nInit == f = [p \\in P |-> None]\nNext == \\E p, q \\in P : f[p] = None /\\ f' = [f EXCEPT ![p] = q]\nInv == TRUE",
+            40,
+            16,
+        ),
+        (
+            "uneven initial state",
+            "VARIABLES f\nInit == f = [p \\in P |-> IF p = n1 THEN 1 ELSE 0]\nNext == \\E p \\in P : f[p] < 2 /\\ f' = [f EXCEPT ![p] = @ + 1]\nInv == TRUE",
+            18,
+            9,
+        ),
+        ("the only choice", &choice("Cardinality(w) < 1"), 10, 5),
+    ] {
+        symmetric(body, true).assert_counts(label, generated, distinct);
+    }
+}
+
+/// What TLC counts then depends on the order in which it finds the states.
+#[test]
+fn a_specification_that_tells_symmetric_values_apart_is_declined() {
+    let next = |step: &str| {
+        format!(
+            "VARIABLES h, w\nIsFirst(p) == p = n1\nApply(Op(_), p) == Op(p)\nNamed(p) == Apply(IsFirst, p)\nF == CHOOSE p \\in P : TRUE\nInit == h = None /\\ w = {{}}\nNext == (\\E p \\in P : w' = w \\cup {{p}} /\\ UNCHANGED h) \\/ ({step})\nInv == TRUE"
+        )
+    };
+    let uneven = "not treated alike";
+    for (step, reason, generated) in [
+        ("F \\in w /\\ h' = F /\\ w' = {}", uneven, 37),
+        ("n1 \\in w /\\ h' = None /\\ w' = {n1}", uneven, 0),
+        (
+            "(\\E p \\in w : Apply(IsFirst, p)) /\\ h' = None /\\ w' = {}",
+            uneven,
+            0,
+        ),
+        (
+            "(\\E p \\in w : Named(p)) /\\ h' = None /\\ w' = {}",
+            uneven,
+            0,
+        ),
+        (
+            "w # {} /\\ h' = (CHOOSE p \\in w : TRUE) /\\ w' = {}",
+            STOPPED,
+            39,
+        ),
+    ] {
+        symmetric(&next(step), true).assert_declined(step, reason, 0);
+        let plain = symmetric(&next(step), false).run("only", "1");
+        assert_eq!(plain.0, Some(0), "{step} without symmetry\n{}", plain.1);
+        if generated > 0 {
+            let counted = symmetric(&next(step), true).run("", "1").1;
+            let expected = format!("{generated} states generated");
+            assert!(counted.contains(&expected), "{step}\n{counted}");
+        }
+    }
+}
+
+/// An operator given as an argument reads what it reads when it is called.
+#[test]
+fn operators_as_arguments_keep_what_they_read() {
+    let body = |next: &str| {
+        format!(
+            "VARIABLES x, y\nApply(F(_), v) == F(v)\nLater(z) == x' + z\nNow(z) == x + z\nD == Apply(Later, 0)\nInit == x = 0 /\\ y = 0\nNext == {next}\nInv == Apply(Now, 0) = x"
+        )
+    };
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    for next in [
+        "LET d == Apply(Later, 0) IN (x' = 0 /\\ y' = d) \\/ (x' = 1 /\\ y' = d)",
+        "(x' = 0 /\\ y' = D) \\/ (x' = 1 /\\ y' = D)",
+        "(x' = 1 - Apply(Now, 0) /\\ y' = D) \\/ (x' = Apply(Now, 0) /\\ y' = D)",
+    ] {
+        Spec::new(&module(&body(next)), &cfg).assert_counts(next, 5, 2);
+    }
+}
+
+/// TLC goes through the nodes in an order of its own, so an error that it meets
+/// for one of them can be hidden for another.
+#[test]
+fn an_error_that_depends_on_the_order_of_symmetric_values_is_declined() {
+    for safe in [
+        "\\E p \\in P : IF p = v THEN TRUE ELSE [q \\in {v} |-> TRUE][p]",
+        "~(\\A p \\in P : IF p = v THEN FALSE ELSE [q \\in {v} |-> TRUE][p])",
+        "[p \\in P |-> IF p = v THEN 1 ELSE \"s\"] # [p \\in P |-> 2]",
+    ] {
+        let body = format!(
+            "VARIABLE x\nSafe(v) == {safe}\nInit == x = CHOOSE p \\in P : p # (CHOOSE q \\in P : TRUE)\nNext == UNCHANGED x\nInv == Safe(x)"
+        );
+        symmetric(&body, true).assert_declined(safe, "not treated alike", 75);
+    }
+}
+
+#[test]
+fn only_calls_count_towards_the_depth_of_recursion() {
+    let body = |to: u32| {
+        format!(
+            "VARIABLES n, flag\nRECURSIVE Down(_)\nDown(i) == IF i = 0 THEN 0 ELSE IF flag THEN IF flag THEN Down(i - 1) ELSE 1 ELSE 1\nInit == n \\in 0..{to} /\\ flag = TRUE\nNext == UNCHANGED <<n, flag>>\nInv == Down(n) = 0"
+        )
+    };
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    Spec::new(&module(&body(20)), &cfg).assert_counts("20 calls", 42, 21);
+}
+
+/// `{}` and `[f : {}]` are equal, but TLC converts an item only for the second.
+#[test]
+fn equal_sets_that_convert_different_items_are_told_apart() {
+    for (set, test) in [
+        ("IF v = 1 THEN {} ELSE [f : {}]", "1 \\notin F(x)"),
+        ("IF v = 2 THEN {} ELSE [f : {}]", "1 \\notin F(x)"),
+        (
+            "IF v = 1 THEN <<{}>> ELSE <<[f : {}]>>",
+            "1 \\notin F(x)[1]",
+        ),
+        ("IF v = x THEN {} ELSE [f : {}]", "1 \\notin F(1)"),
+    ] {
+        let body =
+            format!("VARIABLE x\nF(v) == {set}\nInit == x = 1\nNext == x' = 3 - x\nInv == {test}");
+        let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+        spec.assert_declined(set, "", 75);
+    }
+    let body = "VARIABLE x\nFirst == CHOOSE p \\in P : TRUE\nF(v) == IF v = First THEN {} ELSE [f : {}]\nInit == x = CHOOSE p \\in P : p # First\nNext == UNCHANGED x\nInv == 1 \\notin F(x)";
+    symmetric(body, true).assert_declined("symmetric", "", 75);
+}
+
+/// The same where the set is part of another value.
+#[test]
+fn a_nested_set_keeps_the_items_it_converts() {
+    for (init, safe) in [
+        ("x = <<1, [f : {}]>>", "t[1] \\in 1..2 /\\ 1 \\notin t[2]"),
+        (
+            "x = [a |-> 1, b |-> [f : {}]]",
+            "t.a \\in 1..2 /\\ 1 \\notin t.b",
+        ),
+        (
+            "x = <<1, <<[f : {}]>>>>",
+            "t[1] \\in 1..2 /\\ 1 \\notin t[2][1]",
+        ),
+        (
+            "x \\in {<<1, [f : {}]>>, <<2, {}>>}",
+            "t[1] \\in 1..2 /\\ 1 \\notin t[2]",
+        ),
+    ] {
+        let body = format!(
+            "VARIABLE x\nSafe(t) == {safe}\nInit == {init}\nNext == UNCHANGED x\nInv == Safe(x)"
+        );
+        let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+        spec.assert_declined(init, "", 75);
+    }
+    let body = "VARIABLE x\nSafe(t) == t[1] \\in P /\\ 1 \\notin t[2]\nInit == \\E p \\in P : x = <<p, [f : {}]>>\nNext == UNCHANGED x\nInv == Safe(x)";
+    symmetric(body, true).assert_declined("symmetric", "", 75);
+}
+
+/// The same where the set is an element, or a part of one.
+#[test]
+fn an_element_keeps_the_items_it_converts() {
+    for (first, second, test) in [
+        ("{{}}", "{[f : {}]}", "\\A s \\in x : 1 \\notin s"),
+        (
+            "{<<{}>>}",
+            "{<<[f : {}]>>}",
+            "\\A s \\in x : 1 \\notin s[1]",
+        ),
+        (
+            "<<{{}}>>",
+            "<<{[f : {}]}>>",
+            "\\A s \\in x[1] : 1 \\notin s",
+        ),
+    ] {
+        let init = |rest: &str| format!("Init == x = {first} /\\ done = FALSE{rest}");
+        let next = |rest: &str| format!("Next == x' = {second} /\\ done' = TRUE{rest}");
+        let plain = format!(
+            "VARIABLES x, done\n{}\n{}\nInv == {test}",
+            init(""),
+            next("")
+        );
+        let ordinary = Spec::new(&module(&plain), &format!("{CFG}INVARIANT Inv\n"));
+        let (code, out) = ordinary.run("off", "1");
+        assert!(matches!(code, Some(75 | 76)), "{second}\n{out}");
+        assert_eq!(ordinary.run("", "1"), (code, out), "{second}");
+        assert_eq!(ordinary.run("only", "1").0, Some(3), "{second}");
+        let even = format!(
+            "VARIABLES x, done, p\n{}\n{}\nInv == {test}",
+            init(" /\\ p \\in P"),
+            next(" /\\ UNCHANGED p")
+        );
+        assert_eq!(
+            symmetric(&even, true).run("only", "1").0,
+            Some(3),
+            "{second}"
+        );
+    }
+}
+
+/// TLC lists a filter when a state gets it, and converts items until then.
+#[test]
+fn a_filter_in_an_argument_converts_items() {
+    for (argument, test) in [
+        ("<<{r \\in [f : {1}] : FALSE}>>", "1 \\notin z[1]"),
+        ("[a |-> {r \\in [f : {1}] : FALSE}]", "1 \\notin z.a"),
+        ("<<[f : {1}] \\ {[f |-> 1]}>>", "1 \\notin z[1]"),
+    ] {
+        let body = format!(
+            "VARIABLE x\nSafe(z) == x \\in 1..2 /\\ {test}\nInit == x = 1\nNext == x' = 3 - x\nInv == Safe({argument})"
+        );
+        let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+        spec.assert_declined(argument, "", 75);
+    }
+}
+
+/// Equal sets that are made in other ways test an item in other ways too.
+#[test]
+fn a_choice_of_sets_that_convert_items_is_declined() {
+    let union = "([d : {0}, aa : {0}] \\cup [d : {1}, aa : {0}])";
+    let whole = "[d : {0, 1}, aa : {0}]";
+    let item = "[d |-> \"s\", bb |-> 0]";
+    for (one, other) in [(union, whole), (whole, union)] {
+        let set = format!("IF v = 1 THEN {one} ELSE {other}");
+        for test in [
+            format!("{item} \\notin F(x)"),
+            format!("{item} \\notin (LET v == x IN {set})"),
+        ] {
+            let body = format!(
+                "VARIABLE x\nF(v) == {set}\nInit == x = 1\nNext == x' = 3 - x\nInv == {test}"
+            );
+            let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+            spec.assert_declined(&test, "", 75);
+        }
+    }
+    let body = "VARIABLE x\nF(v) == IF v = 1 THEN [k \\in {{}} |-> 1] ELSE [k \\in {[f : {}]} |-> 2]\nInit == x = 1\nNext == x' = 3 - x\nInv == \\A s \\in DOMAIN F(x) : 1 \\notin s";
+    let spec = Spec::new(&module(body), &format!("{CFG}INVARIANT Inv\n"));
+    spec.assert_declined("domain", "", 75);
+}
+
+/// TLC compares functions key by key, and stops at the first difference.
+#[test]
+fn a_comparison_that_fails_for_some_symmetric_states_is_declined() {
+    let one = "[p \\in P |-> <<p = x, \"s\">>]";
+    let other = "[p \\in P |-> <<FALSE, 1>>]";
+    for test in [
+        format!("{one} \\notin {{{other}}}"),
+        format!("{one} # {other}"),
+        format!("\\A f \\in {{{other}}} : f # {one}"),
+    ] {
+        let body = format!(
+            "VARIABLE x\nFirst == CHOOSE p \\in P : TRUE\nInit == x = CHOOSE p \\in P : p # First\nNext == UNCHANGED x\nInv == {test}"
+        );
+        symmetric(&body, true).assert_declined(&test, "", 75);
+    }
+}
+
+#[test]
+fn function_keys_that_convert_items_are_declined() {
+    let body = "VARIABLES x, y\nF(v) == IF v = 1 THEN [k \\in {{}} |-> y] ELSE [k \\in {[f : {}]} |-> y + 1]\nInit == x = 1 /\\ y = 0\nNext == x' = 3 - x /\\ y' = 1 - y\nInv == \\A s \\in DOMAIN F(x) : 1 \\notin s";
+    let spec = Spec::new(&module(body), &format!("{CFG}INVARIANT Inv\n"));
+    spec.assert_declined("state-dependent values", "", 75);
 }

@@ -12,7 +12,7 @@ use diodor_syntax::{
 use diodor_values::Value;
 
 use super::compile::Compiler;
-use super::value::Val;
+use super::value::{Memo, Val};
 use super::{Decline, Result};
 
 /// The names visible at an expression, innermost first.
@@ -29,8 +29,7 @@ pub(super) struct Frame<'m, 'p> {
 pub(super) struct Lazy<'m, 'p> {
     pub(super) expr: &'m Expr<'p>,
     pub(super) scope: Scope<'m, 'p>,
-    /// The value and the facts it was computed under.
-    pub(super) memo: Rc<RefCell<Option<(Val, u32)>>>,
+    pub(super) memo: Rc<RefCell<Option<Memo>>>,
     flags: Rc<Cell<Option<Flags>>>,
     /// Whether TLC evaluates this to a value, so that a condition in it does not
     /// branch for each way it holds.
@@ -190,6 +189,8 @@ fn global_name<'p>(expr: &Expr<'p>) -> Option<&'p str> {
         ExprKind::GlobalRead { name, .. } => Some(name),
         ExprKind::GlobalCall { name, .. } => Some(name.text),
         ExprKind::Call { name, .. } if name.text.starts_with('!') => Some(name.text),
+        // An operator passed as an argument.
+        ExprKind::Identifier(name) if name.starts_with('!') => Some(name),
         _ => None,
     }
 }
@@ -225,7 +226,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         visit(expr, &mut |expr| {
             info.flags = info.flags.or(direct_flags(expr));
             match &expr.kind {
-                ExprKind::Identifier(name) => info.names.push(name),
+                ExprKind::Identifier(name) if model.executable().reference(name).is_none() => {
+                    info.names.push(name);
+                }
                 ExprKind::At => info.names.push("@"),
                 // A local operator can be renamed to a key like a global's.
                 ExprKind::Call { name, .. }
@@ -440,12 +443,14 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
     fn is_operator(&self, argument: &Expr<'p>, caller: &Scope<'m, 'p>) -> bool {
         match &argument.kind {
             ExprKind::Lambda { .. } | ExprKind::OperatorArgument(_) => true,
-            ExprKind::Identifier(name) => find(caller, name).is_some_and(|frame| {
+            ExprKind::Identifier(name) if let Some(frame) = find(caller, name) => {
                 matches!(frame.binding, Binding::Operator(..) | Binding::Alias(..))
-            }),
-            ExprKind::GlobalRead { name, .. } => declaration(self.model, name)
-                .and_then(|id| self.model.executable().parameters(id))
-                .is_some_and(|parameters| !parameters.is_empty()),
+            }
+            ExprKind::Identifier(name) | ExprKind::GlobalRead { name, .. } => {
+                declaration(self.model, name)
+                    .and_then(|id| self.model.executable().parameters(id))
+                    .is_some_and(|parameters| !parameters.is_empty())
+            }
             _ => false,
         }
     }

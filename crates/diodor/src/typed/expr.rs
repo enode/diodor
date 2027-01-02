@@ -194,10 +194,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         if !parameters.is_empty() {
             return Err(Decline("operator as a value"));
         }
-        let value = self.expression(body, &at.within(None))?;
-        if !primed {
-            self.cache_global(id, &value);
+        let place = at.within(None);
+        if primed {
+            return self.expression(body, &place);
         }
+        let (value, memo) = self.recorded(body, &place)?;
+        self.cache_global(id, memo);
         Ok(value)
     }
 
@@ -209,7 +211,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 scope,
             } => {
                 let scope = self.pass(&parameters, arguments, &scope, &at.scope)?;
-                self.expression(body, &at.within(scope))
+                let value = self.unrolled(body, &at.within(scope))?;
+                Ok(value.unwrap_or(Val::Fail))
             }
             Callee::Standard(name) => {
                 let values = self.expressions(arguments, at)?;
@@ -256,7 +259,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         let inside = self.member_of(argument, &bound.domain, &place)?;
         let fields = Builder::fields(argument);
         let scope = bind_element(&place.scope, &bound.binder, 0, argument, fields.as_deref())?;
-        let value = self.expression(body, &place.within(scope))?;
+        let Some(value) = self.unrolled(body, &place.within(scope))? else {
+            return Ok(Val::Fail);
+        };
         self.build.only_where(inside, &value)
     }
 
@@ -774,10 +779,13 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         }
         let mut failure = self.build.failure(&set);
         let mut found = Vec::new();
+        // Whether an element was found before, and whether one that moves was.
+        let mut before = [self.build.graph.truth(false); 2];
         for (present, element) in self.build.each(&set)? {
             if self.build.graph.is_false(present) {
                 continue;
             }
+            let moves = self.group.is_some_and(|group| !group.fixes(&element));
             let value = Val::Const(element);
             let fields = Builder::fields(&value);
             let scope = bind_element(&at.scope, binder, 0, &value, fields.as_deref())?;
@@ -785,6 +793,20 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             let chosen = self.build.graph.and(present, holds);
             let fails = self.build.failure(&Val::Truth(chosen));
             failure = self.build.either_failure(failure, fails);
+            if self.group.is_some() {
+                // The order of the model values decides, so leave it to TLC's.
+                let graph = &mut self.build.graph;
+                let other = before[usize::from(!moves)];
+                let several = graph.and(chosen, other);
+                let (fail, fine) = (graph.fail(), graph.truth(true));
+                let uneven = graph.select(several, fail, fine);
+                before[0] = graph.or(before[0], chosen);
+                if moves {
+                    before[1] = graph.or(before[1], chosen);
+                }
+                let uneven = graph.can_fail(uneven).then_some(uneven);
+                failure = self.build.either_failure(failure, uneven);
+            }
             found.push((chosen, value));
         }
         let mut result = Val::Fail;
