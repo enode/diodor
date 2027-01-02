@@ -363,6 +363,19 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 Evaluated::Symbolic => return Ok(None),
             }
         }
+        self.check_results(expr, &names, (&rows, &results))?;
+        self.build.meet(results.iter().flatten())?;
+        self.build.lookup(&results, index).map(Some)
+    }
+
+    /// Decline results that do not tell all that TLC goes by, and note where a
+    /// symmetric specification is uneven.
+    fn check_results(
+        &mut self,
+        expr: &'m Expr<'p>,
+        names: &[&'p str],
+        (rows, results): (&[Vec<Value>], &[Option<Value>]),
+    ) -> Result<()> {
         // TLC converts an item that it tests against some sets. Two that are
         // equal can differ in that, and a value only tells what it equals. So
         // such a set is used whole, and not chosen from several.
@@ -376,15 +389,14 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         if let Some(group) = self.group
             && !self.uneven
         {
-            for (row, result) in rows.iter().zip(&results) {
+            for (row, result) in rows.iter().zip(results) {
                 for permutation in group.generators() {
                     self.uneven |=
-                        !self.respects((expr, &names), row, result.as_ref(), permutation)?;
+                        !self.respects((expr, names), row, result.as_ref(), permutation)?;
                 }
             }
         }
-        self.build.meet(results.iter().flatten())?;
-        self.build.lookup(&results, index).map(Some)
+        Ok(())
     }
 
     /// Whether permuting the values of the names permutes the result, which can
