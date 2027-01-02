@@ -122,14 +122,19 @@ jobs:
           path: tlaplus-examples
           persist-credentials: false
       - name: Build release binary
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
+          [[ "$(rustc -vV | sed -n 's/^host: //p')" == "$TARGET" ]]
           rustup component add llvm-tools
           bash scripts/pgo-build.sh tlaplus-examples
           mkdir -p target/release
           cp target/pgo/diodor target/release/diodor
       - name: Smoke-test binary
         run: ./target/release/diodor --help >/dev/null
+      - name: Check counts on the bundled benchmarks
+        run: python3 scripts/bench.py --quick --diodor target/release/diodor
       - name: Package release archive
         env:
           TAG: ${{ needs.resolve.outputs.tag }}

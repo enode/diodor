@@ -9,6 +9,7 @@
 # Usage:
 #   bash scripts/pgo-build.sh <examples-checkout> [target-dir]
 set -euo pipefail
+unset LLVM_PROFILE_FILE
 
 examples=$(cd "${1:?usage: pgo-build.sh <examples-checkout> [target-dir]}/specifications" && pwd)
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

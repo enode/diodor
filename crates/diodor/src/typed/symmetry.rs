@@ -5,7 +5,7 @@
 //! too, and continues from the first that it finds. Here, the specification has
 //! to treat the model values alike, so that it does not matter which one it is.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use diodor_values::{ModelPermutation, Native, SymmetryGroup, Value};
 
@@ -50,17 +50,11 @@ impl Group {
             })
             .collect();
         let mut generators = Vec::new();
-        let mut path = Vec::new();
-        for (at, _) in images.iter().enumerate() {
-            if path.len() + 1 == images.len() {
-                break;
-            }
-            generators.push(at);
-            let longer = reach(&images, &generators);
-            if longer.len() > path.len() {
-                path = longer;
-            } else {
-                generators.pop();
+        let (mut path, mut reached) = reach(&images, &generators);
+        for (at, one) in images.iter().enumerate() {
+            if !reached.contains(one) {
+                generators.push(at);
+                (path, reached) = reach(&images, &generators);
             }
         }
         if path.len() + 1 != images.len() {
@@ -189,9 +183,12 @@ impl Group {
 }
 
 /// A breadth-first path from the identity to all that `generators` reach.
-fn reach(images: &[Vec<usize>], generators: &[usize]) -> Vec<(usize, usize)> {
+fn reach(
+    images: &[Vec<usize>],
+    generators: &[usize],
+) -> (Vec<(usize, usize)>, HashSet<Vec<usize>>) {
     let identity: Vec<usize> = (0..images.first().map_or(0, Vec::len)).collect();
-    let mut seen = HashMap::from([(identity.clone(), ())]);
+    let mut seen = HashSet::from([identity.clone()]);
     let mut found = vec![identity];
     let mut path = Vec::new();
     let mut from = 0;
@@ -201,14 +198,14 @@ fn reach(images: &[Vec<usize>], generators: &[usize]) -> Vec<(usize, usize)> {
                 .iter()
                 .map(|image| images[*generator][*image])
                 .collect();
-            if seen.insert(next.clone(), ()).is_none() {
+            if seen.insert(next.clone()) {
                 found.push(next);
                 path.push((from, step));
             }
         }
         from += 1;
     }
-    path
+    (path, seen)
 }
 
 fn image(

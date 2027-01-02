@@ -728,13 +728,23 @@ fn symmetric_states_are_counted_once() {
 fn a_specification_that_tells_symmetric_values_apart_is_declined() {
     let next = |step: &str| {
         format!(
-            "VARIABLES h, w\nF == CHOOSE p \\in P : TRUE\nInit == h = None /\\ w = {{}}\nNext == (\\E p \\in P : w' = w \\cup {{p}} /\\ UNCHANGED h) \\/ ({step})\nInv == TRUE"
+            "VARIABLES h, w\nIsFirst(p) == p = n1\nApply(Op(_), p) == Op(p)\nNamed(p) == Apply(IsFirst, p)\nF == CHOOSE p \\in P : TRUE\nInit == h = None /\\ w = {{}}\nNext == (\\E p \\in P : w' = w \\cup {{p}} /\\ UNCHANGED h) \\/ ({step})\nInv == TRUE"
         )
     };
     let uneven = "not treated alike";
     for (step, reason, generated) in [
         ("F \\in w /\\ h' = F /\\ w' = {}", uneven, 37),
         ("n1 \\in w /\\ h' = None /\\ w' = {n1}", uneven, 0),
+        (
+            "(\\E p \\in w : Apply(IsFirst, p)) /\\ h' = None /\\ w' = {}",
+            uneven,
+            0,
+        ),
+        (
+            "(\\E p \\in w : Named(p)) /\\ h' = None /\\ w' = {}",
+            uneven,
+            0,
+        ),
         (
             "w # {} /\\ h' = (CHOOSE p \\in w : TRUE) /\\ w' = {}",
             STOPPED,
@@ -749,5 +759,23 @@ fn a_specification_that_tells_symmetric_values_apart_is_declined() {
             let expected = format!("{generated} states generated");
             assert!(counted.contains(&expected), "{step}\n{counted}");
         }
+    }
+}
+
+/// An operator given as an argument reads what it reads when it is called.
+#[test]
+fn operators_as_arguments_keep_what_they_read() {
+    let body = |next: &str| {
+        format!(
+            "VARIABLES x, y\nApply(F(_), v) == F(v)\nLater(z) == x' + z\nNow(z) == x + z\nD == Apply(Later, 0)\nInit == x = 0 /\\ y = 0\nNext == {next}\nInv == Apply(Now, 0) = x"
+        )
+    };
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    for next in [
+        "LET d == Apply(Later, 0) IN (x' = 0 /\\ y' = d) \\/ (x' = 1 /\\ y' = d)",
+        "(x' = 0 /\\ y' = D) \\/ (x' = 1 /\\ y' = D)",
+        "(x' = 1 - Apply(Now, 0) /\\ y' = D) \\/ (x' = Apply(Now, 0) /\\ y' = D)",
+    ] {
+        Spec::new(&module(&body(next)), &cfg).assert_counts(next, 5, 2);
     }
 }
