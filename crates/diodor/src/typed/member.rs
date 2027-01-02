@@ -11,7 +11,7 @@ use diodor_values::{Kind, Value};
 use super::compile::{Compiler, Place};
 use super::graph::{Arith, Node, Op, to_int};
 use super::partial::Partial;
-use super::scope::{Binding, Callee, bind_element, find};
+use super::scope::{Binding, Callee, bind_element, find, ungroup};
 use super::value::{Builder, Fields, Shape, Val};
 use super::{Decline, Result};
 
@@ -60,6 +60,18 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             ExprKind::CartesianProduct { factors, .. } => Special::Tuples(factors),
             ExprKind::Prefix { operator, operand } if operator.kind == OperatorKind::PowerSet => {
                 Special::Subsets(operand)
+            }
+            // TLC tests an item against the sets of a union in turn.
+            ExprKind::Prefix { operator, operand } if operator.kind == OperatorKind::BigUnion => {
+                return match &ungroup(operand).kind {
+                    ExprKind::Set(items) if let [only] = items.as_slice() => {
+                        if self.listed(only, at)? {
+                            return Ok(None);
+                        }
+                        self.special(only, at)
+                    }
+                    _ => Ok(None),
+                };
             }
             ExprKind::Binary {
                 left,
