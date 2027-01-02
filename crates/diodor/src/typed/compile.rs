@@ -432,6 +432,9 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
             .evaluator
             .evaluate_with_bindings(expr, context, &bindings)
         {
+            Ok(value) if value.holds_converted() => Err(Decline(
+                "value with a filter over a set that TLC does not list",
+            )),
             Ok(value) => Ok(Evaluated::Value(value)),
             Err(error) => match error.kind {
                 ErrorKind::NonEnumerable(_)

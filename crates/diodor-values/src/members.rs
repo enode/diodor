@@ -114,6 +114,8 @@ impl Origin {
     /// Some elements of a union were removed. TLC can still find them in one of
     /// its sets, and then does not test them against the others.
     const REMOVED: u16 = 1 << 8;
+    /// The set converted items before it became part of another value.
+    const CONVERTED: u16 = 1 << 9;
     const KINDS: [(u16, Members); 5] = [
         (1 << 1, Members::Functions),
         (1 << 2, Members::Records),
@@ -204,6 +206,8 @@ impl Origin {
     pub const fn stored(self) -> Self {
         if self.0 & (Self::FILTERED | Self::REMOVED) == 0 {
             self
+        } else if self.converts() {
+            Self(Self::LAZY.0 | Self::CONVERTED)
         } else {
             Self::LAZY
         }
@@ -261,6 +265,21 @@ impl Value {
             Repr::Tuple(tuple) => any(&tuple.elements),
             Repr::Record(map) => any(&map.values),
             Repr::Function(map) => map.domain.keys_convert || any(&map.values),
+            Repr::IntervalFunction(function) => any(&function.values),
+            _ => false,
+        }
+    }
+
+    /// Whether the value is or holds a set that TLC only stops converting items
+    /// for once a state has it. Before that, it still converts them.
+    #[must_use]
+    pub fn holds_converted(&self) -> bool {
+        let any = |values: &[Self]| values.iter().any(Self::holds_converted);
+        match &self.0 {
+            Repr::Set(set) => set.origin.0 & Origin::CONVERTED != 0 || any(&set.elements.raw),
+            Repr::Tuple(tuple) => any(&tuple.elements),
+            Repr::Record(map) => any(&map.values),
+            Repr::Function(map) => any(&map.domain.keys) || any(&map.values),
             Repr::IntervalFunction(function) => any(&function.values),
             _ => false,
         }

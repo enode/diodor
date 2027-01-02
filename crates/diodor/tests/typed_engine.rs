@@ -896,3 +896,19 @@ fn an_element_keeps_the_items_it_converts() {
         );
     }
 }
+
+/// TLC lists a filter when a state gets it, and converts items until then.
+#[test]
+fn a_filter_in_an_argument_converts_items() {
+    for (argument, test) in [
+        ("<<{r \\in [f : {1}] : FALSE}>>", "1 \\notin z[1]"),
+        ("[a |-> {r \\in [f : {1}] : FALSE}]", "1 \\notin z.a"),
+        ("<<[f : {1}] \\ {[f |-> 1]}>>", "1 \\notin z[1]"),
+    ] {
+        let body = format!(
+            "VARIABLE x\nSafe(z) == x \\in 1..2 /\\ {test}\nInit == x = 1\nNext == x' = 3 - x\nInv == Safe({argument})"
+        );
+        let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+        spec.assert_declined(argument, "", 75);
+    }
+}
