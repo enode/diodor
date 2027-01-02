@@ -5,7 +5,7 @@
 //! too, and continues from the first that it finds. Here, the specification has
 //! to treat the model values alike, so that it does not matter which one it is.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use diodor_values::{ModelPermutation, Native, SymmetryGroup, Value};
 
@@ -18,6 +18,8 @@ const MAX_ORDER: usize = 5040;
 /// Bits of a row that one table moves, unless a single value needs more.
 const PIECE: u32 = 8;
 const MAX_PIECE: u32 = 12;
+/// Bits that have to move together for a shift to be less work than a table.
+const SHIFTED: u32 = 6;
 
 /// A group of permutations, and a few that generate it.
 pub(super) struct Group {
@@ -397,67 +399,124 @@ impl Relation<'_> {
 struct Moves {
     /// The bits that stay as they are.
     kept: Vec<u64>,
+    shifts: Vec<Shift>,
     pieces: Vec<Piece>,
 }
 
+/// Bits that all move by the same distance.
+#[derive(Debug)]
+struct Shift {
+    word: usize,
+    to: usize,
+    mask: u64,
+    left: u32,
+}
+
+/// Neighbouring bits that are looked up together, for one word of the image.
 #[derive(Debug)]
 struct Piece {
     word: usize,
     shift: u32,
     mask: u64,
-    /// The bits to add to the image, `words` of them for each value.
+    to: usize,
     table: Vec<u64>,
+}
+
+impl Table {
+    /// Where its only bit goes, as a word and a position.
+    fn bit(&self) -> Option<(usize, u32)> {
+        let [zero, one] = self.rows.as_slice() else {
+            return None;
+        };
+        let mut set = one.iter().enumerate().filter(|(_, bits)| **bits != 0);
+        let (word, bits) = set.next()?;
+        let only = set.next().is_none() && bits.is_power_of_two();
+        (only && zero.iter().all(|bits| *bits == 0)).then(|| (word, bits.trailing_zeros()))
+    }
+
+    fn stays(&self) -> bool {
+        self.rows.iter().enumerate().all(|(value, row)| {
+            let own = u64::try_from(value).unwrap_or(u64::MAX) << self.shift;
+            let here =
+                |(word, bits): (usize, &u64)| *bits == if word == self.word { own } else { 0 };
+            // Values past the universe are never used.
+            row.iter().all(|word| *word == 0) || row.iter().enumerate().all(here)
+        })
+    }
+
+    const fn end(&self) -> u32 {
+        self.shift + self.width
+    }
+}
+
+/// Take out the bits that move together with enough others.
+fn take_shifts(tables: &mut Vec<Table>) -> Vec<Shift> {
+    let mut groups: BTreeMap<(usize, usize, u32), u64> = BTreeMap::new();
+    let group = |table: &Table| {
+        let (to, position) = table.bit()?;
+        Some((table.word, to, position.wrapping_sub(table.shift) % 64))
+    };
+    for table in &*tables {
+        if let Some(key) = group(table) {
+            *groups.entry(key).or_default() |= 1 << table.shift;
+        }
+    }
+    groups.retain(|_, mask| mask.count_ones() >= SHIFTED);
+    tables.retain(|table| group(table).is_none_or(|key| !groups.contains_key(&key)));
+    let shift = |((word, to, left), mask)| Shift {
+        word,
+        to,
+        mask,
+        left,
+    };
+    groups.into_iter().map(shift).collect()
 }
 
 impl Moves {
     fn new(mut tables: Vec<Table>, words: usize) -> Result<Self> {
         let mut kept = vec![0; words];
-        tables.retain(|table| {
-            let stays = table.rows.iter().enumerate().all(|(value, row)| {
-                let own = u64::try_from(value).unwrap_or(u64::MAX) << table.shift;
-                // Values past the universe are never used.
-                row.iter().all(|word| *word == 0)
-                    || row
-                        .iter()
-                        .enumerate()
-                        .all(|(word, bits)| *bits == if word == table.word { own } else { 0 })
-            });
-            if stays {
-                kept[table.word] |= (u64::MAX >> (64 - table.width)) << table.shift;
-            }
-            !stays
-        });
+        for table in tables.iter().filter(|table| table.stays()) {
+            kept[table.word] |= (u64::MAX >> (64 - table.width)) << table.shift;
+        }
+        tables.retain(|table| !table.stays());
+        let shifts = take_shifts(&mut tables);
         tables.sort_by_key(|table| (table.word, table.shift));
         let mut pieces = Vec::new();
         let mut rest = tables.as_slice();
         while let Some(first) = rest.first() {
-            let end = |table: &Table| table.shift + table.width;
             let near =
-                |table: &&Table| table.word == first.word && end(table) - first.shift <= PIECE;
+                |table: &&Table| table.word == first.word && table.end() - first.shift <= PIECE;
             let count = rest.iter().take_while(near).count().max(1);
             let (own, others) = rest.split_at(count);
             rest = others;
-            let width = own.last().map_or(0, end) - first.shift;
+            let width = own.last().map_or(0, Table::end) - first.shift;
             if width > MAX_PIECE {
                 return Err(Decline("symmetric value with many cases"));
             }
-            let mut table = Vec::with_capacity(words << width);
-            for value in 0..1_usize << width {
-                for word in 0..words {
-                    table.push(own.iter().fold(0, |all, part| {
+            for to in 0..words {
+                let entry = |value: usize| {
+                    own.iter().fold(0, |all, part| {
                         let index = (value >> (part.shift - first.shift)) & ((1 << part.width) - 1);
-                        all | part.rows[index][word]
-                    }));
+                        all | part.rows[index][to]
+                    })
+                };
+                let table: Vec<u64> = (0..1_usize << width).map(entry).collect();
+                if table.iter().any(|bits| *bits != 0) {
+                    pieces.push(Piece {
+                        word: first.word,
+                        shift: first.shift,
+                        mask: u64::MAX >> (64 - width),
+                        to,
+                        table,
+                    });
                 }
             }
-            pieces.push(Piece {
-                word: first.word,
-                shift: first.shift,
-                mask: u64::MAX >> (64 - width),
-                table,
-            });
         }
-        Ok(Self { kept, pieces })
+        Ok(Self {
+            kept,
+            shifts,
+            pieces,
+        })
     }
 
     fn apply<const L: usize>(&self, row: &[u64; L]) -> [u64; L] {
@@ -465,13 +524,12 @@ impl Moves {
         for ((image, word), kept) in image.iter_mut().zip(row).zip(&self.kept) {
             *image = word & kept;
         }
-        let words = self.kept.len();
+        for shift in &self.shifts {
+            image[shift.to] |= (row[shift.word] & shift.mask).rotate_left(shift.left);
+        }
         for piece in &self.pieces {
             let value = (row[piece.word] >> piece.shift) & piece.mask;
-            let at = usize::try_from(value).unwrap_or(0) * words;
-            for (image, bits) in image.iter_mut().zip(&piece.table[at..at + words]) {
-                *image |= bits;
-            }
+            image[piece.to] |= piece.table[usize::try_from(value).unwrap_or(0)];
         }
         image
     }

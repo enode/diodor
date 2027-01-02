@@ -59,6 +59,9 @@ struct Decline(&'static str);
 
 type Result<T> = std::result::Result<T, Decline>;
 
+/// Words of a row for which guessing bounds is not worth a second search.
+const NARROW: usize = 3;
+
 /// Bounds for values that the specification does not bound.
 #[derive(Clone, Copy, Debug)]
 struct Guess {
@@ -166,7 +169,7 @@ pub(crate) fn try_check<'m, 'c, 'p, 'ast, 'src>(
 fn check(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>, options: Options) -> Result<Counts> {
     eligible(provider)?;
     let mut inputs = with_stack(|| Inputs::new(provider))?;
-    let mut plan = with_stack(|| inputs.prepare(provider, None));
+    let plan = with_stack(|| inputs.prepare(provider, None));
     let mut printed = false;
     let ready = provider.preprocess(&mut |_| printed = true);
     if printed || !matches!(ready, Ok(Preprocess::Search)) {
@@ -181,25 +184,37 @@ fn check(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>, options: Options) ->
             .build()
             .ok(),
     };
-    // Guess bounds where the specification does not show any. A state outside
-    // them fails like one with an error.
-    let mut first = None;
-    for guess in GUESSES.map(Some).into_iter().chain([None]) {
-        let result = match &plan {
-            Ok(plan) => with_stack(|| run(plan, check_deadlock, pool.as_ref())),
-            Err(decline) => Err(*decline),
-        };
-        let guessed = plan.as_ref().map_or(true, |plan| plan.guessed);
-        let reason = match result {
-            Ok(counts) => return Ok(counts),
-            Err(reason) => *first.get_or_insert(reason),
-        };
-        if !guessed || guess.is_none() {
-            return Err(reason);
-        }
-        plan = with_stack(|| inputs.prepare(provider, guess));
+    let search = |plan: &Plan| with_stack(|| run(plan, check_deadlock, pool.as_ref()));
+    // Wide rows often come from integers without a bound, so guess one first.
+    let is_wide = plan.as_ref().is_ok_and(|plan| plan.words > NARROW);
+    let mut reason = None;
+    match &plan {
+        Ok(plan) if !is_wide => match search(plan) {
+            Err(decline) if plan.guessed => reason = Some(decline),
+            result => return result,
+        },
+        Ok(_) => {}
+        Err(decline) => reason = Some(*decline),
     }
-    Err(first.unwrap_or(Decline("bounds")))
+    // A state outside a guessed bound fails like one with an error.
+    for guess in GUESSES {
+        let guessed = with_stack(|| inputs.prepare(provider, Some(guess)));
+        let result = guessed
+            .as_ref()
+            .map_err(|decline| *decline)
+            .and_then(search);
+        match result {
+            Ok(counts) => return Ok(counts),
+            Err(decline) => reason = reason.or(Some(decline)),
+        }
+        if guessed.is_ok_and(|plan| !plan.guessed) {
+            break;
+        }
+    }
+    match &plan {
+        Ok(plan) if is_wide => search(plan),
+        _ => Err(reason.unwrap_or(Decline("bounds"))),
+    }
 }
 
 /// Compilation recurses with the specification's expressions, and evaluation
