@@ -201,7 +201,7 @@ impl Builder<'_> {
 
     pub(super) fn equal_partial(&mut self, a: &Val, b: &Val) -> Result<Node> {
         let (Ok(x), Ok(y)) = (self.partial(a), self.partial(b)) else {
-            return self.equal_cases(a, b);
+            return self.equal_kinds(a, b);
         };
         let keys = self.merge(&x.keys, &y.keys)?;
         full_mask(keys.len())?;
@@ -457,6 +457,56 @@ impl Builder<'_> {
         let most = self.graph.int(i64::try_from(self.longest).unwrap_or(0));
         let fits = self.graph.less(length, most);
         self.only_where(fits, &result)
+    }
+
+    /// The function `key :> value`.
+    pub(super) fn single(&mut self, key: &Val, value: &Val) -> Result<Val> {
+        if let Val::Const(key) = key {
+            return self.map(vec![key.clone()], vec![value.clone()]);
+        }
+        let cases = self.cases(key, MAX_KEYS);
+        let (keys, index) = cases.ok_or(Decline("function with many keys that can be missing"))?;
+        let universe = self.universe(keys.clone())?;
+        let present = self.singles(&universe, &keys, index);
+        let failure = self.failure(key);
+        let result = self.build_partial(Partial {
+            present,
+            values: vec![value.clone(); universe.len()],
+            keys: universe,
+            is_sequence: false,
+            is_blank: false,
+        })?;
+        self.guarded(failure, result)
+    }
+
+    /// The function `a @@ b`, which has the values of `a` where both have a key.
+    pub(super) fn combine_functions(&mut self, a: &Val, b: &Val) -> Result<Val> {
+        let (x, y) = (self.partial(a)?, self.partial(b)?);
+        let keys = self.merge(&x.keys, &y.keys)?;
+        full_mask(keys.len())?;
+        let p = self.lift(x.present, &x.keys, &keys)?;
+        let q = self.lift(y.present, &y.keys, &keys)?;
+        let mut values = Vec::with_capacity(keys.len());
+        for key in &keys.values {
+            let one = x.keys.position(key);
+            let other = y.keys.position(key).map(|at| &y.values[at]);
+            values.push(match (one, other) {
+                (Some(at), Some(other)) => {
+                    let present = self.present(&x, at);
+                    self.select(present, &x.values[at], other)?
+                }
+                (Some(at), None) => x.values[at].clone(),
+                (None, other) => other.cloned().ok_or(Decline("function key"))?,
+            });
+        }
+        let present = self.graph.join(p, q);
+        self.build_partial(Partial {
+            present,
+            keys,
+            values,
+            is_sequence: x.is_sequence && y.is_sequence,
+            is_blank: false,
+        })
     }
 
     pub(super) fn head(&mut self, sequence: &Val) -> Result<Val> {

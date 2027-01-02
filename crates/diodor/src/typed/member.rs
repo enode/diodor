@@ -601,6 +601,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             }
             ("Len", [value]) => self.build.length(value)?,
             ("Append", [sequence, value]) => self.build.append(sequence, value)?,
+            (":>", [key, value]) => self.build.single(key, value)?,
+            ("@@", [a, b]) => self.build.combine_functions(a, b)?,
             ("Head", [sequence]) => self.build.head(sequence)?,
             ("Tail", [sequence]) => self.build.tail(sequence)?,
             (r"\o", [a, b]) => self.build.concatenate(a, b)?,

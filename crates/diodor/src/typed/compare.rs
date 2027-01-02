@@ -508,7 +508,7 @@ impl Builder<'_> {
         self.guarded(failure, union)
     }
 
-    fn singles(&mut self, universe: &Universe, values: &[Value], index: Node) -> Node {
+    pub(super) fn singles(&mut self, universe: &Universe, values: &[Value], index: Node) -> Node {
         let entries = values
             .iter()
             .map(|value| universe.position(value).map(|at| 1 << at))

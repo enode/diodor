@@ -70,10 +70,13 @@ struct Guess {
 
 const GUESSES: [Guess; 3] = [
     Guess { bits: 4, length: 4 },
-    Guess { bits: 6, length: 8 },
     Guess {
-        bits: 8,
+        bits: 6,
         length: 16,
+    },
+    Guess {
+        bits: 7,
+        length: 32,
     },
 ];
 
