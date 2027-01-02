@@ -66,6 +66,8 @@ ewd426/APTokenRing.tla ewd426/APTokenRing.cfg
 nbacc_ray97/nbacc_ray97.tla nbacc_ray97/nbacc_ray97.cfg
 SPECS
 
+# Cargo does not see that the profile at the same path is another one.
+rm -rf "$out/optimized"
 "$profdata" merge -o "$out/diodor.profdata" "$profiles"
 build "-Cprofile-use=$out/diodor.profdata" "$out/optimized"
 cp "$out/optimized/$host/release/diodor" "$out/diodor"

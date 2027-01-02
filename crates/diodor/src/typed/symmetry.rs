@@ -22,8 +22,7 @@ const MAX_PIECE: u32 = 12;
 /// A group of permutations, and a few that generate it.
 pub(super) struct Group {
     permutations: SymmetryGroup,
-    /// Positions in `permutations`.
-    generators: Vec<usize>,
+    generators: Vec<ModelPermutation>,
     /// How to reach every other element: the one before it, and the generator
     /// that leads from there.
     path: Vec<(usize, usize)>,
@@ -60,6 +59,7 @@ impl Group {
         if path.len() + 1 != images.len() {
             return Err(Decline("permutations that are not a group"));
         }
+        let generators = generators.into_iter().map(|at| all[at].clone()).collect();
         Ok(Self {
             permutations,
             generators,
@@ -67,9 +67,8 @@ impl Group {
         })
     }
 
-    pub(super) fn generators(&self) -> impl Iterator<Item = &ModelPermutation> {
-        let all: Vec<_> = self.permutations.permutations().collect();
-        self.generators.iter().map(move |at| all[*at])
+    pub(super) fn generators(&self) -> &[ModelPermutation] {
+        &self.generators
     }
 
     /// Whether no permutation moves a model value in `value`.
@@ -145,7 +144,7 @@ impl Group {
         leaves: &[Leaf],
         words: usize,
     ) -> Result<RowGroup> {
-        let moves = self.generators().map(|permutation| {
+        let moves = self.generators().iter().map(|permutation| {
             let mut tables = Vec::new();
             let mut start = 0;
             for of in types {
