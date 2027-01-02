@@ -11,7 +11,7 @@ use diodor_values::{ModelPermutation, Native, Value, ValueKey};
 use super::graph::{Graph, Node, Op, to_int};
 use super::scope::{Binding, Flags, Info, Lazy, Scope, declaration, declared_flags, find};
 use super::symmetry::Group;
-use super::value::{Builder, Fact, Memo, Shape, Val};
+use super::value::{Builder, Fact, Held, Memo, Shape, Val};
 use super::{Decline, Result};
 
 /// Compilation steps before a specification is left to the ordinary engine, for
@@ -82,7 +82,7 @@ pub(super) struct Compiler<'m, 'p, 'n> {
     /// Whether a part treats symmetric model values differently.
     pub(super) uneven: bool,
     /// Results of expressions for permuted values.
-    permuted: HashMap<Case<'p>, Option<ValueKey>>,
+    permuted: HashMap<Case<'p>, Option<(ValueKey, Held)>>,
     pub(super) infos: HashMap<*const Expr<'p>, Rc<Info<'p>>>,
     evaluator: Evaluator<'n>,
     empty: ValueFrame,
@@ -397,17 +397,24 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         let image = |value: &Value| group.image(permutation, native, value);
         let row = row.iter().map(image).collect::<Result<Vec<_>>>()?;
         let expected = result.map(image).transpose()?.map(|value| value.key());
+        // The image does not tell how TLC holds the value.
+        let expected = expected.zip(result.map(Held::of));
+        let same = |known: &Option<(ValueKey, Held)>| match (known, &expected) {
+            (Some((key, held)), Some((other, own))) => key == other && held.is_as(own),
+            (None, None) => true,
+            _ => false,
+        };
         let keys = row.iter().map(Value::key).collect();
         let key = (std::ptr::from_ref(expr), keys);
         if let Some(known) = self.permuted.get(&key) {
-            return Ok(*known == expected);
+            return Ok(same(known));
         }
         let result = match self.evaluate(expr, names, &row)? {
-            Evaluated::Value(value) => Some(value.key()),
+            Evaluated::Value(value) => Some((value.key(), Held::of(&value))),
             Evaluated::Failed => None,
             Evaluated::Symbolic => return Ok(false),
         };
-        let same = result == expected;
+        let same = same(&result);
         self.permuted.insert(key, result);
         Ok(same)
     }

@@ -284,7 +284,8 @@ impl Builder<'_> {
             && x.key() == y.key()
         {
             let failure = self.failure(&Val::Truth(condition));
-            return self.guarded(failure, a.clone());
+            let value = self.one_constant(&[x, y])?;
+            return self.guarded(failure, Val::Const(value));
         }
         match (a.shape(), b.shape()) {
             (Shape::Fail, Shape::Fail) => Ok(Val::Fail),

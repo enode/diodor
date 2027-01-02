@@ -806,3 +806,24 @@ fn only_calls_count_towards_the_depth_of_recursion() {
     let cfg = format!("{CFG}INVARIANT Inv\n");
     Spec::new(&module(&body(20)), &cfg).assert_counts("20 calls", 42, 21);
 }
+
+/// `{}` and `[f : {}]` are equal, but TLC converts an item only for the second.
+#[test]
+fn equal_sets_that_convert_different_items_are_told_apart() {
+    for (set, test) in [
+        ("IF v = 1 THEN {} ELSE [f : {}]", "1 \\notin F(x)"),
+        ("IF v = 2 THEN {} ELSE [f : {}]", "1 \\notin F(x)"),
+        (
+            "IF v = 1 THEN <<{}>> ELSE <<[f : {}]>>",
+            "1 \\notin F(x)[1]",
+        ),
+        ("IF v = x THEN {} ELSE [f : {}]", "1 \\notin F(1)"),
+    ] {
+        let body =
+            format!("VARIABLE x\nF(v) == {set}\nInit == x = 1\nNext == x' = 3 - x\nInv == {test}");
+        let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+        spec.assert_declined(set, "", 75);
+    }
+    let body = "VARIABLE x\nFirst == CHOOSE p \\in P : TRUE\nF(v) == IF v = First THEN {} ELSE [f : {}]\nInit == x = CHOOSE p \\in P : p # First\nNext == UNCHANGED x\nInv == 1 \\notin F(x)";
+    symmetric(body, true).assert_declined("symmetric", "", 75);
+}
