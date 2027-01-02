@@ -1,0 +1,38 @@
+name: Benchmark once
+on:
+  push:
+    branches: [bench-pgo]
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [EDGE1, EDGE2, EDGE3, EMIX1, EMIX2, EMIX3, MIX36, SEQ9, CONV43, SYM]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/fetch-public-benchmarks.sh --with-tlc
+      - run: cargo build -q --release --locked -p diodor
+      - name: Fuzz against TLC
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          ls /tmp/diodor-public-benchmarks/*.jar
+          export DB="$PWD/target/release/diodor" DV="$JAVA_HOME_21_X64/bin/java" DN="$RUNNER_TEMP" DJ=/tmp/diodor-public-benchmarks/tla2tools-1.8.0.jar
+          cd fz
+          case "$MODE" in
+            SYM) export SYM=1; f=tfuzz2.py; a=22000000 ;;
+            EDGE*) export EDGE=1; f=sfuzz.py; a=$((${MODE#EDGE} * 1000000 + 60000000)) ;;
+            EMIX*) export MIX=1 EDGE=1; f=sfuzz.py; a=$((${MODE#EMIX} * 1000000 + 70000000)) ;;
+            MIX*) export MIX=1; f=sfuzz.py; a=$((${MODE#MIX} * 1000000)) ;;
+            SEQ*) f=sfuzz.py; a=$((${MODE#SEQ} * 1000000)) ;;
+            CONV*) f=conv.py; a=$((${MODE#CONV} * 1000000)) ;;
+            REC) export REC=1; f=tfuzz2.py; a=19000000 ;;
+            *) f=tfuzz.py; a=20000000 ;;
+          esac
+          for i in $(seq 0 11); do timeout 400 python3 "$f" $((a + i * 500)) 500 tlc || true; [ $SECONDS -lt 1500 ] || break; done
