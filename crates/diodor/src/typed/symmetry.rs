@@ -133,6 +133,17 @@ impl Group {
                 let parts = parts.map(|part| self.moved_type(build, permutation, part));
                 Type::Map(keys.collect::<Result<_>>()?, parts.collect::<Result<_>>()?)
             }
+            Type::Part(keys, parts, is_sequence) => {
+                let moved = universe(keys)?;
+                let mut ordered = vec![None; parts.len()];
+                for (key, part) in keys.values.iter().zip(parts) {
+                    let key = image(self, permutation, build.native, key)?;
+                    let at = moved.position(&key).ok_or(Decline("function key"))?;
+                    ordered[at] = Some(self.moved_type(build, permutation, part)?);
+                }
+                let parts: Option<Vec<Type>> = ordered.into_iter().collect();
+                Type::Part(moved, parts.ok_or(Decline("function key"))?, *is_sequence)
+            }
         })
     }
 
@@ -232,6 +243,22 @@ impl Relation<'_> {
                 }
                 return Ok(());
             }
+            (Type::Part(keys, parts, _), Type::Part(others, theirs, _))
+                if keys.len() == others.len() =>
+            {
+                let mut from = at + usize::from(keys.len() > 0);
+                for (bit, (key, part)) in keys.values.iter().zip(parts).enumerate() {
+                    let to = others.position(&image(key)?).ok_or(OTHER)?;
+                    self.move_bit((at, bit), (to_at, to), out);
+                    if !self.keeps_blank(part, &theirs[to])? {
+                        return Err(Decline("symmetric values that can be missing"));
+                    }
+                    let before: usize = theirs[..to].iter().map(leaf_count).sum();
+                    self.add((part, from), (&theirs[to], to_at + 1 + before), out)?;
+                    from += leaf_count(part);
+                }
+                return Ok(());
+            }
             (Type::Set(universe), Type::Set(other)) if universe.len() == other.len() => {
                 for (bit, value) in universe.values.iter().enumerate() {
                     let to = other.position(&image(value)?).ok_or(OTHER)?;
@@ -266,6 +293,32 @@ impl Relation<'_> {
             self.move_bit((at, bit), (to_at, bit), out);
         }
         Ok(())
+    }
+
+    /// Whether the bits of a value that is missing, which are zero, stay zero.
+    fn keeps_blank(&self, from: &Type, to: &Type) -> Result<bool> {
+        Ok(match (from, to) {
+            (Type::Atom(universe), Type::Atom(other)) => {
+                match (universe.values.first(), other.values.first()) {
+                    (Some(first), Some(blank)) => {
+                        let first = image(self.group, self.permutation, self.native, first)?;
+                        first.key() == blank.key()
+                    }
+                    _ => false,
+                }
+            }
+            (Type::Map(_, parts), Type::Map(_, others))
+            | (Type::Part(_, parts, _), Type::Part(_, others, _)) => {
+                let mut pairs = parts
+                    .iter()
+                    .flat_map(|one| others.iter().map(move |two| (one, two)));
+                pairs.all(|(one, two)| {
+                    std::mem::discriminant(one) != std::mem::discriminant(two)
+                        || self.keeps_blank(one, two).unwrap_or(false)
+                })
+            }
+            _ => true,
+        })
     }
 
     fn move_bit(&self, from: (usize, usize), to: (usize, usize), out: &mut Vec<Table>) {

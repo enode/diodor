@@ -12,6 +12,7 @@ use diodor_values::{Enumeration, Kind, Native, Origin, Value, ValueKey};
 
 use super::graph::{Graph, Node, Op, Word};
 use super::keys::clash;
+use super::partial::Partial;
 use super::{Decline, Result};
 
 /// Largest universe of a set, one bit for each element.
@@ -83,6 +84,8 @@ pub(super) enum Val {
     /// One bit for each element of a universe.
     Set(Rc<Universe>, Node),
     Map(Rc<Fields>),
+    /// A function that does not always have the same keys.
+    Part(Rc<Partial>),
     /// Evaluation always fails.
     Fail,
 }
@@ -105,7 +108,7 @@ impl Val {
             Self::Int(..) => Shape::Int,
             Self::Atom(..) => Shape::Atom,
             Self::Set(..) => Shape::Set,
-            Self::Map(_) => Shape::Map,
+            Self::Map(_) | Self::Part(_) => Shape::Map,
             Self::Fail => Shape::Fail,
             Self::Const(value) => match value.kind() {
                 Kind::Bool => Shape::Truth,
@@ -421,6 +424,7 @@ impl Builder<'_> {
                 }
                 all
             }
+            Val::Part(partial) => self.partial_failure(partial),
         }
     }
 
@@ -439,6 +443,7 @@ impl Builder<'_> {
         let node = match &value {
             Val::Fail => return Ok(value),
             Val::Map(fields) => return self.guarded_fields(first, fields),
+            Val::Part(partial) => return self.guarded_partial(first, partial),
             Val::Const(constant) => match value.shape() {
                 Shape::Truth => self.truth(&value)?,
                 Shape::Int => self.int(&value)?.2,
@@ -540,6 +545,7 @@ impl Builder<'_> {
                     .collect::<Option<_>>()?;
                 Some((values, node))
             }
+            Val::Part(partial) => self.partial_every(partial, limit),
             Val::Fail => None,
         }
     }

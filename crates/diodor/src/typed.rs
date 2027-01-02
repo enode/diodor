@@ -22,6 +22,7 @@ mod keys;
 mod layout;
 mod machine;
 mod member;
+mod partial;
 mod plan;
 mod scope;
 mod search;
@@ -194,10 +195,7 @@ fn eligible(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>) -> Result<()> {
     if matches!(model.behavior.selected, BehaviorSelection::None) || model.variables().len() == 0 {
         return Err(Decline("behavior without variables"));
     }
-    if provider.is_reference_mode()
-        || provider.requires_serial_evaluation()
-        || model.uses_runtime_strings()
-    {
+    if provider.is_reference_mode() || provider.requires_serial_evaluation() {
         return Err(Decline("order-sensitive evaluation"));
     }
     Ok(())

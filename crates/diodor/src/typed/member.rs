@@ -10,6 +10,7 @@ use diodor_values::{Kind, Value};
 
 use super::compile::{Compiler, Place};
 use super::graph::{Arith, Node, Op, to_int};
+use super::partial::Partial;
 use super::scope::{Binding, Callee, bind_element, find};
 use super::value::{Builder, Fields, Shape, Val};
 use super::{Decline, Result};
@@ -31,6 +32,7 @@ enum Special<'m, 'p> {
     Integers,
     Naturals,
     Strings,
+    Sequences(&'m Expr<'p>),
 }
 
 impl<'m, 'p> Compiler<'m, 'p, '_> {
@@ -121,7 +123,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             return Ok(false);
         };
         Ok(match special {
-            Special::Integers | Special::Naturals | Special::Strings => true,
+            Special::Integers | Special::Naturals | Special::Strings | Special::Sequences(_) => {
+                true
+            }
             Special::Filter(bound, _) => self.endless(&bound.domain, &place)?,
             Special::Combined(operator, a, b) => {
                 let (a, b) = (self.endless(a, &place)?, self.endless(b, &place)?);
@@ -145,6 +149,10 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             Some("Nat") => Special::Naturals,
             Some("Int") => Special::Integers,
             Some("STRING") => Special::Strings,
+            Some("Seq") => match arguments {
+                [elements] => Special::Sequences(elements),
+                _ => return Ok(None),
+            },
             Some("..") => match arguments {
                 [low, high] => Special::Interval(low, high),
                 _ => return Ok(None),
@@ -197,7 +205,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             }
             Special::Records(fields) => fields.iter().map(|field| &field.value).collect(),
             Special::Tuples(factors) => factors.iter().collect(),
-            Special::Subsets(set) => vec![set],
+            Special::Subsets(set) | Special::Sequences(set) => vec![set],
             Special::Filter(bound, _) => vec![&bound.domain],
             Special::Integers | Special::Naturals | Special::Strings => Vec::new(),
         };
@@ -280,6 +288,13 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 let high = self.expression(high, &place)?;
                 self.member_interval(item, &low, &high)
             }
+            Special::Sequences(elements) => {
+                let partial = self.build.partial(item)?;
+                if !partial.is_sequence {
+                    return Err(Decline("sequence set membership of another value"));
+                }
+                self.every_value(&partial, elements, &place)
+            }
             Special::Integers => {
                 self.build.int(item)?;
                 Ok(self.build.graph.truth(true))
@@ -302,14 +317,20 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         range: &'m Expr<'p>,
         at: &Place<'m, 'p>,
     ) -> Result<Node> {
-        let Val::Const(domain) = self.expression(domain, at)? else {
-            return Err(Decline("function set with a changing domain"));
+        let domain = self.expression(domain, at)?;
+        let (Val::Const(domain), Some(fields)) = (&domain, Builder::fields(item)) else {
+            if domain.is_fail() {
+                return Ok(self.build.graph.fail());
+            }
+            let partial = self.build.partial(item)?;
+            let own = Val::Set(Rc::clone(&partial.keys), partial.present);
+            let same = self.build.equal(&own, &domain)?;
+            let every = self.every_value(&partial, range, at)?;
+            return Ok(self.build.graph.and(same, every));
         };
-        let fields =
-            Builder::fields(item).ok_or(Decline("function set membership of another value"))?;
         let keys = Value::set(fields.keys.iter().cloned());
-        self.build.meet([&domain, &keys])?;
-        match self.build.native.eq(&domain, &keys) {
+        self.build.meet([domain, &keys])?;
+        match self.build.native.eq(domain, &keys) {
             Ok(true) => {}
             Ok(false) => return Ok(self.build.graph.truth(false)),
             Err(_) => return Err(Decline("function set over other keys")),
@@ -318,6 +339,23 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         let mut parts = Vec::with_capacity(fields.values.len());
         for value in &fields.values {
             parts.push((yes, self.member_settled(value, range, at)?));
+        }
+        Ok(self.build.quantify(&parts, true))
+    }
+
+    /// Whether every value that a function has is in a set.
+    fn every_value(
+        &mut self,
+        partial: &Partial,
+        set: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        let mut parts = Vec::with_capacity(partial.values.len());
+        for (position, value) in partial.values.iter().enumerate() {
+            let present = self.build.present(partial, position);
+            if !self.build.graph.is_false(present) {
+                parts.push((present, self.member_settled(value, set, at)?));
+            }
         }
         Ok(self.build.quantify(&parts, true))
     }
@@ -482,7 +520,12 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 self.build.set(set)?;
                 Val::Const(Value::bool(true))
             }
-            ("Len", [value]) => length(value)?,
+            ("Len", [value]) => self.build.length(value)?,
+            ("Append", [sequence, value]) => self.build.append(sequence, value)?,
+            ("Head", [sequence]) => self.build.head(sequence)?,
+            ("Tail", [sequence]) => self.build.tail(sequence)?,
+            (r"\o", [a, b]) => self.build.concatenate(a, b)?,
+            ("SubSeq", [sequence, from, to]) => self.build.sub_sequence(sequence, from, to)?,
             ("-.", [value]) => {
                 let zero = Val::Const(Value::int(0));
                 self.arithmetic("-", &zero, value)?
@@ -562,18 +605,4 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             self.build.graph.less(x.1, y.1)
         }
     }
-}
-
-/// The length of a tuple whose length does not change.
-fn length(value: &Val) -> Result<Val> {
-    let fields = Builder::fields(value)
-        .filter(|fields| {
-            (1..)
-                .zip(fields.keys.iter())
-                .all(|(position, key)| key.as_int() == Some(position))
-        })
-        .ok_or(Decline("length of a value of changing length"))?;
-    i32::try_from(fields.keys.len())
-        .map(|len| Val::Const(Value::int(len)))
-        .map_err(|_| Decline("long sequence"))
 }

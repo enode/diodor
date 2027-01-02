@@ -209,6 +209,21 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         Ok(Some(value))
     }
 
+    /// Compile a part that is reached only where all of `conditions` hold.
+    pub(super) fn assuming_all<T>(
+        &mut self,
+        conditions: &[Node],
+        part: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let count = self.build.facts.len();
+        for condition in conditions {
+            self.learn(*condition, true);
+        }
+        let result = part(self);
+        self.build.facts.truncate(count);
+        result
+    }
+
     /// Compile a part that is reached only where `condition` is `holds`.
     pub(super) fn assuming<T>(
         &mut self,

@@ -107,6 +107,7 @@ pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Draft> {
             };
             for (new, old) in grown.iter_mut().zip(&types) {
                 widen(new, old, &constants);
+                compiler.build.lengthen(new, old)?;
             }
         }
         types = grown;
@@ -175,12 +176,18 @@ fn compile_round<'m, 'p>(
     };
     let mut grown = types.to_vec();
     let mut branches = 0;
-    let step = compiler.action(next.expression, &place, &mut |this, successor| {
-        branches += 1;
-        if branches > MAX_BRANCHES {
-            return Err(Decline("next-state relation with many branches"));
-        }
-        emit(this, successor, (types, &starts), &mut grown).map(Step::Emit)
+    // Only states that meet the constraints have successors, which can bound
+    // what the variables hold.
+    let constraints = compiler.model.constraints.iter();
+    let constraints = conditions(compiler, constraints.map(|one| &one.predicate))?;
+    let step = compiler.assuming_all(&constraints, |compiler| {
+        compiler.action(next.expression, &place, &mut |this, successor| {
+            branches += 1;
+            if branches > MAX_BRANCHES {
+                return Err(Decline("next-state relation with many branches"));
+            }
+            emit(this, successor, (types, &starts), &mut grown).map(Step::Emit)
+        })
     })?;
     Ok((Compiled { step, layout }, grown))
 }

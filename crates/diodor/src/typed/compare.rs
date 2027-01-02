@@ -66,11 +66,15 @@ impl Builder<'_> {
                 Ok(self.graph.eq(a, b))
             }
             (Shape::Map, Shape::Map) => self.equal_maps(a, b),
+            _ if matches!(a, Val::Part(_)) || matches!(b, Val::Part(_)) => self.equal_partial(a, b),
             _ => self.equal_cases(a, b),
         }
     }
 
     fn equal_maps(&mut self, a: &Val, b: &Val) -> Result<Node> {
+        if matches!(a, Val::Part(_)) || matches!(b, Val::Part(_)) {
+            return self.equal_partial(a, b);
+        }
         let (Some(x), Some(y)) = (Self::fields(a), Self::fields(b)) else {
             return self.equal_cases(a, b);
         };
@@ -105,7 +109,7 @@ impl Builder<'_> {
     }
 
     /// Compare two finite values case by case.
-    fn equal_cases(&mut self, a: &Val, b: &Val) -> Result<Node> {
+    pub(super) fn equal_cases(&mut self, a: &Val, b: &Val) -> Result<Node> {
         let (Some(left), Some(right)) = (self.cases(a, MAX_CASES), self.cases(b, MAX_CASES)) else {
             return Err(Decline("comparison of values with too many cases"));
         };
@@ -244,6 +248,7 @@ impl Builder<'_> {
                 let entries = fields.keys.iter().map(|key| (key.clone(), Value::int(0)));
                 Value::function(entries).into_iter().collect()
             }
+            Val::Part(_) => return Err(Decline("item that TLC cannot convert")),
             Val::Fail => return Ok(()),
         };
         if any.is_empty() || any.iter().any(|item| origin.admit(item).is_err()) {
@@ -343,6 +348,9 @@ impl Builder<'_> {
             }
             let keys = Rc::clone(&x.keys);
             return Ok(Val::Map(Rc::new(Fields { keys, values })));
+        }
+        if self.prefers_partial(a, b) {
+            return self.select_partial(condition, a, b);
         }
         let ((ua, a), (ub, b)) = (self.atom(a)?, self.atom(b)?);
         let universe = self.merge(&ua, &ub)?;

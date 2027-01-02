@@ -5,11 +5,15 @@ use std::rc::Rc;
 use diodor_values::{Kind, Value};
 
 use super::graph::{Node, Op, Word, high, low};
+use super::partial::Partial;
 use super::value::{Builder, Fields, MAX_CASES, Universe, Val, full_mask};
 use super::{Decline, Result};
 
 /// Largest number of keys a function in a variable is split by.
 const MAX_KEYS: usize = 128;
+/// Largest number of functions with different keys that are told apart by an
+/// index, and not key by key.
+const MAX_CHOICE: usize = 256;
 
 /// Every value a variable has had so far, as a shape.
 #[derive(Clone, Debug)]
@@ -19,6 +23,9 @@ pub(super) enum Type {
     Atom(Rc<Universe>),
     Set(Rc<Universe>),
     Map(Rc<[Value]>, Vec<Self>),
+    /// A function that can miss some of these keys, and whether it is a
+    /// sequence.
+    Part(Rc<Universe>, Vec<Self>, bool),
 }
 
 /// Bits of a row that hold one leaf. An integer is stored above its `low`.
@@ -143,6 +150,9 @@ pub(super) fn leaf_count(of: &Type) -> usize {
         Type::Atom(universe) => usize::from(universe.len() > 1),
         Type::Set(universe) => usize::from(universe.len() > 0),
         Type::Map(_, parts) => parts.iter().map(leaf_count).sum(),
+        Type::Part(keys, parts, _) => {
+            usize::from(keys.len() > 0) + parts.iter().map(leaf_count).sum::<usize>()
+        }
     }
 }
 
@@ -155,6 +165,12 @@ pub(super) fn same(a: &Type, b: &Type) -> bool {
         }
         (Type::Map(k, a), Type::Map(l, b)) => {
             k.len() == l.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        (Type::Part(k, a, one), Type::Part(l, b, other)) => {
+            one == other
+                && k.len() == l.len()
+                && k.covers(l)
+                && a.iter().zip(b).all(|(a, b)| same(a, b))
         }
         _ => false,
     }
@@ -178,6 +194,13 @@ pub(super) fn widen(new: &mut Type, old: &Type, constants: &[i64]) {
         (Type::Map(_, new), Type::Map(_, old)) if new.len() == old.len() => {
             for (new, old) in new.iter_mut().zip(old) {
                 widen(new, old, constants);
+            }
+        }
+        (Type::Part(keys, new, _), Type::Part(others, old, _)) => {
+            for (key, old) in others.values.iter().zip(old) {
+                if let Some(new) = keys.position(key).and_then(|at| new.get_mut(at)) {
+                    widen(new, old, constants);
+                }
             }
         }
         _ => {}
@@ -211,6 +234,15 @@ impl Builder<'_> {
             Val::Atom(universe, _) => Ok(Type::Atom(Rc::clone(universe))),
             Val::Set(universe, _) => Ok(Type::Set(Rc::clone(universe))),
             Val::Map(fields) => self.type_of_fields(fields),
+            Val::Part(partial) => {
+                let parts = partial.values.iter().map(|value| self.type_of(value));
+                let parts = parts.collect::<Result<_>>()?;
+                Ok(Type::Part(
+                    Rc::clone(&partial.keys),
+                    parts,
+                    partial.is_sequence,
+                ))
+            }
             Val::Const(constant) => match constant.kind() {
                 Kind::Bool => Ok(Type::Truth),
                 Kind::Int => {
@@ -225,7 +257,7 @@ impl Builder<'_> {
                 Kind::Function | Kind::Tuple | Kind::Record => {
                     let fields = Self::fields(value).ok_or(Decline("function value"))?;
                     if fields.keys.is_empty() {
-                        return Ok(Type::Atom(self.universe(vec![constant.clone()])?));
+                        return Ok(Type::Part(self.universe(Vec::new())?, Vec::new(), true));
                     }
                     self.type_of_fields(&fields)
                 }
@@ -275,6 +307,15 @@ impl Builder<'_> {
                 Ok(Type::Map(Rc::clone(keys), parts))
             }
             _ => {
+                if let (Some(one), Some(other)) = (self.type_parts(a)?, self.type_parts(b)?) {
+                    let small = |this: &mut Self, of| {
+                        let values = this.type_values(of);
+                        values.is_ok_and(|values| values.len() <= MAX_CHOICE)
+                    };
+                    if (one.2 && other.2) || !small(self, a) || !small(self, b) {
+                        return self.join_parts(&one, &other);
+                    }
+                }
                 let mut values = self.type_values(a)?;
                 values.extend(self.type_values(b)?);
                 Ok(Type::Atom(self.universe(values)?))
@@ -301,6 +342,15 @@ impl Builder<'_> {
                 Val::Map(Rc::new(Fields {
                     keys: Rc::clone(keys),
                     values,
+                }))
+            }
+            Type::Part(keys, parts, is_sequence) => {
+                let values = parts.iter().map(|part| self.placeholder(part)).collect();
+                Val::Part(Rc::new(Partial {
+                    keys: Rc::clone(keys),
+                    present: node,
+                    values,
+                    is_sequence: *is_sequence,
                 }))
             }
         }
@@ -331,6 +381,16 @@ impl Builder<'_> {
                 Val::Map(Rc::new(Fields {
                     keys: Rc::clone(keys),
                     values,
+                }))
+            }
+            Type::Part(keys, parts, is_sequence) => {
+                let present = leaf(set_width(keys), 0);
+                let values = parts.iter().map(|part| self.read(part, layout)).collect();
+                Val::Part(Rc::new(Partial {
+                    keys: Rc::clone(keys),
+                    present,
+                    values,
+                    is_sequence: *is_sequence,
                 }))
             }
         }
@@ -365,6 +425,9 @@ impl Builder<'_> {
                     self.write(part, value, at, out)?;
                 }
                 return Ok(());
+            }
+            Type::Part(keys, parts, _) => {
+                return self.write_partial((keys, parts), value, at, out);
             }
         };
         if bits > 0 {
@@ -402,6 +465,24 @@ pub(super) fn encode(
         Type::Map(keys, types) => {
             for (value, part) in parts(value, keys)?.into_iter().zip(types) {
                 encode(part, value, leaves, row)?;
+            }
+            return Some(());
+        }
+        Type::Part(keys, parts, is_sequence) => {
+            let present = Builder::present_bits(keys, value)?;
+            // The type claims that the keys of a sequence come in order.
+            if *is_sequence && present & (present + 1) != 0 {
+                return None;
+            }
+            if keys.len() > 0 {
+                leaves.next()?.store(row, present);
+            }
+            let entries: Vec<_> = value.entries().ok()?.collect();
+            for (key, part) in keys.values.iter().zip(parts) {
+                match entries.iter().find(|(own, _)| own.key() == key.key()) {
+                    Some((_, value)) => encode(part, value, leaves, row)?,
+                    None => leaves.by_ref().take(leaf_count(part)).for_each(drop),
+                }
             }
             return Some(());
         }

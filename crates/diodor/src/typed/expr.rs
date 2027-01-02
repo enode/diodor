@@ -8,6 +8,7 @@ use diodor_values::{Origin, Value};
 
 use super::compile::{Compiler, Place};
 use super::graph::{Node, Op};
+use super::partial::Partial;
 use super::scope::{
     Binding, Callee, Flags, Frame, Scope, bind, bind_element, declaration, define, find, ungroup,
 };
@@ -278,11 +279,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             } else {
                 self.select_field(&fields, key)?
             }
-        } else {
-            let (universe, node) = self.build.atom(target)?;
-            let Val::Const(key) = key else {
-                return Err(Decline("application of functions with different domains"));
-            };
+        } else if let (Val::Atom(universe, node), Val::Const(key)) = (target, key) {
+            let (universe, node) = (std::rc::Rc::clone(universe), *node);
             let native = self.build.native;
             let entries: Vec<_> = universe
                 .values
@@ -290,6 +288,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 .map(|value| native.apply(value, key).ok().cloned())
                 .collect();
             self.build.lookup(&entries, node)?
+        } else {
+            let target = self.build.partial(target)?;
+            self.build.partial_value(&target, key)?
         };
         self.build.guarded(failure, value)
     }
@@ -356,8 +357,9 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 }
             }
         };
-        let fields =
-            Builder::fields(old).ok_or(Decline("EXCEPT on a value that is not a function"))?;
+        let Some(fields) = Builder::fields(old) else {
+            return self.update_partial(old, &key, (rest, new), at);
+        };
         let mut values = Vec::with_capacity(fields.keys.len());
         let mut hit = self.build.graph.truth(false);
         for (other, value) in fields.keys.iter().zip(&fields.values) {
@@ -375,6 +377,37 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         self.build.only_where(hit, &value)
     }
 
+    fn update_partial(
+        &mut self,
+        old: &Val,
+        key: &Val,
+        (rest, new): (&'m [ExceptSelector<'p>], &'m Expr<'p>),
+        at: &Place<'m, 'p>,
+    ) -> Result<Val> {
+        let old = self.build.partial(old)?;
+        let mut values = Vec::with_capacity(old.values.len());
+        let mut hit = self.build.graph.truth(false);
+        for (position, (other, value)) in old.keys.values.iter().zip(&old.values).enumerate() {
+            let matches = self.build.equal(key, &Val::Const(other.clone()))?;
+            let present = self.build.present(&old, position);
+            let matches = self.build.graph.and(matches, present);
+            hit = self.build.graph.or(hit, matches);
+            values.push(if self.build.graph.is_false(matches) {
+                value.clone()
+            } else {
+                let value_there = self.update(value, rest, new, at)?;
+                self.build.select(matches, &value_there, value)?
+            });
+        }
+        let value = self.build.build_partial(Partial {
+            keys: std::rc::Rc::clone(&old.keys),
+            present: old.present,
+            values,
+            is_sequence: old.is_sequence,
+        })?;
+        self.build.only_where(hit, &value)
+    }
+
     fn prefix(
         &mut self,
         operator: Operator<'p>,
@@ -388,9 +421,14 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             }
             OperatorKind::Domain => {
                 let value = self.expression(operand, at)?;
-                let fields = Builder::fields(&value)
-                    .ok_or(Decline("domain of a value that is not a function"))?;
+                if value.is_fail() {
+                    return Ok(value);
+                }
                 let failure = self.build.failure(&value);
+                let Some(fields) = Builder::fields(&value) else {
+                    let domain = self.build.domain(&value)?;
+                    return self.build.guarded(failure, domain);
+                };
                 let keys = Value::set(fields.keys.iter().cloned());
                 self.build.guarded(failure, Val::Const(keys))
             }
@@ -742,15 +780,16 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         at: &Place<'m, 'p>,
     ) -> Result<Val> {
         let Joined { rows, failure, .. } = self.rows(bounds, at)?;
-        if failure.is_some() || rows.len() > MAX_KEYS {
-            return Err(Decline("function with a large or failing domain"));
+        if rows.len() > MAX_KEYS {
+            return Err(Decline("function with a large domain"));
         }
         let (mut keys, mut values) = (Vec::new(), Vec::new());
+        let mut presence = Vec::with_capacity(rows.len());
         for mut row in rows {
-            if !self.build.graph.is_true(row.present) {
-                return Err(Decline("function whose domain depends on the state"));
-            }
-            values.push(self.expression(body, &at.within(row.scope))?);
+            presence.push(row.present);
+            values.push(self.assuming(row.present, true, |this| {
+                this.expression(body, &at.within(row.scope))
+            })?);
             keys.push(match (row.values.len(), row.values.pop()) {
                 (1, Some(key)) => key,
                 (_, Some(last)) => {
@@ -760,7 +799,42 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 (_, None) => return Err(Decline("binder")),
             });
         }
-        self.build.map(keys, values)
+        let graph = &self.build.graph;
+        if failure.is_none() && presence.iter().all(|present| graph.is_true(*present)) {
+            return self.build.map(keys, values);
+        }
+        self.partial_function(keys, (presence, values), failure)
+    }
+
+    /// A function whose domain depends on the state.
+    fn partial_function(
+        &mut self,
+        keys: Vec<Value>,
+        (presence, values): (Vec<Node>, Vec<Val>),
+        failure: Option<Node>,
+    ) -> Result<Val> {
+        let universe = self.build.universe(keys.clone())?;
+        super::value::full_mask(universe.len())?;
+        let mut ordered: Vec<Option<Val>> = vec![None; universe.len()];
+        let none = self.build.graph.constant(0);
+        let mut present = none;
+        for ((key, there), value) in keys.iter().zip(presence).zip(values) {
+            let at = universe.position(key).ok_or(Decline("function key"))?;
+            if ordered[at].replace(value).is_some() {
+                return Err(Decline("function with repeated keys"));
+            }
+            let own = self.build.graph.constant(1 << at);
+            let own = self.build.graph.select(there, own, none);
+            present = self.build.graph.join(present, own);
+        }
+        let values = ordered.into_iter().collect::<Option<_>>();
+        let value = self.build.build_partial(Partial {
+            keys: universe,
+            present,
+            values: values.ok_or(Decline("function key"))?,
+            is_sequence: false,
+        })?;
+        self.build.guarded(failure, value)
     }
 
     fn choose(
