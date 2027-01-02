@@ -94,19 +94,22 @@ impl Group {
     /// Extend types to cover the permuted values too.
     pub(super) fn close(&self, build: &mut Builder<'_>, types: &mut [Type]) -> Result<()> {
         for of in types {
-            loop {
-                let mut wider = of.clone();
-                for permutation in self.generators() {
-                    let moved = self.moved_type(build, permutation, &wider)?;
-                    wider = build.join_types(&wider, &moved)?;
-                }
-                if super::layout::same(&wider, of) {
-                    break;
-                }
+            let mut wider = self.join_moved(build, of)?;
+            while !super::layout::same(&wider, of) {
                 *of = wider;
+                wider = self.join_moved(build, of)?;
             }
         }
         Ok(())
+    }
+
+    fn join_moved(&self, build: &mut Builder<'_>, of: &Type) -> Result<Type> {
+        let mut wider = of.clone();
+        for permutation in self.generators() {
+            let moved = self.moved_type(build, permutation, &wider)?;
+            wider = build.join_types(&wider, &moved)?;
+        }
+        Ok(wider)
     }
 
     fn moved_type(

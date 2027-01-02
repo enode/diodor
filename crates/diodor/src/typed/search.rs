@@ -14,6 +14,8 @@ use super::plan::Plan;
 use super::{Decline, Result};
 
 type Row<const L: usize> = [u64; L];
+/// Rows on their way to a shard, each with its hash.
+type Batch<const L: usize> = Vec<(u64, Row<L>)>;
 
 /// The top bit of a stored row's last word. The layout never uses it.
 const PRESENT: u64 = 1 << 63;
@@ -86,7 +88,7 @@ impl<const L: usize> Shard<L> {
         self.table = table;
     }
 
-    fn insert_all(&mut self, rows: &mut Vec<(u64, Row<L>)>) {
+    fn insert_all(&mut self, rows: &mut Batch<L>) {
         self.reserve(rows.len());
         for (hash, row) in rows.drain(..) {
             let at = Self::find(&self.table, &row, hash);
@@ -103,7 +105,7 @@ impl<const L: usize> Shard<L> {
 #[derive(Debug)]
 struct Worker<'c, const L: usize> {
     machine: Machine<'c>,
-    outgoing: Vec<Vec<(u64, Row<L>)>>,
+    outgoing: Vec<Batch<L>>,
     images: Vec<Row<L>>,
     generated: usize,
     distinct: usize,
@@ -124,7 +126,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl<const L: usize> Search<'_, L> {
-    fn send(&self, outgoing: &mut [Vec<(u64, Row<L>)>], shard: usize) {
+    fn send(&self, outgoing: &mut [Batch<L>], shard: usize) {
         lock(&self.shards[shard]).insert_all(&mut outgoing[shard]);
     }
 
@@ -173,7 +175,7 @@ impl<const L: usize> Search<'_, L> {
 
     fn collect(
         &self,
-        (outgoing, images): (&mut [Vec<(u64, Row<L>)>], &mut Vec<Row<L>>),
+        (outgoing, images): (&mut [Batch<L>], &mut Vec<Row<L>>),
         rows: &[Column; L],
         live: u64,
     ) {
