@@ -41,13 +41,11 @@ impl Builder<'_> {
     fn equal_parts(&mut self, a: &Val, b: &Val) -> Result<Node> {
         if let (Val::Const(a), Val::Const(b)) = (a, b) {
             self.meet([a, b])?;
-            return Ok(match self.native.eq(a, b) {
-                Ok(equal) => self.graph.truth(equal),
-                Err(_) => {
-                    self.even_failure()?;
-                    self.graph.fail()
-                }
-            });
+            if let Ok(equal) = self.native.eq(a, b) {
+                return Ok(self.graph.truth(equal));
+            }
+            self.even_failure()?;
+            return Ok(self.graph.fail());
         }
         match (a.shape(), b.shape()) {
             (Shape::Fail, _) | (_, Shape::Fail) => Ok(self.graph.fail()),
