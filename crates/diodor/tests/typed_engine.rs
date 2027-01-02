@@ -1113,3 +1113,111 @@ fn an_error_in_a_value_that_changes_shape_is_never_hidden() {
         changing(inv).assert_declined(inv, "", 75);
     }
 }
+
+/// Each of these was reported as a success once. The ordinary engine and TLC
+/// stop with the exit code.
+#[test]
+fn a_value_out_of_bounds_or_of_another_kind_is_not_hidden() {
+    let long = "<<1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1>>";
+    let long = format!(
+        "Init == x \\in {{<<1>>, {long}}}\nNext == x' = x\nInv == Len(x) = 17 => Len(x \\o x) = 0"
+    );
+    for (body, code) in [
+        // A sequence that gets longer than the table of lengths.
+        (
+            r"Init == x = <<>>
+Next == x' = x \o <<0>>
+Inv == Len(x) < 33",
+            12,
+        ),
+        (&long, 12),
+        // The length of a sequence that is known to be empty.
+        (
+            r"F(b) == IF b THEN <<1, 2>> ELSE <<>>
+Init == x \in {0, 1}
+Next == x' = x
+Inv == Len(F(x < 0)) = 2",
+            12,
+        ),
+        // An empty sequence that fails.
+        (
+            r"Ok(q) == q = <<>>
+Init == x \in {0, 1}
+Next == x' = x
+Inv == Ok(SubSeq(<<>>, 1, 1 \div x))",
+            75,
+        ),
+        // A condition that is tested again after another one.
+        (
+            r"Init == x \in {<<0, 0>>, <<1, 1>>, <<2, 0>>}
+Next == x' = x
+Inv == ~((2 \div x[1] = 1) /\ ((x[2] = 1) /\ (2 \div x[1] = 1)))",
+            75,
+        ),
+        // A model value is no set, and TLC does not say that it is not in this.
+        (
+            r"Init == x = m
+Next == x' = x
+Inv == ~(x \in SUBSET {1})",
+            75,
+        ),
+        // A sequence and a function of a model value.
+        (
+            r"Init == x \in {<<<<>>, <<>>>>, <<<<1>>, <<>>>>, <<<<1>>, m :> 1>>}
+Next == x' = x
+Inv == x[1] = <<1>> => x[1] # x[2]",
+            75,
+        ),
+        // A number in one state and one of two records in the next.
+        (
+            r"Init == x \in {<<0, [a |-> 1]>>, <<0, [b |-> 2]>>}
+Next == x' = <<x[2], x[2]>>
+Inv == x[1] = 0",
+            75,
+        ),
+    ] {
+        let body = module(&format!("CONSTANT m\nVARIABLE x\n{body}"));
+        let cfg = format!("{CFG}CONSTANT m = m\nINVARIANT Inv\n");
+        Spec::new(&body, &cfg).assert_declined(&body, "", code);
+    }
+}
+
+/// TLC compares the images of a state, and with them a sequence and a function
+/// of a model value.
+#[test]
+fn symmetric_functions_of_integers_and_of_model_values_are_declined() {
+    let body = r"CONSTANTS m1, m2
+VARIABLE g
+Sym == Permutations({m1, m2})
+Init == g = (m1 :> <<10, 20>>) @@ (m2 :> ((1 :> 10) @@ (m1 :> 20)))
+Next == g' = g";
+    let cfg = format!("{CFG}CONSTANTS m1 = m1 m2 = m2\nSYMMETRY Sym\n");
+    Spec::new(&module(body), &cfg).assert_declined(body, "", 75);
+}
+
+/// What `t` holds after its end must not depend on the sequence that it came
+/// from.
+#[test]
+fn a_missing_element_leaves_nothing_behind() {
+    let body = r"VARIABLES s, t
+Init == s \in {<<>>, <<1, 2>>} /\ t \in {<<0>>, <<1, 0>>, <<1, 2>>}
+Next == s' = s /\ IF Len(s) < 2 THEN t' = Append(s, 0) ELSE t' = t";
+    Spec::new(&module(body), CFG).assert_counts(body, 12, 6);
+}
+
+/// `(a :> 0) @@ (b :> 0)` and `(b :> 0) @@ (a :> 0)` are equal. With one worker
+/// the ordinary engine counted both if one state led to them.
+#[test]
+fn equal_functions_built_in_another_order_are_one_value() {
+    let body = r"CONSTANTS n1, n2, P, None
+VARIABLES opt, fun, log, cnt, own
+Init == opt = [p \in P |-> None] /\ fun = <<>> /\ log = <<>> /\ cnt = 0 /\ own = n1
+A == fun' = <<>> /\ log' = Append(log, 0) /\ UNCHANGED <<opt, cnt, own>>
+B == \E v \in P : fun' = (v :> Len(log)) @@ fun /\ cnt' = cnt + 1 /\ own' = v /\ UNCHANGED <<opt, log>>
+C == \E v \in P : log' = Append(log, 1) /\ fun' = (v :> 0) @@ fun /\ cnt' = cnt + 1 /\ UNCHANGED <<opt, own>>
+Next == A \/ B \/ C
+Con == cnt < 7 /\ Len(log) < 3";
+    let cfg =
+        format!("{CFG}CONSTRAINT Con\nCONSTANTS n1 = n1 n2 = n2 P = {{n1, n2}} None = None\n");
+    Spec::new(&module(body), &cfg).assert_counts(body, 1546, 309);
+}

@@ -257,10 +257,10 @@ impl<
         committed_rows: &mut usize,
     ) {
         let shard_bit = 1_u64 << ((hash >> 32) & 63);
-        let final_vacant = if had_candidate {
-            let Some(packer) = self.packed.as_deref() else {
-                return;
-            };
+        let Some(packer) = self.packed.as_deref() else {
+            return;
+        };
+        let final_vacant = if had_candidate || packer.has_extensional_alias() {
             match probe_prior_or_vacant_slice(&self.direct_visited, packer, hash, row) {
                 Ok(_) => {
                     self.generated += 1;

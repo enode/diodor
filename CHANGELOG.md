@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - The engine for safety checks tests for errors separately from the values, looks values up in denser tables and moves rows under symmetry with shifts, which takes less work for each state.
 
+### Fixed
+- With one worker, a state was counted twice if its predecessor led to it with two equal functions whose keys were added in another order, as in `(a :> 0) @@ (b :> 0)` and `(b :> 0) @@ (a :> 0)`.
+
 ## [0.3.1] - 2027-01-02
 
 ### Added
