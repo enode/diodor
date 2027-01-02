@@ -240,6 +240,14 @@ impl Graph {
         self.add(Op::After(first, node))
     }
 
+    /// The node whose value this one has, if its failures do not matter.
+    pub(super) fn bare(&self, mut node: Node) -> Node {
+        while let Op::After(_, value) = self.op(node) {
+            node = *value;
+        }
+        node
+    }
+
     pub(super) fn and(&mut self, a: Node, b: Node) -> Node {
         if self.is_false(a) || self.is_true(b) || a == b {
             return a;

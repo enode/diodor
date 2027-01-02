@@ -33,6 +33,8 @@ pub(super) struct Plan {
     pub(super) truth: Vec<bool>,
     /// Nodes whose words can need more than 64 bits.
     pub(super) wide: Vec<bool>,
+    /// Nodes that only add failures, and the one whose value they have.
+    pub(super) value_of: Vec<Node>,
     pub(super) leaves: Vec<Leaf>,
     pub(super) words: usize,
     pub(super) step: Step<Vec<(u32, Node)>>,
@@ -290,6 +292,13 @@ fn finish<'m, 'p>(
         .transpose()?;
     let (ops, name) = reachable(&compiler.build.graph, &step, &[&constraints, &invariants]);
     let (truth, wide) = forms(&ops, &layout.leaves);
+    let mut value_of = Vec::with_capacity(ops.len());
+    for (at, op) in ops.iter().enumerate() {
+        value_of.push(match op {
+            Op::After(_, value) if !truth[at] => value_of[value.index()],
+            _ => Node(u32::try_from(at).unwrap_or(u32::MAX)),
+        });
+    }
     let rename = |nodes: Vec<Node>| nodes.into_iter().map(|node| name[node.index()]).collect();
     Ok(Plan {
         step: rename_step(step, &name),
@@ -299,6 +308,7 @@ fn finish<'m, 'p>(
         ops,
         truth,
         wide,
+        value_of,
         words,
         initial,
         symmetry,

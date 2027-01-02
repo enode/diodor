@@ -494,6 +494,8 @@ impl Builder<'_> {
             }
         };
         if bits > 0 {
+            // The relation already stops where a value fails.
+            let node = self.graph.bare(node);
             if self.graph.op(node) != &Op::Leaf(*at) {
                 out.push((*at, node));
             }

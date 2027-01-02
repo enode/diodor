@@ -93,11 +93,13 @@ impl<'c> Machine<'c> {
     }
 
     fn low(&self, node: Node) -> &Column {
+        let node = self.plan.value_of[node.index()];
         self.low[node.index()].as_deref().unwrap_or(&ZEROS)
     }
 
     fn high(&self, node: Node) -> &Column {
         if self.plan.wide[node.index()] {
+            let node = self.plan.value_of[node.index()];
             self.high[node.index()].as_deref().unwrap_or(&ZEROS)
         } else {
             &ZEROS
@@ -221,6 +223,15 @@ impl<'c> Machine<'c> {
         if self.column_at[at] == self.block {
             return;
         }
+        if let Op::After(first, value) = &self.plan.ops[at]
+            && !self.plan.truth[at]
+        {
+            self.touch(*first);
+            self.column(*value);
+            self.fails[at] = self.fails(*first) | self.fails(*value);
+            self.column_at[at] = self.block;
+            return;
+        }
         let mut out = self.low[at].take().unwrap_or_else(|| Box::new(ZEROS));
         if self.plan.truth[at] {
             let mask = self.truth(node);
@@ -244,14 +255,9 @@ impl<'c> Machine<'c> {
         if let Op::Select(condition, a, b) = op {
             return self.compute_select((*condition, *a, *b), out, top);
         }
-        if let Op::After(a, _) = op {
-            self.touch(*a);
-        }
         let mut fails = 0;
         for operand in op.operands().into_iter().flatten() {
-            if !matches!(op, Op::After(first, _) if *first == operand) {
-                self.column(operand);
-            }
+            self.column(operand);
             fails |= self.fails(operand);
         }
         match op {
@@ -271,12 +277,6 @@ impl<'c> Machine<'c> {
                 each_pair(out, self.low(*a), self.low(*b), |a, b| {
                     a.wrapping_mul(size).wrapping_add(b)
                 });
-            }
-            Op::After(_, a) => {
-                out.copy_from_slice(self.low(*a));
-                if let Some(top) = top {
-                    top.copy_from_slice(self.high(*a));
-                }
             }
             Op::Meet(a, b) => self.bitwise(*a, *b, out, top, |a, b| a & b),
             Op::Join(a, b) => self.bitwise(*a, *b, out, top, |a, b| a | b),

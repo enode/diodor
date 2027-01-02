@@ -426,10 +426,7 @@ impl Builder<'_> {
             Val::Const(_) => None,
             Val::Fail => Some(self.graph.fail()),
             Val::Truth(node) | Val::Int(_, _, node) | Val::Atom(_, node) | Val::Set(_, node) => {
-                let yes = self.graph.truth(true);
-                self.graph
-                    .can_fail(*node)
-                    .then(|| self.graph.after(*node, yes))
+                self.node_failure(*node)
             }
             Val::Map(fields) => {
                 let mut all = None;
@@ -442,6 +439,19 @@ impl Builder<'_> {
             Val::Part(partial) => self.partial_failure(partial),
             Val::Either(choice) => self.choice_failure(choice),
         }
+    }
+
+    fn node_failure(&mut self, node: Node) -> Option<Node> {
+        if !self.graph.can_fail(node) {
+            return None;
+        }
+        if let Op::After(first, rest) = *self.graph.op(node) {
+            // Often the same for all the parts of a value.
+            let (first, rest) = (self.node_failure(first), self.node_failure(rest));
+            return self.either_failure(first, rest);
+        }
+        let yes = self.graph.truth(true);
+        Some(self.graph.after(node, yes))
     }
 
     pub(super) fn either_failure(&mut self, a: Option<Node>, b: Option<Node>) -> Option<Node> {

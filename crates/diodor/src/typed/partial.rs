@@ -568,7 +568,7 @@ impl Builder<'_> {
     /// Whether `value` is what the row already has from leaf `at` on.
     pub(super) fn is_kept(&self, of: &Type, value: &Val, at: &mut u32) -> bool {
         let mut leaf = |node: Node, bits: bool| {
-            let own = !bits || self.graph.op(node) == &Op::Leaf(*at);
+            let own = !bits || self.graph.op(self.graph.bare(node)) == &Op::Leaf(*at);
             *at += u32::from(bits);
             own
         };
@@ -620,7 +620,8 @@ impl Builder<'_> {
         out: &mut Vec<(u32, Node)>,
     ) -> Result<()> {
         let partial = self.partial(value)?;
-        let present = self.lift(partial.present, &partial.keys, keys)?;
+        let present = self.graph.bare(partial.present);
+        let present = self.lift(present, &partial.keys, keys)?;
         let mut same_keys = true;
         if keys.len() > 0 {
             same_keys = self.graph.op(present) == &Op::Leaf(*at);
