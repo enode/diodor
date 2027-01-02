@@ -178,20 +178,23 @@ fn check(provider: &ConfiguredProvider<'_, '_, '_, '_, '_>, options: Options) ->
     };
     // Guess bounds where the specification does not show any. A state outside
     // them fails like one with an error.
-    let mut guesses = GUESSES.iter();
-    loop {
+    let mut first = None;
+    for guess in GUESSES.map(Some).into_iter().chain([None]) {
         let result = match &plan {
             Ok(plan) => with_stack(|| run(plan, check_deadlock, pool.as_ref())),
             Err(decline) => Err(*decline),
         };
         let guessed = plan.as_ref().map_or(true, |plan| plan.guessed);
-        match (result, guesses.next()) {
-            (Err(_), Some(guess)) if guessed => {
-                plan = with_stack(|| inputs.prepare(provider, Some(*guess)));
-            }
-            (result, _) => return result,
+        let reason = match result {
+            Ok(counts) => return Ok(counts),
+            Err(reason) => *first.get_or_insert(reason),
+        };
+        if !guessed || guess.is_none() {
+            return Err(reason);
         }
+        plan = with_stack(|| inputs.prepare(provider, guess));
     }
+    Err(first.unwrap_or(Decline("bounds")))
 }
 
 /// Compilation recurses with the specification's expressions, and evaluation

@@ -138,6 +138,11 @@ impl Val {
         match self {
             Self::Set(universe, _) => universe.origin.converts(),
             Self::Map(fields) => fields.values.iter().any(Self::holds_computed_converting),
+            Self::Part(partial) => {
+                let mut values = partial.values.iter();
+                values.any(Self::holds_computed_converting)
+            }
+            Self::Either(choice) => choice.parts.iter().any(Self::holds_computed_converting),
             _ => false,
         }
     }
