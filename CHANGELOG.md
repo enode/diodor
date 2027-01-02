@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- The engine for safety checks supports sequences that change length, with `Append`, `Head`, `Tail`, `\o`, `SubSeq` and `SelectSeq`; functions whose domain changes, with `@@` and `:>`; variables that hold a number in one state and a string, a tuple or a record of another shape in another; integers that only a state constraint bounds; `SUBSET S` in a quantifier where `S` depends on the state; and division by a value that is tested first. These specifications used the ordinary engine.
+
+### Changed
+- The engine for safety checks tests for errors separately from the values, looks values up in denser tables and moves rows under symmetry with shifts, which takes less work for each state.
+
 ## [0.3.1] - 2027-01-02
 
 ### Added
