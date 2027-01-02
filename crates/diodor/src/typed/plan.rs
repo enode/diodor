@@ -10,6 +10,7 @@ use super::action::Step;
 use super::compile::{Compiler, Place, Successor};
 use super::graph::{Graph, Node, Op, Word, high, to_int};
 use super::layout::{Layout, Leaf, Type, clamp, encode, same, widen};
+use super::lookup::Lookup;
 use super::scope::Scope;
 use super::symmetry::{Group, RowGroup};
 use super::value::Val;
@@ -33,6 +34,8 @@ pub(super) struct Plan {
     pub(super) truth: Vec<bool>,
     /// Nodes whose words can need more than 64 bits.
     pub(super) wide: Vec<bool>,
+    /// The tables of the nodes that look up a value.
+    pub(super) lookups: Vec<Option<Lookup>>,
     /// Nodes that only add failures, and the one whose value they have.
     pub(super) value_of: Vec<Node>,
     pub(super) leaves: Vec<Leaf>,
@@ -292,6 +295,11 @@ fn finish<'m, 'p>(
         .transpose()?;
     let (ops, name) = reachable(&compiler.build.graph, &step, &[&constraints, &invariants]);
     let (truth, wide) = forms(&ops, &layout.leaves);
+    let lookup = |op: &Op| match op {
+        Op::Table(_, entries) => Some(Lookup::new(entries)),
+        _ => None,
+    };
+    let lookups = ops.iter().map(lookup).collect();
     let mut value_of = Vec::with_capacity(ops.len());
     for (at, op) in ops.iter().enumerate() {
         value_of.push(match op {
@@ -308,6 +316,7 @@ fn finish<'m, 'p>(
         ops,
         truth,
         wide,
+        lookups,
         value_of,
         words,
         initial,

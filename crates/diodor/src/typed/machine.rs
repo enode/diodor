@@ -8,6 +8,7 @@
 use super::action::Step;
 use super::graph::{Arith, Node, Op, high, low, remap_bits};
 use super::layout::Leaf;
+use super::lookup::blend;
 use super::plan::Plan;
 use super::times::MAX_TIMES;
 
@@ -292,7 +293,11 @@ impl<'c> Machine<'c> {
                     fails |= mask_of(out, |word| i32::try_from(word.cast_signed()).is_err());
                 }
             }
-            Op::Table(a, table) => fails |= self.look_up(*a, table, out, top),
+            Op::Table(a, _) => {
+                if let Some(table) = &plan.lookups[at] {
+                    fails |= table.run(self.low(*a), out, top);
+                }
+            }
             Op::Remap(a, positions) => self.remap(*a, positions, out, top),
             _ => {
                 out.fill(0);
@@ -319,15 +324,9 @@ impl<'c> Machine<'c> {
             fails |= !mask & self.fails(b);
         }
         // A side that is not computed here is not read below either.
-        let blend = |out: &mut Column, a: &Column, b: &Column| {
-            for (position, ((out, a), b)) in out.iter_mut().zip(a).zip(b).enumerate() {
-                let all = 0_u64.wrapping_sub((mask >> position) & 1);
-                *out = (a & all) | (b & !all);
-            }
-        };
-        blend(out, self.low(a), self.low(b));
+        blend(mask, self.low(a), self.low(b), out);
         if let Some(top) = top {
-            blend(top, self.high(a), self.high(b));
+            blend(mask, self.high(a), self.high(b), top);
         }
         fails
     }
@@ -376,30 +375,6 @@ impl<'c> Machine<'c> {
             Arith::Div => each_pair(out, a, b, floor(i64::wrapping_div_euclid)),
             Arith::Mod => each_pair(out, a, b, floor(i64::wrapping_rem_euclid)),
         }
-    }
-
-    fn look_up(
-        &self,
-        index: Node,
-        table: &[Option<u128>],
-        out: &mut Column,
-        mut top: Option<&mut Column>,
-    ) -> Mask {
-        let mut fails = 0;
-        for (position, index) in self.low(index).iter().enumerate() {
-            let entry = usize::try_from(*index)
-                .ok()
-                .and_then(|index| table.get(index).copied().flatten());
-            if entry.is_none() {
-                fails |= 1 << position;
-            }
-            let word = entry.unwrap_or(0);
-            out[position] = low(word);
-            if let Some(top) = &mut top {
-                top[position] = high(word);
-            }
-        }
-        fails
     }
 
     fn remap(&self, set: Node, positions: &[u8], out: &mut Column, mut top: Option<&mut Column>) {

@@ -21,6 +21,7 @@ mod expr;
 mod graph;
 mod keys;
 mod layout;
+mod lookup;
 mod machine;
 mod member;
 mod partial;
