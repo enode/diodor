@@ -90,8 +90,8 @@ struct Compiled {
 pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Draft> {
     let mut compiler = Compiler::new(subject.model, subject.native, subject.group);
     if let Some(guess) = subject.guess {
-        compiler.build.longest = guess.length;
-        compiler.build.bits = Some(guess.bits);
+        compiler.build.bounds.longest = guess.length;
+        compiler.build.bounds.bits = Some(guess.bits);
     }
     let mut types = initial_types(&mut compiler, subject.initial)?;
     if let Some(group) = subject.group {
@@ -120,7 +120,7 @@ pub(super) fn compile(subject: &Subject<'_, '_, '_>) -> Result<Draft> {
             for (new, old) in grown.iter_mut().zip(&types) {
                 widen(new, old, &constants);
                 compiler.build.lengthen(new, old)?;
-                if let Some(bits) = compiler.build.bits {
+                if let Some(bits) = compiler.build.bounds.bits {
                     clamp(new, bits);
                 }
             }
@@ -207,12 +207,12 @@ fn compile_round<'m, 'p>(
             Ok(Step::Emit(writes.unwrap_or_default()))
         })
     })?;
-    let compiled = Compiled {
+    let relation = Compiled {
         is_complete,
         step,
         layout,
     };
-    Ok((compiled, grown))
+    Ok((relation, grown))
 }
 
 /// The writes of a successor, or nothing if it does not fit the types.
@@ -230,8 +230,8 @@ fn emit(
             .ok_or(Decline("successor that leaves a variable unassigned"))?;
         let own = compiler.build.type_of(value)?;
         let mut joined = compiler.build.join_types(&grown[slot], &own)?;
-        if let Some(bits) = compiler.build.bits {
-            compiler.build.guessed |= clamp(&mut joined, bits);
+        if let Some(bits) = compiler.build.bounds.bits {
+            compiler.build.bounds.guessed |= clamp(&mut joined, bits);
         }
         let fits = same(&joined, &types[slot]);
         grown[slot] = joined;
@@ -267,6 +267,24 @@ fn compared_constants(graph: &Graph) -> Vec<i64> {
     constants
 }
 
+/// Decline what compiled into something that TLC evaluates in another way.
+fn check(compiler: &mut Compiler<'_, '_, '_>) -> Result<()> {
+    compiler.within_limits()?;
+    if compiler.build.converts && compiler.build.mixes {
+        return Err(Decline("test against a set that TLC does not list"));
+    }
+    if !compiler.build.wrong_kinds.is_empty() {
+        return Err(Decline("operand of several kinds"));
+    }
+    if compiler.uneven {
+        return Err(Decline("model values that are not treated alike"));
+    }
+    if compiler.printed() {
+        return Err(Decline("constant that prints"));
+    }
+    Ok(())
+}
+
 fn finish<'m, 'p>(
     mut compiler: Compiler<'m, 'p, '_>,
     subject: &Subject<'m, 'p, '_>,
@@ -284,19 +302,7 @@ fn finish<'m, 'p>(
         .iter()
         .map(|selection| &selection.predicate);
     let invariants = conditions(&mut compiler, invariants)?;
-    compiler.within_limits()?;
-    if compiler.build.converts && compiler.build.mixes {
-        return Err(Decline("test against a set that TLC does not list"));
-    }
-    if !compiler.build.wrong_kinds.is_empty() {
-        return Err(Decline("operand of several kinds"));
-    }
-    if compiler.uneven {
-        return Err(Decline("model values that are not treated alike"));
-    }
-    if compiler.printed() {
-        return Err(Decline("constant that prints"));
-    }
+    check(&mut compiler)?;
     let words = layout.words();
     let initial = rows(types, &layout.leaves, words, subject.initial);
     let initial = initial.ok_or(Decline("initial state"))?;
@@ -337,7 +343,7 @@ fn finish<'m, 'p>(
         words,
         initial,
         symmetry,
-        guessed: compiler.build.guessed,
+        guessed: compiler.build.bounds.guessed,
     })
 }
 
@@ -436,9 +442,8 @@ fn forms(ops: &[Op], leaves: &[Leaf]) -> (Vec<bool>, Vec<bool>) {
             Op::And(..) | Op::Or(..) | Op::Not(_) | Op::Eq(..) | Op::Less(..) | Op::Bit(..) => true,
             Op::Select(_, a, b) => {
                 let (one, other): (bool, bool) = (truth[a.index()], truth[b.index()]);
-                (one && other)
-                    || (one && is_truth(&ops[b.index()]))
-                    || (other && is_truth(&ops[a.index()]))
+                let (two, both) = (other || is_truth(&ops[b.index()]), one && other);
+                both || (one && two) || (other && is_truth(&ops[a.index()]))
             }
             _ => false,
         });

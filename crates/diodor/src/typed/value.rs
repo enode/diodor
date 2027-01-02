@@ -165,6 +165,17 @@ pub(super) struct Fact {
     pub(super) high: i64,
 }
 
+/// How large values can get that the specification does not bound.
+#[derive(Debug)]
+pub(super) struct Bounds {
+    /// Longest sequence. A state that needs a longer one fails.
+    pub(super) longest: usize,
+    /// Bits of an integer. A state that needs more fails.
+    pub(super) bits: Option<u32>,
+    /// Whether a value outside the bounds fails somewhere.
+    pub(super) guessed: bool,
+}
+
 /// Builds values on a graph.
 #[derive(Debug)]
 pub(super) struct Builder<'n> {
@@ -184,13 +195,7 @@ pub(super) struct Builder<'n> {
     pub(super) consulted: Vec<Node>,
     /// Values being computed that will be reused.
     pub(super) recording: usize,
-    /// Longest sequence. A state that needs a longer one fails.
-    pub(super) longest: usize,
-    /// Bits of an integer that the specification does not bound. A state that
-    /// needs more fails.
-    pub(super) bits: Option<u32>,
-    /// Whether a value outside a guessed bound fails somewhere.
-    pub(super) guessed: bool,
+    pub(super) bounds: Bounds,
     /// Fail where an operand is of another kind than the operator needs.
     pub(super) wrong_kinds: Vec<Node>,
 }
@@ -565,7 +570,7 @@ impl Builder<'_> {
     /// listing them.
     pub(super) fn count_cases(&mut self, value: &Val) -> usize {
         match value {
-            Val::Const(_) => 1,
+            Val::Const(_) | Val::Fail => 1,
             Val::Truth(_) => 2,
             Val::Int(low, high, node) => {
                 let (low, high) = self.narrowed(*low, *high, *node);
@@ -593,7 +598,6 @@ impl Builder<'_> {
             Val::Either(choice) => choice.parts.iter().fold(0, |count: usize, part| {
                 count.saturating_add(self.count_cases(part))
             }),
-            Val::Fail => 1,
         }
     }
 

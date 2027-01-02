@@ -11,7 +11,7 @@ use diodor_values::{Kind, ModelPermutation, Native, Value, ValueKey};
 use super::graph::{Graph, Node, Op, to_int};
 use super::scope::{Binding, Flags, Info, Lazy, Scope, declaration, declared_flags, find};
 use super::symmetry::Group;
-use super::value::{Builder, Fact, Memo, Shape, Val};
+use super::value::{Bounds, Builder, Fact, Memo, Shape, Val};
 use super::{Decline, Result};
 
 /// Compilation steps before a specification is left to the ordinary engine, for
@@ -121,9 +121,11 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 symmetric: group.is_some(),
                 consulted: Vec::new(),
                 recording: 0,
-                longest: super::partial::MAX_LENGTH,
-                bits: None,
-                guessed: false,
+                bounds: Bounds {
+                    longest: super::partial::MAX_LENGTH,
+                    bits: None,
+                    guessed: false,
+                },
                 wrong_kinds: Vec::new(),
             },
             variables: Vec::new(),
@@ -150,7 +152,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
         self.build.facts.clear();
         // A set that is empty so far can get elements in a later round.
         self.build.mixes = false;
-        self.build.guessed = false;
+        self.build.bounds.guessed = false;
         self.build.wrong_kinds.clear();
         self.uneven = false;
         self.globals.clear();

@@ -232,9 +232,13 @@ pub(super) fn clamp(of: &mut Type, bits: u32) -> bool {
             *high = *low + size - 1;
             true
         }
-        Type::Map(_, parts) | Type::Part(_, parts, _) | Type::Either(parts) => parts
-            .iter_mut()
-            .fold(false, |any, part| clamp(part, bits) || any),
+        Type::Map(_, parts) | Type::Part(_, parts, _) | Type::Either(parts) => {
+            let mut any = false;
+            for part in parts {
+                any |= clamp(part, bits);
+            }
+            any
+        }
         _ => false,
     }
 }

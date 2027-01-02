@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use diodor_values::{ModelPermutation, Native, SymmetryGroup, Value};
+use diodor_values::{ModelPermutation, ModelType, Native, SymmetryGroup, Value};
 
 use super::layout::{Leaf, Type, leaf_count};
 use super::value::{Builder, Universe};
@@ -100,9 +100,30 @@ impl Group {
                 *of = wider;
                 wider = self.join_moved(build, of)?;
             }
+            if !Self::is_ordered(of) {
+                return Err(Decline("symmetric values of several kinds"));
+            }
             self.reserve_blank(build, of, false)?;
         }
         Ok(())
+    }
+
+    /// Whether TLC can order all values of the type. It orders the images of a
+    /// state, and stops where that compares a string with a number. A model value
+    /// without a type can be compared with everything.
+    fn is_ordered(of: &Type) -> bool {
+        match of {
+            Type::Map(_, parts) | Type::Part(_, parts, _) => parts.iter().all(Self::is_ordered),
+            Type::Either(parts) => match &parts[..] {
+                [Type::Atom(names), other] => {
+                    let mut names = names.values.iter();
+                    names.all(|name| name.model_type() == Some(ModelType::Untyped))
+                        && Self::is_ordered(other)
+                }
+                _ => false,
+            },
+            _ => true,
+        }
     }
 
     /// Give values that can be missing a first value that no permutation moves,
@@ -259,6 +280,8 @@ struct Relation<'a> {
     words: usize,
 }
 
+const OTHER: Decline = Decline("symmetric parts of different types");
+
 impl Relation<'_> {
     fn add(
         &self,
@@ -266,7 +289,6 @@ impl Relation<'_> {
         (to, to_at): (&Type, usize),
         out: &mut Vec<Table>,
     ) -> Result<()> {
-        const OTHER: Decline = Decline("symmetric parts of different types");
         let image = |value: &Value| self.group.image(self.permutation, self.native, value);
         match (from, to) {
             (Type::Map(keys, parts), Type::Map(others, theirs)) => {
@@ -282,36 +304,12 @@ impl Relation<'_> {
                 return Ok(());
             }
             (Type::Either(parts), Type::Either(theirs)) if parts.len() == theirs.len() => {
-                let bits = usize::try_from(self.leaves[at].width).unwrap_or(0);
-                for bit in 0..bits {
-                    self.move_bit((at, bit), (to_at, bit), out);
-                }
-                let (mut from, mut to) = (at + 1, to_at + 1);
-                for (part, other) in parts.iter().zip(theirs) {
-                    if !self.keeps_blank(part, other)? {
-                        return Err(Decline("symmetric values of several kinds"));
-                    }
-                    self.add((part, from), (other, to), out)?;
-                    from += leaf_count(part);
-                    to += leaf_count(other);
-                }
-                return Ok(());
+                return self.add_kinds((parts, at), (theirs, to_at), out);
             }
             (Type::Part(keys, parts, _), Type::Part(others, theirs, _))
                 if keys.len() == others.len() =>
             {
-                let mut from = at + usize::from(keys.len() > 0);
-                for (bit, (key, part)) in keys.values.iter().zip(parts).enumerate() {
-                    let to = others.position(&image(key)?).ok_or(OTHER)?;
-                    self.move_bit((at, bit), (to_at, to), out);
-                    if !self.keeps_blank(part, &theirs[to])? {
-                        return Err(Decline("symmetric values that can be missing"));
-                    }
-                    let before: usize = theirs[..to].iter().map(leaf_count).sum();
-                    self.add((part, from), (&theirs[to], to_at + 1 + before), out)?;
-                    from += leaf_count(part);
-                }
-                return Ok(());
+                return self.add_partial((keys, parts, at), (others, theirs, to_at), out);
             }
             (Type::Set(universe), Type::Set(other)) if universe.len() == other.len() => {
                 for (bit, value) in universe.values.iter().enumerate() {
@@ -345,6 +343,51 @@ impl Relation<'_> {
         let bits = usize::try_from(self.leaves[at].width).unwrap_or(0);
         for bit in 0..bits {
             self.move_bit((at, bit), (to_at, bit), out);
+        }
+        Ok(())
+    }
+
+    /// Values of several kinds, which keep their kind.
+    fn add_kinds(
+        &self,
+        (parts, at): (&[Type], usize),
+        (theirs, to_at): (&[Type], usize),
+        out: &mut Vec<Table>,
+    ) -> Result<()> {
+        let bits = usize::try_from(self.leaves[at].width).unwrap_or(0);
+        for bit in 0..bits {
+            self.move_bit((at, bit), (to_at, bit), out);
+        }
+        let (mut from, mut to) = (at + 1, to_at + 1);
+        for (part, other) in parts.iter().zip(theirs) {
+            if !self.keeps_blank(part, other)? {
+                return Err(Decline("symmetric values of several kinds"));
+            }
+            self.add((part, from), (other, to), out)?;
+            from += leaf_count(part);
+            to += leaf_count(other);
+        }
+        Ok(())
+    }
+
+    /// A function whose keys can be missing.
+    fn add_partial(
+        &self,
+        (keys, parts, at): (&Universe, &[Type], usize),
+        (others, theirs, to_at): (&Universe, &[Type], usize),
+        out: &mut Vec<Table>,
+    ) -> Result<()> {
+        let mut from = at + usize::from(keys.len() > 0);
+        for (bit, (key, part)) in keys.values.iter().zip(parts).enumerate() {
+            let key = self.group.image(self.permutation, self.native, key)?;
+            let to = others.position(&key).ok_or(OTHER)?;
+            self.move_bit((at, bit), (to_at, to), out);
+            if !self.keeps_blank(part, &theirs[to])? {
+                return Err(Decline("symmetric values that can be missing"));
+            }
+            let before: usize = theirs[..to].iter().map(leaf_count).sum();
+            self.add((part, from), (&theirs[to], to_at + 1 + before), out)?;
+            from += leaf_count(part);
         }
         Ok(())
     }

@@ -873,7 +873,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             return self.build.map(keys, values);
         }
         let counts = self.counts_from_one(bounds, at)?;
-        self.partial_function(keys, (presence, values), (failure, counts))
+        self.partial_function(&keys, (presence, values), (failure, counts))
     }
 
     /// Whether the bounds are `1..n` or the domain of a sequence, which makes a
@@ -897,11 +897,11 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
     /// A function whose domain depends on the state.
     fn partial_function(
         &mut self,
-        keys: Vec<Value>,
+        keys: &[Value],
         (presence, values): (Vec<Node>, Vec<Val>),
         (failure, counts): (Option<Node>, bool),
     ) -> Result<Val> {
-        let universe = self.build.universe(keys.clone())?;
+        let universe = self.build.universe(keys.to_vec())?;
         super::value::full_mask(universe.len())?;
         let mut ordered: Vec<Option<Val>> = vec![None; universe.len()];
         let none = self.build.graph.constant(0);

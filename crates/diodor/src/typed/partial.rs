@@ -36,7 +36,7 @@ pub(super) fn numbered(keys: &[Value]) -> bool {
     keys.all(|(position, key)| key.as_int() == Some(position))
 }
 
-fn is_function(value: &Value) -> bool {
+const fn is_function(value: &Value) -> bool {
     matches!(value.kind(), Kind::Function | Kind::Tuple | Kind::Record)
 }
 
@@ -205,9 +205,9 @@ impl Builder<'_> {
         };
         let keys = self.merge(&x.keys, &y.keys)?;
         full_mask(keys.len())?;
-        let p = self.lift(x.present, &x.keys, &keys)?;
-        let q = self.lift(y.present, &y.keys, &keys)?;
-        let same = self.graph.eq(p, q);
+        let first = self.lift(x.present, &x.keys, &keys)?;
+        let second = self.lift(y.present, &y.keys, &keys)?;
+        let same = self.graph.eq(first, second);
         let mut parts = Vec::with_capacity(x.values.len());
         for (at, (key, value)) in x.keys.values.iter().zip(&x.values).enumerate() {
             let Some(other) = y.keys.position(key) else {
@@ -228,8 +228,8 @@ impl Builder<'_> {
         let (x, y) = (self.partial(a)?, self.partial(b)?);
         let keys = self.merge(&x.keys, &y.keys)?;
         full_mask(keys.len())?;
-        let p = self.lift(x.present, &x.keys, &keys)?;
-        let q = self.lift(y.present, &y.keys, &keys)?;
+        let first = self.lift(x.present, &x.keys, &keys)?;
+        let second = self.lift(y.present, &y.keys, &keys)?;
         let mut values = Vec::with_capacity(keys.len());
         for key in &keys.values {
             let one = x.keys.position(key).map(|at| &x.values[at]);
@@ -239,7 +239,7 @@ impl Builder<'_> {
                 (one, other) => one.or(other).cloned().unwrap_or(Val::Fail),
             });
         }
-        let present = self.graph.select(condition, p, q);
+        let present = self.graph.select(condition, first, second);
         self.build_partial(Partial {
             keys,
             present,
@@ -314,7 +314,7 @@ impl Builder<'_> {
     }
 
     /// Whether the value is always a function.
-    pub(super) fn is_function(&self, value: &Val) -> bool {
+    pub(super) fn is_function(value: &Val) -> bool {
         match value {
             Val::Atom(universe, _) => universe.values.iter().all(is_function),
             Val::Map(_) | Val::Part(_) => true,
@@ -376,7 +376,9 @@ impl Builder<'_> {
                 }
             }
             (Type::Part(keys, parts, true), Type::Part(old, ..)) if keys.len() > old.len() => {
-                let length = (keys.len() + 1).next_power_of_two().min(self.longest);
+                let length = (keys.len() + 1)
+                    .next_power_of_two()
+                    .min(self.bounds.longest);
                 let Some(last) = parts.last().cloned() else {
                     return Ok(());
                 };
@@ -420,7 +422,7 @@ impl Builder<'_> {
 
     pub(super) fn append(&mut self, sequence: &Val, value: &Val) -> Result<Val> {
         let (old, (low, high, length)) = self.sequence(sequence)?;
-        let keys = self.positions((high + 1).min(self.longest))?;
+        let keys = self.positions((high + 1).min(self.bounds.longest))?;
         let mut values = Vec::with_capacity(keys.len());
         for at in 0..keys.len() {
             values.push(match old.values.get(at) {
@@ -442,7 +444,7 @@ impl Builder<'_> {
             });
         }
         let is_blank = old.is_blank && keys.len() == old.keys.len();
-        self.guessed |= high >= self.longest;
+        self.bounds.guessed |= high >= self.bounds.longest;
         // A bit past the end is never set, as the length has an upper bound.
         let up = |at: usize| u8::try_from((at + 1).min(keys.len() - 1)).unwrap_or(0);
         let up: Arc<[u8]> = (0..old.keys.len()).map(up).collect();
@@ -456,10 +458,12 @@ impl Builder<'_> {
             is_blank,
         };
         let result = self.build_partial(partial)?;
-        if high < self.longest {
+        if high < self.bounds.longest {
             return Ok(result);
         }
-        let most = self.graph.int(i64::try_from(self.longest).unwrap_or(0));
+        let most = self
+            .graph
+            .int(i64::try_from(self.bounds.longest).unwrap_or(0));
         let fits = self.graph.less(length, most);
         self.only_where(fits, &result)
     }
@@ -489,8 +493,8 @@ impl Builder<'_> {
         let (x, y) = (self.partial(a)?, self.partial(b)?);
         let keys = self.merge(&x.keys, &y.keys)?;
         full_mask(keys.len())?;
-        let p = self.lift(x.present, &x.keys, &keys)?;
-        let q = self.lift(y.present, &y.keys, &keys)?;
+        let first = self.lift(x.present, &x.keys, &keys)?;
+        let second = self.lift(y.present, &y.keys, &keys)?;
         let mut values = Vec::with_capacity(keys.len());
         for key in &keys.values {
             let one = x.keys.position(key);
@@ -504,7 +508,7 @@ impl Builder<'_> {
                 (None, other) => other.cloned().ok_or(Decline("function key"))?,
             });
         }
-        let present = self.graph.join(p, q);
+        let present = self.graph.join(first, second);
         self.build_partial(Partial {
             present,
             keys,
@@ -542,8 +546,8 @@ impl Builder<'_> {
 
     /// The `present` bits for each length up to `most`. Longer ones fail.
     fn prefix(&mut self, length: Node, most: usize) -> Result<Node> {
-        self.guessed |= most > self.longest;
-        let masks = (0..=most.min(self.longest)).map(|length| full_mask(length).map(Some));
+        self.bounds.guessed |= most > self.bounds.longest;
+        let masks = (0..=most.min(self.bounds.longest)).map(|length| full_mask(length).map(Some));
         let masks = masks.collect::<Result<_>>()?;
         Ok(self.graph.table(length, masks))
     }
@@ -551,7 +555,7 @@ impl Builder<'_> {
     pub(super) fn concatenate(&mut self, a: &Val, b: &Val) -> Result<Val> {
         let (x, (low, high, length)) = self.sequence(a)?;
         let (y, (_, more, other)) = self.sequence(b)?;
-        let keys = self.positions((high + more).min(self.longest))?;
+        let keys = self.positions((high + more).min(self.bounds.longest))?;
         let mut values = Vec::with_capacity(keys.len());
         for at in 0..keys.len() {
             let mut value = Val::Fail;
@@ -585,14 +589,14 @@ impl Builder<'_> {
 
     pub(super) fn sub_sequence(&mut self, sequence: &Val, from: &Val, to: &Val) -> Result<Val> {
         let (own, (_, high, length)) = self.sequence(sequence)?;
-        let ((least, most, first), (_, end, last)) = (self.int(from)?, self.int(to)?);
-        let longest = i64::try_from(high).unwrap_or(0).min(end - least.max(1) + 1);
+        let ((low, most, first), (_, end, last)) = (self.int(from)?, self.int(to)?);
+        let longest = i64::try_from(high).unwrap_or(0).min(end - low.max(1) + 1);
         let longest = usize::try_from(longest.max(0)).unwrap_or(0);
         let keys = self.positions(longest)?;
         let mut values = Vec::with_capacity(longest);
         for at in 0..longest {
             let mut value = Val::Fail;
-            for start in least.max(1)..=most.min(i64::try_from(high).unwrap_or(0)) {
+            for start in low.max(1)..=most.min(i64::try_from(high).unwrap_or(0)) {
                 let source = usize::try_from(start - 1).unwrap_or(usize::MAX);
                 if let Some(theirs) = own.values.get(source.saturating_add(at)) {
                     let word = self.graph.int(start);

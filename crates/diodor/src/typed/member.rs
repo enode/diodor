@@ -272,6 +272,56 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
         Ok(self.build.guarded_node(failure, node))
     }
 
+    /// The test of each kind that the item can be, if there are several.
+    fn member_pieces(
+        &mut self,
+        item: &Val,
+        set: &'m Expr<'p>,
+        at: &Place<'m, 'p>,
+    ) -> Result<Option<Node>> {
+        if !matches!(item, Val::Either(_) | Val::Atom(..)) {
+            return Ok(None);
+        }
+        let pieces = self.build.pieces(item)?;
+        if pieces.len() < 2 {
+            return Ok(None);
+        }
+        // TLC only tests what it has to.
+        let mut parts = Vec::with_capacity(pieces.len());
+        for (here, piece) in pieces {
+            parts.push((here, self.member_settled(&piece, set, at)?));
+        }
+        Ok(Some(self.build.quantify(&parts, false)))
+    }
+
+    fn member_strings(&mut self, item: &Val) -> Result<Node> {
+        let cases = self.build.cases(item, super::value::MAX_CASES);
+        if cases.is_none_or(|(all, _)| all.iter().any(|one| one.kind() != Kind::String)) {
+            return Err(Decline("STRING membership of another value"));
+        }
+        Ok(self.build.graph.truth(true))
+    }
+
+    fn member_combined(
+        &mut self,
+        item: &Val,
+        operator: OperatorKind,
+        (left, right): (&'m Expr<'p>, &'m Expr<'p>),
+        at: &Place<'m, 'p>,
+    ) -> Result<Node> {
+        let a = self.member_settled(item, left, at)?;
+        let b = self.member_settled(item, right, at)?;
+        let yes = self.build.graph.truth(true);
+        Ok(match operator {
+            OperatorKind::Union => self.build.quantify(&[(yes, a), (yes, b)], false),
+            OperatorKind::Intersect => self.build.quantify(&[(yes, a), (yes, b)], true),
+            _ => {
+                let outside = self.build.graph.not(b);
+                self.build.quantify(&[(yes, a), (yes, outside)], true)
+            }
+        })
+    }
+
     fn member_settled(
         &mut self,
         item: &Val,
@@ -282,16 +332,8 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             let set = self.expression(set, at)?;
             return self.build.member(item, &set);
         };
-        if let Val::Either(_) | Val::Atom(..) = item {
-            let pieces = self.build.pieces(item)?;
-            if pieces.len() > 1 {
-                // TLC only tests what it has to.
-                let mut parts = Vec::with_capacity(pieces.len());
-                for (here, piece) in pieces {
-                    parts.push((here, self.member_settled(&piece, set, at)?));
-                }
-                return Ok(self.build.quantify(&parts, false));
-            }
+        if let Some(node) = self.member_pieces(item, set, at)? {
+            return Ok(node);
         }
         let is_other = matches!(
             special,
@@ -303,7 +345,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 | Special::Subsets(_)
                 | Special::Sequences(_)
         );
-        if is_other && item.shape() == Shape::Atom && !self.build.is_function(item) {
+        if is_other && item.shape() == Shape::Atom && !Builder::is_function(item) {
             // A model value is in none of these, and TLC converts nothing else.
             let integer = Val::Const(Value::int(0));
             return Ok(self.build.unlike(item, &integer));
@@ -314,17 +356,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
             Special::Tuples(factors) => self.member_tuples(item, factors, &place),
             Special::Subsets(set) => self.subset_settled(item, set, &place),
             Special::Combined(operator, left, right) => {
-                let a = self.member_settled(item, left, &place)?;
-                let b = self.member_settled(item, right, &place)?;
-                let (yes, graph) = (self.build.graph.truth(true), &mut self.build.graph);
-                Ok(match operator {
-                    OperatorKind::Union => self.build.quantify(&[(yes, a), (yes, b)], false),
-                    OperatorKind::Intersect => self.build.quantify(&[(yes, a), (yes, b)], true),
-                    _ => {
-                        let outside = graph.not(b);
-                        self.build.quantify(&[(yes, a), (yes, outside)], true)
-                    }
-                })
+                self.member_combined(item, operator, (left, right), &place)
             }
             Special::Filter(bound, predicate) => {
                 let inside = self.member_settled(item, &bound.domain, &place)?;
@@ -350,13 +382,7 @@ impl<'m, 'p> Compiler<'m, 'p, '_> {
                 Ok(self.build.graph.truth(true))
             }
             Special::Naturals => self.build.within(item, 0, INT.1),
-            Special::Strings => {
-                let cases = self.build.cases(item, super::value::MAX_CASES);
-                if cases.is_none_or(|(all, _)| all.iter().any(|v| v.kind() != Kind::String)) {
-                    return Err(Decline("STRING membership of another value"));
-                }
-                Ok(self.build.graph.truth(true))
-            }
+            Special::Strings => self.member_strings(item),
         }
     }
 
