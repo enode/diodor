@@ -17,12 +17,12 @@ use super::{Decline, Result};
 
 /// Steps of the next-state relation for one state.
 #[derive(Debug)]
-pub(super) enum Step<L> {
+pub(super) enum Step<L, C = Node> {
     All(Vec<Self>),
     /// Continue where the node holds.
-    When(Node, Box<Self>),
+    When(C, Box<Self>),
     /// Generate everything as many times as the node says.
-    Times(Node, Box<Self>),
+    Times(C, Box<Self>),
     /// Generate a successor.
     Emit(L),
 }
@@ -51,6 +51,20 @@ impl<L> Step<L> {
                 Self::All(flat)
             }
             None => Self::none(),
+        }
+    }
+}
+
+impl Step<Vec<(u32, Node)>> {
+    /// Call `each` for every node that is used directly.
+    pub(super) fn each_node(&self, each: &mut impl FnMut(Node)) {
+        match self {
+            Self::All(steps) => steps.iter().for_each(|step| step.each_node(each)),
+            Self::When(node, step) | Self::Times(node, step) => {
+                each(*node);
+                step.each_node(each);
+            }
+            Self::Emit(writes) => writes.iter().for_each(|(_, node)| each(*node)),
         }
     }
 }

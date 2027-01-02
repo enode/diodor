@@ -28,6 +28,7 @@ mod partial;
 mod plan;
 mod scope;
 mod search;
+mod separate;
 mod symmetry;
 mod times;
 mod value;

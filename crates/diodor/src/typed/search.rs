@@ -146,17 +146,17 @@ impl<const L: usize> Search<'_, L> {
         let all = u64::MAX >> (BLOCK - states.len());
         machine.start();
         let mut inside = all;
-        for constraint in &self.plan.constraints {
+        for constraint in &self.plan.roots.constraints {
             inside = machine.holds(*constraint, inside);
         }
-        for invariant in &self.plan.invariants {
+        for invariant in &self.plan.roots.invariants {
             // TLC also checks states that a constraint excludes.
             machine.failed |= machine.holds(*invariant, all) != all;
         }
         let mut moved = 0;
         let (outgoing, generated) = (&mut worker.outgoing, &mut worker.generated);
         let images = &mut worker.images;
-        let step = &self.plan.step;
+        let step = &self.plan.roots.step;
         machine.step(
             step,
             (inside, None),

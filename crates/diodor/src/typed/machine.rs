@@ -1,15 +1,15 @@
 //! Evaluate a compiled specification for 64 states at a time.
 //!
 //! Each node has a column with one word per state, or one bit per state for a
-//! truth value. A column is computed when a step first needs it. States where
-//! TLC would report an error are marked in `fails`, and count only where the
-//! node's value is used.
+//! truth value. A column is computed when a step first needs it. Where TLC would
+//! report an error, a condition of its own holds.
 
 use super::action::Step;
 use super::graph::{Arith, Node, Op, high, low, remap_bits};
 use super::layout::Leaf;
 use super::lookup::blend;
 use super::plan::Plan;
+use super::separate::{Check, Relation};
 use super::times::MAX_TIMES;
 
 /// States in one block.
@@ -27,7 +27,6 @@ pub(super) struct Machine<'c> {
     /// Words above 64 bits, for the nodes that have them.
     high: Vec<Option<Box<Column>>>,
     truth: Vec<Mask>,
-    fails: Vec<Mask>,
     /// The block each column and mask was computed for.
     column_at: Vec<u32>,
     truth_at: Vec<u32>,
@@ -74,7 +73,6 @@ impl<'c> Machine<'c> {
             low: vec![None; nodes],
             high: vec![None; nodes],
             truth: vec![0; nodes],
-            fails: vec![0; nodes],
             column_at: vec![0; nodes],
             truth_at: vec![0; nodes],
             block: 0,
@@ -94,28 +92,27 @@ impl<'c> Machine<'c> {
     }
 
     fn low(&self, node: Node) -> &Column {
-        let node = self.plan.value_of[node.index()];
         self.low[node.index()].as_deref().unwrap_or(&ZEROS)
     }
 
     fn high(&self, node: Node) -> &Column {
         if self.plan.wide[node.index()] {
-            let node = self.plan.value_of[node.index()];
             self.high[node.index()].as_deref().unwrap_or(&ZEROS)
         } else {
             &ZEROS
         }
     }
 
-    fn fails(&self, node: Node) -> Mask {
-        self.fails[node.index()]
+    /// The states in `live` where a condition holds.
+    pub(super) fn holds(&mut self, check: Check, live: Mask) -> Mask {
+        self.test(check.fails, live);
+        self.truth(check.value) & live
     }
 
-    /// The states in `live` where a condition holds.
-    pub(super) fn holds(&mut self, node: Node, live: Mask) -> Mask {
-        let mask = self.truth(node);
-        self.failed |= self.fails(node) & live != 0;
-        mask & live
+    fn test(&mut self, fails: Option<Node>, live: Mask) {
+        if let Some(fails) = fails {
+            self.failed |= self.truth(fails) & live != 0;
+        }
     }
 
     #[inline]
@@ -130,31 +127,28 @@ impl<'c> Machine<'c> {
     fn new_truth(&mut self, node: Node) -> Mask {
         let at = node.index();
         let plan = self.plan;
-        let (mask, fails) = match &plan.ops[at] {
-            Op::Const(word) => (if *word == 0 { 0 } else { Mask::MAX }, 0),
-            Op::And(a, b) => {
-                let (x, fails) = (self.truth(*a), self.fails(*a));
-                if x == 0 {
-                    (0, fails)
+        let mask = match &plan.ops[at] {
+            Op::Const(word) => {
+                if *word == 0 {
+                    0
                 } else {
-                    let y = self.truth(*b);
-                    (x & y, fails | (x & self.fails(*b)))
+                    Mask::MAX
                 }
             }
-            Op::Or(a, b) => {
-                let (x, fails) = (self.truth(*a), self.fails(*a));
-                if x == Mask::MAX {
-                    (x, fails)
-                } else {
-                    let y = self.truth(*b);
-                    (x | y, fails | (!x & self.fails(*b)))
-                }
-            }
-            Op::Not(a) => (!self.truth(*a), self.fails(*a)),
-            Op::After(a, b) if plan.truth[b.index()] => {
-                self.touch(*a);
-                (self.truth(*b), self.fails(*a) | self.fails(*b))
-            }
+            Op::And(a, b) => match self.truth(*a) {
+                0 => 0,
+                mask => mask & self.truth(*b),
+            },
+            Op::Or(a, b) => match self.truth(*a) {
+                Mask::MAX => Mask::MAX,
+                mask => mask | self.truth(*b),
+            },
+            Op::Not(a) => !self.truth(*a),
+            Op::Select(condition, a, b) if plan.truth[at] => match self.truth(*condition) {
+                0 => self.truth(*b),
+                Mask::MAX => self.truth(*a),
+                mask => (mask & self.truth(*a)) | (!mask & self.truth(*b)),
+            },
             Op::Bit(a, position) => {
                 self.column(*a);
                 let words = if *position < 64 {
@@ -163,65 +157,46 @@ impl<'c> Machine<'c> {
                     self.high(*a)
                 };
                 let shift = position % 64;
-                (
-                    mask_of(words, |word| (word >> shift) & 1 == 1),
-                    self.fails(*a),
-                )
+                mask_of(words, |word| (word >> shift) & 1 == 1)
             }
             Op::Eq(a, b) => self.equal(*a, *b),
             Op::Less(a, b) => {
                 self.column(*a);
                 self.column(*b);
                 let less = |x: u64, y: u64| x.cast_signed() < y.cast_signed();
-                (
-                    mask_of_pair(self.low(*a), self.low(*b), less),
-                    self.fails(*a) | self.fails(*b),
-                )
+                mask_of_pair(self.low(*a), self.low(*b), less)
             }
             _ => {
                 self.column(node);
-                (mask_of(self.low(node), |word| word != 0), self.fails(node))
+                mask_of(self.low(node), |word| word != 0)
             }
         };
         self.truth[at] = mask;
-        self.fails[at] = fails;
         self.truth_at[at] = self.block;
         mask
     }
 
-    fn equal(&mut self, a: Node, b: Node) -> (Mask, Mask) {
+    fn equal(&mut self, a: Node, b: Node) -> Mask {
         let plan = self.plan;
         if plan.truth[a.index()] && plan.truth[b.index()] {
-            let (x, y) = (self.truth(a), self.truth(b));
-            return (!(x ^ y), self.fails(a) | self.fails(b));
+            return !(self.truth(a) ^ self.truth(b));
         }
         self.column(a);
         if let Op::Const(word) = &plan.ops[b.index()]
             && !plan.wide[a.index()]
         {
-            let mask = if high(*word) == 0 {
-                let word = low(*word);
-                mask_of(self.low(a), |own| own == word)
-            } else {
-                0
-            };
-            return (mask, self.fails(a));
+            if high(*word) != 0 {
+                return 0;
+            }
+            let word = low(*word);
+            return mask_of(self.low(a), |own| own == word);
         }
         self.column(b);
         let mut mask = mask_of_pair(self.low(a), self.low(b), |x, y| x == y);
         if plan.wide[a.index()] || plan.wide[b.index()] {
             mask &= mask_of_pair(self.high(a), self.high(b), |x, y| x == y);
         }
-        (mask, self.fails(a) | self.fails(b))
-    }
-
-    /// Compute whichever form a node is kept in, for its failures.
-    fn touch(&mut self, node: Node) {
-        if self.plan.truth[node.index()] {
-            self.truth(node);
-        } else {
-            self.column(node);
-        }
+        mask
     }
 
     /// Compute the column of a node, unless it is there. Most calls are for one
@@ -229,22 +204,8 @@ impl<'c> Machine<'c> {
     #[inline]
     fn column(&mut self, node: Node) {
         if self.column_at[node.index()] != self.block {
-            self.new_column(node);
+            self.fill_column(node);
         }
-    }
-
-    fn new_column(&mut self, node: Node) {
-        let at = node.index();
-        if let Op::After(first, value) = &self.plan.ops[at]
-            && !self.plan.truth[at]
-        {
-            self.touch(*first);
-            self.column(*value);
-            self.fails[at] = self.fails(*first) | self.fails(*value);
-            self.column_at[at] = self.block;
-            return;
-        }
-        self.fill_column(node);
     }
 
     #[inline(never)]
@@ -259,24 +220,21 @@ impl<'c> Machine<'c> {
         } else {
             let mut top =
                 self.plan.wide[at].then(|| self.high[at].take().unwrap_or_else(|| Box::new(ZEROS)));
-            self.fails[at] = self.compute(at, &mut out, top.as_deref_mut());
+            self.compute(at, &mut out, top.as_deref_mut());
             self.high[at] = top;
         }
         self.low[at] = Some(out);
         self.column_at[at] = self.block;
     }
 
-    /// Fill a column and return the states that fail.
-    fn compute(&mut self, at: usize, out: &mut Column, top: Option<&mut Column>) -> Mask {
+    fn compute(&mut self, at: usize, out: &mut Column, top: Option<&mut Column>) {
         let plan = self.plan;
         let op = &plan.ops[at];
         if let Op::Select(condition, a, b) = op {
             return self.compute_select((*condition, *a, *b), out, top);
         }
-        let mut fails = 0;
         for operand in op.operands().into_iter().flatten() {
             self.column(operand);
-            fails |= self.fails(operand);
         }
         match op {
             Op::Const(word) => {
@@ -304,24 +262,16 @@ impl<'c> Machine<'c> {
                     u64::from(low.count_ones() + high.count_ones())
                 });
             }
-            Op::Arith(arith, a, b, overflows) => {
-                self.arithmetic(*arith, *a, *b, out);
-                if *overflows {
-                    fails |= mask_of(out, |word| i32::try_from(word.cast_signed()).is_err());
-                }
-            }
+            Op::Arith(arith, a, b, _) => self.arithmetic(*arith, *a, *b, out),
             Op::Table(a, _) => {
                 if let Some(table) = &plan.lookups[at] {
-                    fails |= table.run(self.low(*a), out, top);
+                    table.run(self.low(*a), out, top);
                 }
             }
             Op::Remap(a, positions) => self.remap(*a, positions, out, top),
-            _ => {
-                out.fill(0);
-                fails = Mask::MAX;
-            }
+            // These are kept as truth values, or not in a plan.
+            _ => out.fill(0),
         }
-        fails
     }
 
     fn compute_select(
@@ -329,23 +279,19 @@ impl<'c> Machine<'c> {
         (condition, a, b): (Node, Node, Node),
         out: &mut Column,
         top: Option<&mut Column>,
-    ) -> Mask {
+    ) {
         let mask = self.truth(condition);
-        let mut fails = self.fails(condition);
         if mask != 0 {
             self.column(a);
-            fails |= mask & self.fails(a);
         }
         if mask != Mask::MAX {
             self.column(b);
-            fails |= !mask & self.fails(b);
         }
         // A side that is not computed here is not read below either.
         blend(mask, self.low(a), self.low(b), out);
         if let Some(top) = top {
             blend(mask, self.high(a), self.high(b), top);
         }
-        fails
     }
 
     fn read(&self, leaf: Leaf, out: &mut Column, top: Option<&mut Column>) {
@@ -410,7 +356,7 @@ impl<'c> Machine<'c> {
     /// one is generated if that is not once.
     pub(super) fn step<const L: usize>(
         &mut self,
-        step: &Step<Vec<(u32, Node)>>,
+        step: &Relation,
         (live, times): (Mask, Option<&Column>),
         emit: &mut impl FnMut(&[Column; L], Mask, Option<&Column>),
     ) {
@@ -429,8 +375,8 @@ impl<'c> Machine<'c> {
             Step::Times(count, step) => {
                 let live = self.holds(*count, live);
                 if live != 0 {
-                    self.column(*count);
-                    let mut all = *self.low(*count);
+                    self.column(count.value);
+                    let mut all = *self.low(count.value);
                     for (all, times) in all.iter_mut().zip(times.into_iter().flatten()) {
                         *all = all.saturating_mul(*times);
                     }
@@ -439,15 +385,15 @@ impl<'c> Machine<'c> {
                 }
             }
             Step::Emit(writes) => {
+                self.test(writes.fails, live);
                 let mut rows = [ZEROS; L];
                 for (row, own) in rows.iter_mut().zip(&self.rows) {
                     *row = *own;
                 }
-                for (leaf, node) in writes {
+                for (leaf, node) in &writes.leaves {
                     self.column(*node);
                     let leaf = self.plan.leaves[to_index(*leaf)];
-                    let unusable = self.fails(*node) | self.misfits(leaf, *node);
-                    self.failed |= unusable & live != 0;
+                    self.failed |= self.misfits(leaf, *node) & live != 0;
                     self.store(leaf, *node, &mut rows);
                 }
                 emit(&rows, live, times);

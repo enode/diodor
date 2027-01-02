@@ -12,6 +12,7 @@ use super::graph::{Graph, Node, Op, Word, high, to_int};
 use super::layout::{Layout, Leaf, Type, clamp, encode, same, widen};
 use super::lookup::Lookup;
 use super::scope::Scope;
+use super::separate::{Relation, Roots, is_truth, separate};
 use super::symmetry::{Group, RowGroup};
 use super::value::Val;
 use super::{Decline, Guess, Result};
@@ -36,13 +37,9 @@ pub(super) struct Plan {
     pub(super) wide: Vec<bool>,
     /// The tables of the nodes that look up a value.
     pub(super) lookups: Vec<Option<Lookup>>,
-    /// Nodes that only add failures, and the one whose value they have.
-    pub(super) value_of: Vec<Node>,
     pub(super) leaves: Vec<Leaf>,
     pub(super) words: usize,
-    pub(super) step: Step<Vec<(u32, Node)>>,
-    pub(super) constraints: Vec<Node>,
-    pub(super) invariants: Vec<Node>,
+    pub(super) roots: Roots<Relation>,
     /// The initial states' rows, one after another.
     pub(super) initial: Vec<u64>,
     /// Permutations that lead to states that count as the same.
@@ -293,31 +290,36 @@ fn finish<'m, 'p>(
         .group
         .map(|group| group.on_rows(subject.native, types, &layout.leaves, words))
         .transpose()?;
-    let (ops, name) = reachable(&compiler.build.graph, &step, &[&constraints, &invariants]);
+    let mut used = Vec::new();
+    step.each_node(&mut |node| used.push(node));
+    used.extend(constraints.iter().chain(&invariants).copied());
+    let (ops, names) = reachable(&compiler.build.graph, &used);
+    let rename =
+        |nodes: &[Node]| -> Vec<Node> { nodes.iter().map(|node| names[node.index()]).collect() };
+    let (graph, mut roots) = separate(
+        &ops,
+        rename_step(step, &names),
+        &rename(&constraints),
+        &rename(&invariants),
+    );
+    // Values that only mattered for their failures are gone now.
+    let mut used = Vec::new();
+    roots.each_node(&mut |node| used.push(*node));
+    let (ops, names) = reachable(&graph, &used);
+    roots.each_node(&mut |node| *node = names[node.index()]);
     let (truth, wide) = forms(&ops, &layout.leaves);
     let lookup = |op: &Op| match op {
         Op::Table(_, entries) => Some(Lookup::new(entries)),
         _ => None,
     };
     let lookups = ops.iter().map(lookup).collect();
-    let mut value_of = Vec::with_capacity(ops.len());
-    for (at, op) in ops.iter().enumerate() {
-        value_of.push(match op {
-            Op::After(_, value) if !truth[at] => value_of[value.index()],
-            _ => Node(u32::try_from(at).unwrap_or(u32::MAX)),
-        });
-    }
-    let rename = |nodes: Vec<Node>| nodes.into_iter().map(|node| name[node.index()]).collect();
     Ok(Plan {
-        step: rename_step(step, &name),
-        constraints: rename(constraints),
-        invariants: rename(invariants),
+        roots,
         leaves: layout.leaves,
         ops,
         truth,
         wide,
         lookups,
-        value_of,
         words,
         initial,
         symmetry,
@@ -363,14 +365,9 @@ fn conditions<'m, 'p: 'm>(
 }
 
 /// The nodes that are used, numbered from zero, and every node's new name.
-fn reachable(
-    graph: &Graph,
-    step: &Step<Vec<(u32, Node)>>,
-    roots: &[&[Node]],
-) -> (Vec<Op>, Vec<Node>) {
+fn reachable(graph: &Graph, roots: &[Node]) -> (Vec<Op>, Vec<Node>) {
     let mut used = vec![false; graph.len()];
-    mark_step(step, &mut used);
-    for node in roots.iter().copied().flatten() {
+    for node in roots {
         used[node.index()] = true;
     }
     // Operands always come before the nodes that use them.
@@ -390,19 +387,6 @@ fn reachable(
         }
     }
     (ops, names)
-}
-
-fn mark_step(step: &Step<Vec<(u32, Node)>>, used: &mut [bool]) {
-    match step {
-        Step::All(steps) => steps.iter().for_each(|step| mark_step(step, used)),
-        Step::When(node, step) | Step::Times(node, step) => {
-            used[node.index()] = true;
-            mark_step(step, used);
-        }
-        Step::Emit(writes) => writes
-            .iter()
-            .for_each(|(_, node)| used[node.index()] = true),
-    }
 }
 
 fn rename_step(step: Step<Vec<(u32, Node)>>, names: &[Node]) -> Step<Vec<(u32, Node)>> {
@@ -436,7 +420,12 @@ fn forms(ops: &[Op], leaves: &[Leaf]) -> (Vec<bool>, Vec<bool>) {
     for op in ops {
         truth.push(match op {
             Op::And(..) | Op::Or(..) | Op::Not(_) | Op::Eq(..) | Op::Less(..) | Op::Bit(..) => true,
-            Op::After(_, value) => truth[value.index()],
+            Op::Select(_, a, b) => {
+                let (one, other): (bool, bool) = (truth[a.index()], truth[b.index()]);
+                (one && other)
+                    || (one && is_truth(&ops[b.index()]))
+                    || (other && is_truth(&ops[a.index()]))
+            }
             _ => false,
         });
         let is_wide = |node: &Node| wide[node.index()];
@@ -450,7 +439,7 @@ fn forms(ops: &[Op], leaves: &[Leaf]) -> (Vec<bool>, Vec<bool>) {
             Op::Remap(_, positions) => positions.iter().any(|position| *position >= 64),
             Op::Select(_, a, b) | Op::Join(a, b) => is_wide(a) || is_wide(b),
             Op::Meet(a, b) => is_wide(a) && is_wide(b),
-            Op::Without(a, _) | Op::After(_, a) => is_wide(a),
+            Op::Without(a, _) => is_wide(a),
             _ => false,
         });
     }
