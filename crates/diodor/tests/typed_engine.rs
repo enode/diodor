@@ -960,3 +960,156 @@ fn function_keys_that_convert_items_are_declined() {
     let spec = Spec::new(&module(body), &format!("{CFG}INVARIANT Inv\n"));
     spec.assert_declined("state-dependent values", "", 75);
 }
+
+/// Counts come from TLC.
+#[test]
+fn values_that_change_shape_are_checked() {
+    for (body, generated, distinct) in [
+        (
+            r"VARIABLE q
+Init == q = <<>>
+Next == \/ \E i \in 1..2 : Len(q) < 3 /\ q' = Append(q, i)
+        \/ q # <<>> /\ q' = Tail(q)",
+            29,
+            15,
+        ),
+        (
+            r"VARIABLE q
+Init == q = <<1>>
+Next == \/ Len(q) < 3 /\ q' = q \o <<Len(q)>>
+        \/ Len(q) > 1 /\ q' = SubSeq(q, 2, Len(q))
+        \/ q' = SelectSeq(q, LAMBDA v : v # 1)",
+            39,
+            16,
+        ),
+        (
+            r#"VARIABLE f
+Init == f = <<>>
+Next == \/ \E k \in {"a", "b"}, v \in 0..1 : f' = (k :> v) @@ f
+        \/ \E k \in DOMAIN f : f' = [j \in DOMAIN f \ {k} |-> f[j]]"#,
+            49,
+            9,
+        ),
+        // A number, a string or a tuple.
+        (
+            r#"VARIABLES k, x
+Init == k = 0 /\ x = "none"
+Next == \/ k = 0 /\ k' = 1 /\ x' \in 0..30
+        \/ k = 1 /\ k' = 2 /\ x' = <<k, 3>>
+        \/ k = 2 /\ k' = 1 /\ x' = x[1]
+        \/ k = 1 /\ x = 2 /\ k' = 0 /\ x' = "none""#,
+            65,
+            33,
+        ),
+        (
+            r#"VARIABLE m
+Init == m = [kind |-> "none"]
+Next == \/ m.kind = "none" /\ \E i \in 0..40 : m' = [kind |-> "some", value |-> i]
+        \/ m.kind = "some" /\ m.value > 2 /\ m' = [m EXCEPT !.value = @ - 1]
+        \/ m.kind = "some" /\ m' = [kind |-> "none"]"#,
+            121,
+            42,
+        ),
+        // The length is tested before `Append`, which keeps the type short.
+        (
+            r"VARIABLES p, q
+Init == p = <<>> /\ q = [i \in 1..2 |-> <<>>]
+Next == \/ \E i \in 1..2 : Len(q[i]) < 2 /\ q' = [q EXCEPT ![i] = Append(@, i)] /\ UNCHANGED p
+        \/ \E i \in DOMAIN q : q[i] # <<>> /\ p = <<>> /\ p' = q[i] /\ q' = [q EXCEPT ![i] = Tail(@)]
+        \/ p # <<>> /\ p' = <<>> /\ UNCHANGED q",
+            93,
+            39,
+        ),
+    ] {
+        Spec::new(&module(body), CFG).assert_counts(body, generated, distinct);
+    }
+}
+
+/// A function over `1..Len(q)` is a sequence. The types of one branch must not
+/// undo those that another one needs, which lost its successors.
+#[test]
+fn functions_over_a_changing_domain_are_checked() {
+    for (body, generated, distinct) in [
+        (
+            r"VARIABLES q, n
+Init == q = <<>> /\ n = 0
+Next == \/ n < 2 /\ n' = n + 1 /\ q' = [i \in 1..Len(q) |-> i + n]
+        \/ q' = <<0>> /\ UNCHANGED n
+        \/ q' = Append([i \in DOMAIN q |-> 3], 1) /\ Len(q) < 2 /\ UNCHANGED n",
+            35,
+            15,
+        ),
+        (
+            r"VARIABLES q, n
+Init == q = <<>> /\ n = 0
+Next == \/ n < 2 /\ q' = [i \in 1..Len(q) |-> i] /\ n' = n + 1
+        \/ q' = <<0>> /\ UNCHANGED n",
+            14,
+            8,
+        ),
+        (
+            r"VARIABLE f
+Init == f = <<>>
+Next == \/ f' = <<0>>
+        \/ f' = [i \in {j \in {1} : f # <<>>} |-> 7]",
+            7,
+            3,
+        ),
+    ] {
+        Spec::new(&module(body), CFG).assert_counts(body, generated, distinct);
+    }
+}
+
+/// A sequence, a function that gets its key later, and a value that is a string
+/// before it is a number.
+fn changing(inv: &str) -> Spec {
+    let body = format!(
+        r#"VARIABLES q, f, o
+Init == q = <<>> /\ f = <<>> /\ o = "none"
+Next == \/ Len(q) < 2 /\ q' = Append(q, Len(q)) /\ UNCHANGED <<f, o>>
+        \/ f = <<>> /\ f' = ("a" :> 1) @@ f /\ UNCHANGED <<q, o>>
+        \/ Len(q) = 2 /\ o' = Len(q) /\ UNCHANGED <<q, f>>
+Inv == {inv}"#
+    );
+    Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"))
+}
+
+#[test]
+fn values_that_change_shape_can_be_read() {
+    for inv in [
+        r"Len(q) < 3 /\ \A i \in DOMAIN q : q[i] = i - 1",
+        r#"DOMAIN f \subseteq {"a"} /\ (f # <<>> => f["a"] = 1)"#,
+        r"q = <<>> \/ Head(q) = 0",
+        r"Len(q) = Cardinality(DOMAIN q)",
+        r"SelectSeq(q, LAMBDA v : v > 0) \in {<<>>, <<1>>}",
+        r"q \in Seq(0..1)",
+        r"[i \in DOMAIN q |-> q[i] + 1] \in {<<>>, <<1>>, <<1, 2>>}",
+    ] {
+        changing(inv).assert_counts(inv, 13, 8);
+    }
+}
+
+/// TLC stops at each of these.
+#[test]
+fn an_error_in_a_value_that_changes_shape_is_never_hidden() {
+    for inv in [
+        r"Head(q) \in 0..1",
+        r"Len(Tail(q)) < 2",
+        r"q[1] = 0",
+        r"q[Len(q)] \in 0..1",
+        r"q[Len(q) + 1] = 0",
+        r#"f["a"] = 1"#,
+        r#"f["b"] = 1 \/ TRUE"#,
+        r#"[f EXCEPT !["a"] = Head(q)] = f"#,
+        r#"q # <<"a">>"#,
+        r"o # 2",
+        r"o = 2 \/ Len(q) < 2",
+        r#"o # "none" => Len(q) = 2"#,
+        r"o + 1 > 0",
+        r"Len(SubSeq(q, 1, 2)) = 2",
+        r"Len(q \o o) < 9",
+        r"f.a > 0",
+    ] {
+        changing(inv).assert_declined(inv, "", 75);
+    }
+}

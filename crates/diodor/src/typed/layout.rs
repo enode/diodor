@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use diodor_values::{Kind, Value};
 
-use super::choice::{Choice, MAX_MIXED, type_rank};
+use super::choice::{Choice, MAX_MIXED, kind_rank, type_rank};
 use super::graph::{Node, Op, Word, high, low};
 use super::partial::Partial;
 use super::value::{Builder, Fields, MAX_CASES, Universe, Val, full_mask};
@@ -326,7 +326,16 @@ impl Builder<'_> {
             (Type::Int(low, high), Type::Int(least, most)) => {
                 Ok(Type::Int(*low.min(least), *high.max(most)))
             }
-            (Type::Atom(one), Type::Atom(other)) => Ok(Type::Atom(self.merge(one, other)?)),
+            (Type::Atom(one), Type::Atom(other)) => {
+                let mut all = one.values.iter().chain(&other.values);
+                let splits = all.any(|value| kind_rank(value) != 0);
+                match self.merge(one, other) {
+                    Ok(universe) => Ok(Type::Atom(universe)),
+                    // Values of several kinds can have no common order.
+                    Err(_) if splits => self.join_kinds(a, b),
+                    Err(error) => Err(error),
+                }
+            }
             (Type::Set(one), Type::Set(other)) => {
                 let universe = self.merge(one, other)?;
                 full_mask(universe.len())?;
@@ -358,14 +367,18 @@ impl Builder<'_> {
                 };
                 let (one, other) = (self.type_values(a), self.type_values(b));
                 let is_either = matches!(a, Type::Either(_)) || matches!(b, Type::Either(_));
-                match (one, other) {
+                let mixed = match (one, other) {
                     (Ok(mut values), Ok(more))
                         if !is_either && values.len() + more.len() <= MAX_MIXED =>
                     {
                         values.extend(more);
-                        Ok(Type::Atom(self.universe(values)?))
+                        self.universe(values).ok()
                     }
-                    _ => match functions {
+                    _ => None,
+                };
+                match mixed {
+                    Some(universe) => Ok(Type::Atom(universe)),
+                    None => match functions {
                         Some((one, other)) => self.join_parts(&one, &other),
                         None => self.join_kinds(a, b),
                     },

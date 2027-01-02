@@ -34,7 +34,7 @@ pub(super) const fn rank(shape: Shape) -> usize {
     }
 }
 
-fn kind_rank(value: &Value) -> usize {
+pub(super) fn kind_rank(value: &Value) -> usize {
     rank(Val::Const(value.clone()).shape())
 }
 

@@ -242,7 +242,7 @@ impl Builder<'_> {
     }
 
     /// The bounds of an integer, tightened by the facts in force.
-    fn narrowed(&mut self, low: i64, high: i64, node: Node) -> (i64, i64) {
+    pub(super) fn narrowed(&mut self, low: i64, high: i64, node: Node) -> (i64, i64) {
         let (base, by) = match *self.graph.op(node) {
             Op::Offset(base, by) => (base, by),
             _ => (node, 0),

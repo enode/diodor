@@ -258,8 +258,13 @@ impl Builder<'_> {
         if !partial.is_sequence {
             return self.any_keys(partial, parts, limit);
         }
+        // Without this, `Append` could make a type longer although its length is
+        // tested first.
+        let count = self.graph.count(partial.present);
+        let most = i64::try_from(parts.len()).ok()?;
+        let (_, most) = self.narrowed(0, most, count);
         let (mut all, mut index) = (Vec::new(), self.graph.constant(0));
-        for length in 0..=parts.len() {
+        for length in 0..=usize::try_from(most).ok()? {
             let (rows, node) = self.product(&parts[..length], limit)?;
             let before = i64::try_from(all.len()).ok()?;
             for row in rows {
