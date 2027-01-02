@@ -339,7 +339,7 @@ impl<'m, 'p, 'n> Compiler<'m, 'p, 'n> {
                 _ => return Ok(None),
             };
             // The elements that are left do not tell what TLC converts an item to.
-            if matches!(value, Val::Set(..)) && value.origin().converts() {
+            if value.holds_computed_converting() {
                 return Ok(None);
             }
             let Some(cases) = self.build.cases(&value, CASE_LIMIT) else {

@@ -126,6 +126,19 @@ impl Val {
         }
     }
 
+    /// Whether a part is a computed set for which TLC can fail to convert an
+    /// item. Its possible values, listed one by one, no longer tell that.
+    pub(super) fn holds_computed_converting(&self) -> bool {
+        match self {
+            Self::Set(universe, _) => {
+                universe.origin.converts() || universe.values.iter().any(Value::holds_converting)
+            }
+            Self::Atom(universe, _) => universe.values.iter().any(Value::holds_converting),
+            Self::Map(fields) => fields.values.iter().any(Self::holds_computed_converting),
+            _ => false,
+        }
+    }
+
     pub(super) const fn is_fail(&self) -> bool {
         matches!(self, Self::Fail)
     }
@@ -786,5 +799,6 @@ fn subsets(universe: &Universe, limit: usize) -> Option<Vec<Value>> {
             .filter(move |(at, _)| (mask >> at) & 1 == 1)
             .map(|(_, value)| value.clone())
     };
-    Some((0..count).map(|mask| Value::set(member(mask))).collect())
+    let set = |mask| Value::set(member(mask)).with_origin(universe.origin);
+    Some((0..count).map(set).collect())
 }

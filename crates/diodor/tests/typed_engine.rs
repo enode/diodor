@@ -827,3 +827,31 @@ fn equal_sets_that_convert_different_items_are_told_apart() {
     let body = "VARIABLE x\nFirst == CHOOSE p \\in P : TRUE\nF(v) == IF v = First THEN {} ELSE [f : {}]\nInit == x = CHOOSE p \\in P : p # First\nNext == UNCHANGED x\nInv == 1 \\notin F(x)";
     symmetric(body, true).assert_declined("symmetric", "", 75);
 }
+
+/// The same where the set is part of another value.
+#[test]
+fn a_nested_set_keeps_the_items_it_converts() {
+    for (init, safe) in [
+        ("x = <<1, [f : {}]>>", "t[1] \\in 1..2 /\\ 1 \\notin t[2]"),
+        (
+            "x = [a |-> 1, b |-> [f : {}]]",
+            "t.a \\in 1..2 /\\ 1 \\notin t.b",
+        ),
+        (
+            "x = <<1, <<[f : {}]>>>>",
+            "t[1] \\in 1..2 /\\ 1 \\notin t[2][1]",
+        ),
+        (
+            "x \\in {<<1, [f : {}]>>, <<2, {}>>}",
+            "t[1] \\in 1..2 /\\ 1 \\notin t[2]",
+        ),
+    ] {
+        let body = format!(
+            "VARIABLE x\nSafe(t) == {safe}\nInit == {init}\nNext == UNCHANGED x\nInv == Safe(x)"
+        );
+        let spec = Spec::new(&module(&body), &format!("{CFG}INVARIANT Inv\n"));
+        spec.assert_declined(init, "", 75);
+    }
+    let body = "VARIABLE x\nSafe(t) == t[1] \\in P /\\ 1 \\notin t[2]\nInit == \\E p \\in P : x = <<p, [f : {}]>>\nNext == UNCHANGED x\nInv == Safe(x)";
+    symmetric(body, true).assert_declined("symmetric", "", 75);
+}
